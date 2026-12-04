@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <ctime>
 #include "pomodoro.hpp"
+#include "aura_types.hpp"
 
 bool display_init();
 
@@ -85,3 +86,15 @@ bool display_show_onboarding_qr();
 
 // Show/hide the Home-screen DND crescent indicator.
 void display_set_dnd_indicator(bool enabled);
+
+/*
+ * FROST Aura emotive display (aura_face.cpp).
+ * Face: one animation frame t_ms into the expression; cross-fades in when
+ * first_frame is true, otherwise pushes directly for smooth animation.
+ */
+void display_show_aura_face(AuraExpr expr, uint32_t t_ms, bool first_frame, bool show_label);
+/* Live expression from the console (aura_live.hpp); false if not loaded. */
+bool display_show_aura_live(int index, uint32_t t_ms, bool first_frame, bool show_label);
+/* message replaces the card's main line when not null (medicine / custom label). */
+void display_show_aura_card(AuraCard card, const AuraCardStats& stats, const char* time_text,
+                            const char* message = nullptr);

@@ -1,0 +1,586 @@
+#!/usr/bin/env python3
+"""Live FROST Aura firmware dashboard, served on this PC.
+
+    python tools/dashboard/server.py            # then open http://127.0.0.1:8765
+    python tools/dashboard/server.py --port 9000 --board-port COM8
+
+Shows git versioning, features/bugs mapped to versions and code, prompt history
+and checkpoints, the latest JSON files, and the board's live status. Buttons
+commit, push to GitHub with your own git login, revert commits and restore
+checkpoints. It listens on 127.0.0.1 only, and every action needs a per-run
+token that only the page it serves knows.
+
+Board status needs pyserial (already in the ESP-IDF Python environment, or
+`pip install pyserial`). Without it the rest of the dashboard still works.
+"""
+
+import argparse
+import collections
+import glob
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import anim  # noqa: E402
+import checkpoint  # noqa: E402
+import generate  # noqa: E402
+import mirror  # noqa: E402
+import ota  # noqa: E402
+
+try:
+    import serial
+    from serial.tools import list_ports
+except ImportError:  # board panel shows how to enable it
+    serial = None
+    list_ports = None
+
+ROOT = checkpoint.repo_root(HERE)
+TOKEN = secrets.token_urlsafe(24)
+# USB bridges seen on FROST boards: CH343/CH340 (WCH), CP210x, FTDI, native ESP32-S3 USB.
+ESP_VIDS = {0x1A86: "WCH CH34x", 0x10C4: "Silicon Labs CP210x", 0x0403: "FTDI", 0x303A: "Espressif USB"}
+JSON_GLOBS = ["tools/dashboard/out/*.json", "tools/dashboard/features.json", "main/**/*.json", "*.json",
+              "build/*.json", "build/config/*.json"]
+
+
+def git(*args, check=False, timeout=60, strip=True):
+    p = subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=timeout)
+    if check and p.returncode:
+        raise RuntimeError((p.stderr or p.stdout).strip() or f"git {' '.join(args)} failed")
+    return (p.stdout.strip() if strip else p.stdout), p.stderr.strip(), p.returncode
+
+
+# ---------------------------------------------------------------------------
+# Board monitor
+# ---------------------------------------------------------------------------
+class Board:
+    RX = {
+        "version": re.compile(r"App version:\s+(\S+)"),
+        "state": re.compile(r"STATE: (?:initial=(\w+)|\w+ -> (\w+))"),
+        "service": re.compile(r"Service error: E\d+ -> E(\d+)|service error.*E(\d\d)", re.I),
+        "reset": re.compile(r"rst:0x[0-9a-f]+ \(([^)]+)\)"),
+        "crash": re.compile(r"Guru Meditation|abort\(\) was called|Backtrace:|panic'ed|Stack canary", re.I),
+        "gallery": re.compile(r"FROST_DEMO: (Gallery (\d+)/(\d+): .*|Gallery finished|Demo mode stopped|Demo request ignored.*|Console listener ready.*)"),
+    }
+
+    def __init__(self, forced_port=None):
+        self.forced = forced_port
+        self.lock = threading.Lock()
+        self.lines = collections.deque(maxlen=400)
+        self.monitor = False
+        self.port = None
+        self.ser = None
+        self.info = {"demo": None, "demo_supported": None, "state": None, "version": None, "service_error": None, "last_reset": None,
+                     "last_crash": None, "last_line_at": None, "opened_at": None, "error": None}
+        self.uploader = anim.Uploader(self)
+        self.mirror = mirror.Mirror(self)
+        self.ota = ota.OtaPush(self, ROOT)
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def ports(self):
+        if not list_ports:
+            return []
+        out = []
+        for p in list_ports.comports():
+            if p.vid in ESP_VIDS or (self.forced and p.device == self.forced):
+                out.append({"device": p.device, "chip": ESP_VIDS.get(p.vid, "USB serial"),
+                            "description": p.description, "serial": p.serial_number or ""})
+        return out
+
+    def set_monitor(self, on):
+        with self.lock:
+            self.monitor = bool(on)
+            if not on:
+                self._close()
+
+    def _close(self):
+        if self.ser:
+            try:
+                self.ser.close()
+            except Exception:
+                pass
+        self.ser = None
+        self.info["opened_at"] = None
+
+    def reset(self):
+        """Pulse EN through RTS like idf.py does. Needs the monitor attached."""
+        with self.lock:
+            if not self.ser:
+                raise RuntimeError("Attach the serial monitor first")
+            self.ser.dtr = False
+            self.ser.rts = True
+            time.sleep(0.1)
+            self.ser.rts = False
+
+    def send_line(self, text):
+        """Write one command line to the firmware's serial console."""
+        with self.lock:
+            if not self.ser:
+                raise RuntimeError("Attach the serial monitor first")
+            self.ser.write((text + "\n").encode("ascii"))
+            self.ser.flush()
+
+    def _parse(self, line):
+        if "FROST_ANIM:" in line:
+            self.uploader.on_line(line)
+        if "OTA" in line or "WIFI:" in line or "app_init:" in line:
+            self.ota.on_line(line)
+        for key, rx in self.RX.items():
+            m = rx.search(line)
+            if not m:
+                continue
+            val = next((g for g in m.groups() if g), None) if m.groups() else line
+            stamp = time.time()
+            if key == "state":
+                self.info["state"] = val
+                self.info["state_at"] = stamp
+            elif key == "version":
+                self.info["version"] = val
+            elif key == "service":
+                self.info["service_error"] = None if val in ("00", "0") else f"E{int(val):02d}"
+            elif key == "reset":
+                self.info["last_reset"] = {"reason": val, "at": stamp}
+                self.mirror.board_restarted()
+                self.info["state"] = "BOOTING"
+            elif key == "gallery":
+                text = m.group(1)
+                if m.group(2):
+                    self.info["demo"] = {"running": True, "step": int(m.group(2)), "of": int(m.group(3)),
+                                         "screen": text.split(": ", 1)[1], "at": stamp}
+                elif text.startswith("Console listener"):
+                    self.info["demo_supported"] = True
+                elif text.startswith("Demo request ignored"):
+                    self.info["demo"] = {"running": False, "note": text, "at": stamp}
+                else:
+                    self.info["demo"] = {"running": False, "note": text, "at": stamp}
+            elif key == "crash":
+                self.info["last_crash"] = {"line": line[:200], "at": stamp}
+
+    def _loop(self):
+        buf = b""
+        while True:
+            if not self.monitor or not serial:
+                time.sleep(0.5)
+                continue
+            if not self.ser:
+                ports = self.ports()
+                dev = self.forced or (ports[0]["device"] if ports else None)
+                if not dev:
+                    time.sleep(1)
+                    continue
+                try:
+                    s = serial.Serial()
+                    s.port, s.baudrate, s.timeout = dev, 115200, 0.2
+                    try:  # set before opening so attaching does not reset the board
+                        s.dtr = False
+                        s.rts = False
+                    except (OSError, ValueError):
+                        pass
+                    s.open()
+                    with self.lock:
+                        self.ser, self.port = s, dev
+                        self.info.update(opened_at=time.time(), error=None)
+                except Exception as exc:
+                    self.info["error"] = str(exc)
+                    self.port = dev
+                    time.sleep(2)
+                    continue
+            try:
+                chunk = self.ser.read(4096)
+            except Exception as exc:
+                with self.lock:
+                    self.info["error"] = str(exc)
+                    self._close()
+                time.sleep(1)
+                continue
+            if not chunk:
+                continue
+            buf += chunk
+            *done, buf = buf.split(b"\n")
+            for raw in done:
+                line = re.sub(r"\x1b\[[0-9;]*m", "", raw.decode("utf-8", "replace")).rstrip("\r")
+                if not line:
+                    continue
+                if line.startswith("FMIR "):  # display mirror frames stay out of the log
+                    self.mirror.on_line(line)
+                    continue
+                with self.lock:
+                    self.lines.append({"t": time.time(), "line": line})
+                    self.info["last_line_at"] = time.time()
+                    self._parse(line)
+
+    def status(self):
+        ports = self.ports()
+        with self.lock:
+            info = dict(self.info)
+            lines = list(self.lines)[-120:]
+            attached = self.ser is not None
+        now = time.time()
+        if not serial:
+            status, detail = "unknown", "Install pyserial to see the board (pip install pyserial)"
+        elif not ports and not attached and not self.forced:
+            status, detail = "disconnected", "No ESP32 USB serial port found"
+        elif not self.monitor:
+            status, detail = "connected", f"Board on {(ports[0]['device'] if ports else self.forced)}. Attach the monitor to see it run"
+        elif info.get("error") and not attached:
+            busy = "denied" in info["error"].lower() or "busy" in info["error"].lower() or "PermissionError" in info["error"]
+            status = "busy" if busy else "error"
+            detail = ("Port is in use by another program (idf.py flash or monitor?)" if busy else info["error"])
+        elif info.get("last_crash") and now - info["last_crash"]["at"] < 30:
+            status, detail = "crashed", info["last_crash"]["line"]
+        elif info.get("last_reset") and now - info["last_reset"]["at"] < 8:
+            status, detail = "booting", f"Reset: {info['last_reset']['reason']}"
+        elif info.get("state") == "SERVICE_ERROR" or info.get("service_error"):
+            status, detail = "service_error", f"Firmware reports {info.get('service_error') or 'a service error'}"
+        elif info.get("last_line_at") and now - info["last_line_at"] < 15:
+            status, detail = "running", f"State {info.get('state') or 'unknown'}"
+        else:
+            status, detail = "silent", "Attached, but no log output in the last 15 s"
+        return {"status": status, "detail": detail, "ports": ports, "port": self.port, "monitor": self.monitor,
+                "attached": attached, "pyserial": bool(serial), **info, "anim": dict(self.uploader.state), "ota": self.ota.status(),
+                "lines": lines, "now": now}
+
+
+# ---------------------------------------------------------------------------
+# Repository views
+# ---------------------------------------------------------------------------
+_cache = {"key": None, "data": None}
+
+
+def repo_state():
+    """Branch, sync and changes in 3 git calls (git can be slow on Windows with antivirus)."""
+    branch = head = upstream = ""
+    ahead = behind = None
+    changes = []
+    for line in git("status", "--porcelain=v2", "--branch", "--untracked-files=all", strip=False)[0].splitlines():
+        if line.startswith("# branch.oid "):
+            head = line.split()[2][:7]
+        elif line.startswith("# branch.head "):
+            branch = line.split(" ", 2)[2]
+        elif line.startswith("# branch.upstream "):
+            upstream = line.split(" ", 2)[2]
+        elif line.startswith("# branch.ab "):
+            _, _, a, b = line.split()
+            ahead, behind = int(a), -int(b)
+        elif line.startswith("1 ") or line.startswith("2 "):
+            parts = line.split(" ", 8)
+            path = parts[8].split("\t")[0] if line.startswith("2 ") else parts[8]
+            changes.append({"code": parts[1].replace(".", "").strip() or "?", "path": path})
+        elif line.startswith("u "):
+            changes.append({"code": "U", "path": line.split(" ", 10)[10]})
+        elif line.startswith("? "):
+            changes.append({"code": "??", "path": line[2:]})
+    subject, date = (git("log", "-1", "--format=%s%x00%cI")[0].split("\x00") + [""])[:2]
+    now = time.time()
+    if now - _slow.get("at", 0) > 60:
+        _slow.update(at=now, remote=re.sub(r"//[^@/]+@", "//", git("remote", "get-url", "origin")[0]),
+                     branches=git("for-each-ref", "--format=%(refname:short)", "refs/heads")[0].splitlines())
+    fh = os.path.join(ROOT, ".git", "FETCH_HEAD")
+    return {"branch": branch, "head": head, "upstream": upstream, "ahead": ahead, "behind": behind,
+            "changes": changes, "branches": _slow["branches"], "remote": _slow["remote"],
+            "last_fetch": os.path.getmtime(fh) if os.path.exists(fh) else None,
+            "head_subject": subject, "head_date": date}
+
+
+_slow = {}
+_live = {"repo": None, "checkpoints": [], "at": 0}
+
+
+def refresh_repo_forever():
+    """Keep the git view fresh in the background so page polls never wait on git."""
+    while True:
+        try:
+            _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
+        except Exception as exc:
+            _live["error"] = str(exc)
+        time.sleep(2)
+
+
+def datasets():
+    key = (git("rev-parse", "HEAD")[0], os.path.getmtime(os.path.join(HERE, "features.json")))
+    if _cache["key"] != key:
+        data, _meta = generate.build("HEAD")
+        _cache.update(key=key, data=data)
+    return _cache["data"]
+
+
+def prompts(limit=300):
+    rows = []
+    if os.path.exists(checkpoint.HISTORY):
+        with open(checkpoint.HISTORY, encoding="utf-8") as fh:
+            for line in fh.readlines()[-limit:]:
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    pass
+    rows.reverse()
+    return rows
+
+
+def json_files():
+    seen, rows = set(), []
+    for pattern in JSON_GLOBS:
+        for path in glob.glob(os.path.join(ROOT, pattern), recursive=True):
+            rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+            if rel in seen or "/components/" in "/" + rel or rel.startswith(".vscode"):
+                continue
+            seen.add(rel)
+            st = os.stat(path)
+            rows.append({"path": rel, "size": st.st_size, "modified": st.st_mtime})
+    rows.sort(key=lambda r: -r["modified"])
+    return rows
+
+
+def read_json_file(rel):
+    allowed = {r["path"] for r in json_files()}
+    if rel not in allowed:
+        raise ValueError("Not a listed JSON file")
+    with open(os.path.join(ROOT, rel), encoding="utf-8", errors="replace") as fh:
+        text = fh.read(2_000_000)
+    try:
+        return {"path": rel, "json": json.loads(text)}
+    except ValueError as exc:
+        return {"path": rel, "text": text, "error": f"Not valid JSON: {exc}"}
+
+
+# ---------------------------------------------------------------------------
+# Actions (POST)
+# ---------------------------------------------------------------------------
+_anim = {"bundle": None, "summary": None}
+
+
+def _load_anim(bundle, source):
+    summ = anim.summary(bundle, source)
+    _anim.update(bundle=bundle, summary=summ)
+    bad = len(summ["errors"])
+    msg = (f"Loaded {summ['count']} expressions from {source}"
+           + (f", {bad} problem(s) to fix before it can go to the board" if bad else ", ready for the board"))
+    return {"ok": True, "output": msg, "summary": summ, "bundle": bundle}
+
+
+def _need_anim():
+    if not _anim["bundle"]:
+        raise ValueError("Load a frost-anim.json first")
+    if _anim["summary"]["errors"]:
+        raise ValueError("Fix the problems listed under Check first: " + _anim["summary"]["errors"][0])
+    return _anim["bundle"]
+
+
+def act(name, body, board):
+    if name == "anim_load":
+        return _load_anim(body.get("bundle"), body.get("name") or "the file you picked")
+    if name == "anim_find":
+        path = anim.find_download()
+        return _load_anim(anim.read_bundle(path), os.path.basename(path))
+    if name == "anim_save":
+        written = anim.save_to_repo(ROOT, _need_anim())
+        _live.update(repo=repo_state(), at=time.time())
+        return {"ok": True, "output": "Saved " + " and ".join(written)
+                + ". main/assets/aura_live.json is built into the firmware at the next build and flash; commit it from Changes & GitHub."}
+    if name == "anim_send":
+        if not board.ser:
+            raise ValueError("Attach the serial monitor first (Board tab)")
+        data = anim.board_bytes(_need_anim())
+        board.uploader.start(data)
+        return {"ok": True, "output": f"Sending {len(data)} bytes to the board…"}
+    if name == "anim_play":
+        eid = body.get("id", "")
+        if not anim.ID_RX.fullmatch(eid):
+            raise ValueError("Pick an expression")
+        board.send_line(f"FROST ANIM PLAY {eid}")
+        return {"ok": True, "output": f"Asked the board to play {eid}"}
+    if name == "anim_stop":
+        board.send_line("FROST ANIM STOP")
+        return {"ok": True, "output": "Stopped"}
+    if name == "anim_list":
+        board.send_line("FROST ANIM LIST")
+        return {"ok": True, "output": "Asked the board what it has loaded"}
+    if name == "fetch":
+        out, err, rc = git("fetch", "--prune", "origin", timeout=120)
+    elif name == "commit":
+        msg = (body.get("message") or "").strip()
+        if not msg:
+            raise ValueError("Write a commit message")
+        paths = body.get("paths") or ["-A"]
+        checkpoint.snapshot(ROOT, f"before commit: {msg[:80]}", kind="pre-commit")
+        git("add", *(["-A"] if paths == ["-A"] else ["--", *paths]), check=True)
+        out, err, rc = git("commit", "-m", msg)
+    elif name == "push":
+        branch = git("rev-parse", "--abbrev-ref", "HEAD")[0]
+        if branch in ("HEAD",):
+            raise ValueError("Check out a branch before pushing")
+        out, err, rc = git("push", "-u", "origin", branch, timeout=180)
+    elif name == "revert":
+        sha = body.get("sha", "")
+        if not re.fullmatch(r"[0-9a-f]{7,40}", sha):
+            raise ValueError("Pick a commit to revert")
+        checkpoint.snapshot(ROOT, f"before reverting {sha}", kind="pre-revert")
+        out, err, rc = git("revert", "--no-edit", sha)
+        if rc:
+            git("revert", "--abort")
+    elif name == "snapshot":
+        snap = checkpoint.snapshot(ROOT, body.get("label") or "snapshot from dashboard")
+        checkpoint.log_event({"event": "Manual", **snap})
+        return {"ok": True, "output": f"Saved checkpoint {snap['checkpoint']}"}
+    elif name == "restore":
+        res = checkpoint.restore(ROOT, body.get("checkpoint", ""))
+        return {"ok": True, "output": f"Restored {res['restored']}. Your previous state is saved as {res['safety_checkpoint']}."}
+    elif name == "regenerate":
+        _cache["key"] = None
+        p = subprocess.run([sys.executable, os.path.join(HERE, "generate.py")], capture_output=True, text=True, cwd=ROOT)
+        out, err, rc = p.stdout, p.stderr, p.returncode
+    elif name == "monitor":
+        board.set_monitor(body.get("on"))
+        return {"ok": True, "output": "Monitor attached" if body.get("on") else "Port released"}
+    elif name == "demo":
+        cmd = {"gallery": "FROST DEMO GALLERY", "reminders": "FROST DEMO START", "stop": "FROST DEMO STOP"}.get(body.get("mode"))
+        if not cmd:
+            raise ValueError("Unknown demo mode")
+        board.send_line(cmd)
+        return {"ok": True, "output": f"Sent '{cmd}' to the board"}
+    elif name == "ota_start":
+        return {"ok": True, "output": board.ota.start()}
+    elif name == "ota_cancel":
+        return {"ok": True, "output": board.ota.cancel()}
+    elif name == "ota_wifi":
+        return {"ok": True, "output": board.ota.set_wifi(body.get("ssid"), body.get("password"))}
+    elif name == "ota_wifi_status":
+        return {"ok": True, "output": board.ota.query_wifi()}
+    elif name == "mirror_snap":
+        board.mirror.snap()
+        return {"ok": True, "output": "Asked the board for a fresh frame"}
+    elif name == "board_reset":
+        board.reset()
+        return {"ok": True, "output": "Reset pulse sent"}
+    else:
+        raise ValueError(f"Unknown action {name}")
+    return {"ok": rc == 0, "output": "\n".join(x for x in (out, err) if x) or "Done"}
+
+
+def make_handler(board):
+    page_path = os.path.join(HERE, "web", "index.html")
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, code, obj, ctype="application/json"):
+            data = obj if isinstance(obj, bytes) else json.dumps(obj, default=str).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            try:
+                if u.path in ("/", "/index.html"):
+                    with open(page_path, encoding="utf-8") as fh:
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/live":
+                    if _live["repo"] is None:
+                        _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
+                    return self.send(200, {"repo": _live["repo"], "board": board.status(), "checkpoints": _live["checkpoints"],
+                                           "repo_checked": _live["at"], "time": time.time()})
+                if u.path == "/portal":
+                    # The Animation building portal (a copy of the claude.ai artifact), wired to this console.
+                    with open(os.path.join(HERE, "web", "portal.html"), encoding="utf-8") as fh:
+                        html = fh.read()
+                    inject = '<script>window.FROST_CONSOLE = {token: "%s"};</script>' % TOKEN
+                    html = html.replace("<head>", "<head>" + inject, 1)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/mirror":
+                    q = parse_qs(u.query)
+                    if q.get("watch", ["0"])[0] == "1":
+                        board.mirror.watch(q.get("fps", ["4"])[0], q.get("scale", ["2"])[0])
+                    return self.send(200, board.mirror.status(int(q.get("since", ["0"])[0] or 0)))
+                if u.path == "/api/anim":
+                    return self.send(200, _anim)
+                if u.path == "/api/data":
+                    return self.send(200, datasets())
+                if u.path == "/api/prompts":
+                    return self.send(200, prompts())
+                if u.path == "/api/json":
+                    q = parse_qs(u.query)
+                    return self.send(200, read_json_file(q["path"][0]) if "path" in q else json_files())
+                if u.path == "/api/diff":
+                    q = parse_qs(u.query)
+                    sha = q.get("sha", [""])[0]
+                    if not re.fullmatch(r"[0-9a-f]{7,40}|refs/frost-checkpoints/[0-9TZ]+", sha):
+                        return self.send(400, {"error": "bad ref"})
+                    out = git("show", "--stat", "--format=%H%n%an %ad%n%n%B", sha)[0]
+                    return self.send(200, {"text": out[:20000]})
+                return self.send(404, {"error": "not found"})
+            except Exception as exc:
+                return self.send(500, {"error": str(exc)})
+
+        def do_POST(self):
+            u = urlparse(self.path)
+            if self.headers.get("X-Frost-Token") != TOKEN or self.headers.get("Host", "").split(":")[0] not in ("127.0.0.1", "localhost"):
+                return self.send(403, {"error": "Reload the dashboard page and try again"})
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if not u.path.startswith("/api/act/"):
+                    return self.send(404, {"error": "not found"})
+                name = u.path.rsplit("/", 1)[1]
+                result = act(name, body, board)
+                if not name.startswith(("anim_", "demo", "monitor", "board_", "mirror_", "ota_")):  # board-only actions: skip the slow git refresh
+                    _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
+                return self.send(200, result)
+            except Exception as exc:
+                return self.send(400, {"ok": False, "output": str(exc)})
+
+    return Handler
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Live FROST Aura firmware dashboard")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--board-port", help="serial port to watch, e.g. COM8 (default: first ESP32 USB port)")
+    ap.add_argument("--monitor", action="store_true", help="attach to the board's serial log at start")
+    args = ap.parse_args()
+    board = Board(args.board_port)
+    if args.monitor:
+        board.set_monitor(True)
+    threading.Thread(target=refresh_repo_forever, daemon=True).start()
+    class Server(ThreadingHTTPServer):
+        # On Windows SO_REUSEADDR lets a second copy bind the same port, so two
+        # consoles end up running side by side. Refuse that instead.
+        allow_reuse_address = os.name != "nt"
+
+        def handle_error(self, request, client_address):
+            # The browser drops its poll connection on refresh or tab close;
+            # that is normal, so don't print a traceback for it.
+            if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+                return
+            super().handle_error(request, client_address)
+
+    try:
+        srv = Server(("127.0.0.1", args.port), make_handler(board))
+    except OSError as exc:
+        print(f"Port {args.port} is already in use ({exc}). Is the FROST console already running? "
+              f"Open http://127.0.0.1:{args.port} or stop the other copy first.")
+        board.set_monitor(False)
+        sys.exit(1)
+    print(f"FROST firmware dashboard: http://127.0.0.1:{args.port}  (repo {ROOT}). Ctrl+C to stop.")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

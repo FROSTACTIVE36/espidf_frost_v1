@@ -1,0 +1,687 @@
+{
+  "_comment": "Curated status manifest for the FROST Aura firmware dashboard. Edit this file when a feature, bug or test changes; generate.py merges it with facts read from git and the source tree. Feature ids double as requirement tags: put '@req <ID>' in a comment next to the code that implements a requirement and generate.py counts it.",
+  "updated": "2026-11-27",
+  "statuses": {
+    "implemented": "In the code on main and wired into the main loop",
+    "partial": "In the code but incomplete or with a known functional gap",
+    "in_progress": "Being worked on, not merged to main",
+    "proposed": "Suggested in a review, not started and not yet confirmed as a requirement"
+  },
+  "tested_levels": {
+    "none": "No test of any kind recorded",
+    "hw_boot": "Initialised without error on the bench board, behaviour not exercised",
+    "hw_partial": "Partly exercised on the bench board",
+    "hw_pass": "Exercised on the bench board and behaved as expected",
+    "hw_fail": "Failed on the bench board",
+    "unit": "Covered by an automated unit test"
+  },
+  "features": [
+    {
+      "id": "FR-SYS-01",
+      "area": "System",
+      "name": "Priority-driven system state machine (IDLE, ONBOARDING, REMINDER, POMODORO, CALIBRATION, OTA, CONSUMPTION, DEMO, SERVICE_ERROR)",
+      "status": "implemented",
+      "modules": [
+        "main.cpp"
+      ],
+      "tested": "hw_partial",
+      "test_note": "Reached IDLE and SERVICE_ERROR on the bench board",
+      "todo": "Thread-safe access from BLE tasks (see NFR-CON-01)"
+    },
+    {
+      "id": "FR-SYS-02",
+      "area": "System",
+      "name": "Persistent configuration in NVS",
+      "status": "implemented",
+      "modules": [
+        "configuration_storage.cpp",
+        "config_parser.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SYS-03",
+      "area": "System",
+      "name": "Peripheral service-error detection (E01 scale, E02 RTC, E03 audio, E04 Wi-Fi, E05 BLE) with 10-minute developer bypass",
+      "status": "implemented",
+      "modules": [
+        "main.cpp",
+        "bluetooth.cpp",
+        "wifi_manager.cpp"
+      ],
+      "tested": "hw_partial",
+      "test_note": "E02 and E03 raised on the bench; E03 may be a false alarm (BUG-01)",
+      "todo": "Decide whether the audio check should use the BUSY pin"
+    },
+    {
+      "id": "FR-SYS-04",
+      "area": "System",
+      "name": "Demo mode",
+      "status": "implemented",
+      "modules": [
+        "demo_mode.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Turn off by default for production builds"
+    },
+    {
+      "id": "FR-SYS-05",
+      "area": "System",
+      "name": "DS3231 RTC timekeeping",
+      "status": "implemented",
+      "modules": [
+        "rtc_ds3231.cpp"
+      ],
+      "tested": "hw_partial",
+      "test_note": "RTC found, but time read 2000-01-01 (not set or flat battery)",
+      "todo": "Set time on the bench unit and re-test"
+    },
+    {
+      "id": "FR-SYS-06",
+      "area": "System",
+      "name": "Bench-test switches FROST_IGNORE_RTC_ERROR and FROST_IGNORE_AUDIO_ERROR",
+      "status": "in_progress",
+      "modules": [
+        "main.cpp",
+        "CMakeLists.txt"
+      ],
+      "tested": "hw_pass",
+      "test_note": "Used on the bench to reach IDLE; local change on Raj's PC, not committed",
+      "todo": "Commit or drop"
+    },
+    {
+      "id": "FR-REM-01",
+      "area": "Reminders",
+      "name": "Interval reminders",
+      "status": "implemented",
+      "modules": [
+        "reminder_engine.cpp",
+        "reminder_types.hpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-REM-02",
+      "area": "Reminders",
+      "name": "Absolute-time reminders with day masks and fired-date tracking",
+      "status": "partial",
+      "modules": [
+        "reminder_engine.cpp"
+      ],
+      "tested": "none",
+      "todo": "Catch up reminders missed while busy (FR-REM-06)"
+    },
+    {
+      "id": "FR-REM-03",
+      "area": "Reminders",
+      "name": "Reminder types: hydration, eye, stretch, walk, cleaning, medication, meditation, healing, custom",
+      "status": "implemented",
+      "modules": [
+        "reminder_engine.cpp",
+        "display.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-REM-04",
+      "area": "Reminders",
+      "name": "Grace period, pause and Do Not Disturb",
+      "status": "implemented",
+      "modules": [
+        "reminder_engine.cpp",
+        "bluetooth.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-REM-05",
+      "area": "Reminders",
+      "name": "Acknowledge a reminder with an IR gesture",
+      "status": "implemented",
+      "modules": [
+        "acknowledgement_input.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-REM-06",
+      "area": "Reminders",
+      "name": "Catch up reminders missed during calibration, OTA, onboarding or a service error",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "Proposed in the 2026-11-26 code review"
+    },
+    {
+      "id": "FR-POM-01",
+      "area": "Pomodoro",
+      "name": "Focus and break timer with cycles and auto-start",
+      "status": "implemented",
+      "modules": [
+        "pomodoro.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-POM-02",
+      "area": "Pomodoro",
+      "name": "Lap mode with time windows, including overnight laps",
+      "status": "implemented",
+      "modules": [
+        "pomodoro.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-POM-03",
+      "area": "Pomodoro",
+      "name": "Start and stop with an IR double-tap",
+      "status": "implemented",
+      "modules": [
+        "acknowledgement_input.cpp",
+        "pomodoro.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-AUD-01",
+      "area": "Audio",
+      "name": "DFPlayer control over UART1 with BUSY-pin playback detection",
+      "status": "partial",
+      "modules": [
+        "dfplayer.cpp"
+      ],
+      "tested": "hw_fail",
+      "test_note": "Plays tracks, but the ESP receives zero bytes on GPIO 18 so the health check fails",
+      "todo": "Confirm DFPlayer TX to GPIO 18 wiring"
+    },
+    {
+      "id": "FR-AUD-02",
+      "area": "Audio",
+      "name": "Announcement then background playlist (Pomodoro, healing, meditation) with interrupt and restore",
+      "status": "implemented",
+      "modules": [
+        "audio_manager.cpp"
+      ],
+      "tested": "hw_partial",
+      "test_note": "Welcome announcement played on the bench",
+      "todo": ""
+    },
+    {
+      "id": "FR-AUD-03",
+      "area": "Audio",
+      "name": "Configurable volume and night-mode volume",
+      "status": "implemented",
+      "modules": [
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-WEL-01",
+      "area": "Audio",
+      "name": "Healing schedules with overnight windows",
+      "status": "implemented",
+      "modules": [
+        "audio_manager.cpp",
+        "reminder_engine.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-WEL-02",
+      "area": "Audio",
+      "name": "Meditation music mode",
+      "status": "implemented",
+      "modules": [
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-DSP-01",
+      "area": "Display",
+      "name": "GC9A01 round display UI: home clock, reminder, Pomodoro arc, hydration and calibration screens",
+      "status": "implemented",
+      "modules": [
+        "display.cpp"
+      ],
+      "tested": "hw_boot",
+      "test_note": "Home screen expected after boot, not yet confirmed by eye",
+      "todo": ""
+    },
+    {
+      "id": "FR-DSP-02",
+      "area": "Display",
+      "name": "Screen animations",
+      "status": "implemented",
+      "modules": [
+        "display.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-HYD-01",
+      "area": "Hydration",
+      "name": "HX711 load-cell reading",
+      "status": "implemented",
+      "modules": [
+        "hx711.cpp",
+        "scale.cpp"
+      ],
+      "tested": "hw_boot",
+      "test_note": "Initialised on the bench",
+      "todo": "Weigh a bottle on the bench"
+    },
+    {
+      "id": "FR-HYD-02",
+      "area": "Hydration",
+      "name": "Bottle calibration (tare, empty, full)",
+      "status": "partial",
+      "modules": [
+        "bottle_calibration.cpp"
+      ],
+      "tested": "none",
+      "todo": "Add a timeout to the WAIT_ states"
+    },
+    {
+      "id": "FR-HYD-03",
+      "area": "Hydration",
+      "name": "Water consumption tracking and daily goal",
+      "status": "implemented",
+      "modules": [
+        "consumption_tracker.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-HYD-04",
+      "area": "Hydration",
+      "name": "Bottle dock detection with the IR sensor",
+      "status": "implemented",
+      "modules": [
+        "acknowledgement_input.cpp"
+      ],
+      "tested": "hw_boot",
+      "test_note": "Read DOCKED on the bench",
+      "todo": ""
+    },
+    {
+      "id": "FR-STA-01",
+      "area": "Statistics",
+      "name": "Daily hydration statistics and BLE export",
+      "status": "implemented",
+      "modules": [
+        "user_statistics.cpp",
+        "bluetooth.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-STA-02",
+      "area": "Statistics",
+      "name": "Statistics history with paged BLE download",
+      "status": "implemented",
+      "modules": [
+        "statistics_history.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-STA-03",
+      "area": "Statistics",
+      "name": "Action log for habit tracking",
+      "status": "implemented",
+      "modules": [
+        "action_log.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-CON-01",
+      "area": "Connectivity",
+      "name": "BLE JSON configuration (JSON_BEGIN / JSON_END)",
+      "status": "implemented",
+      "modules": [
+        "bluetooth.cpp",
+        "config_parser.cpp"
+      ],
+      "tested": "hw_boot",
+      "test_note": "Advertising as FROST_RAJU on the bench",
+      "todo": "Add pairing (NFR-SEC-01)"
+    },
+    {
+      "id": "FR-CON-02",
+      "area": "Connectivity",
+      "name": "BLE command set: STATS, DEVICE, WIFI, OTA, BOTTLE, DND, BIND, GET_TIME",
+      "status": "implemented",
+      "modules": [
+        "bluetooth.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-CON-03",
+      "area": "Connectivity",
+      "name": "Device binding (onboarding)",
+      "status": "implemented",
+      "modules": [
+        "onboarding.cpp",
+        "bluetooth.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-CON-04",
+      "area": "Connectivity",
+      "name": "Wi-Fi credentials over BLE",
+      "status": "implemented",
+      "modules": [
+        "wifi_manager.cpp",
+        "bluetooth.cpp"
+      ],
+      "tested": "hw_boot",
+      "test_note": "Driver started with saved credentials",
+      "todo": ""
+    },
+    {
+      "id": "FR-CON-05",
+      "area": "Connectivity",
+      "name": "HTTPS OTA update from version.json",
+      "status": "implemented",
+      "modules": [
+        "ota_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": "Move OTA URLs off a personal repo; sign images (NFR-SEC-02)"
+    },
+    {
+      "id": "NFR-SEC-01",
+      "area": "Security",
+      "name": "BLE pairing and authenticated configuration",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "Proposed in the 2026-11-26 code review"
+    },
+    {
+      "id": "NFR-SEC-02",
+      "area": "Security",
+      "name": "Signed OTA images and secure boot",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "Proposed in the 2026-11-26 code review"
+    },
+    {
+      "id": "NFR-CON-01",
+      "area": "Quality",
+      "name": "Lock shared engine state between the main loop and BLE tasks",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "Proposed in the 2026-11-26 code review"
+    },
+    {
+      "id": "NFR-BLD-01",
+      "area": "Quality",
+      "name": "Reproducible builds: commit sdkconfig.defaults",
+      "status": "in_progress",
+      "modules": [],
+      "tested": "none",
+      "todo": "A working sdkconfig.defaults exists on Raj's PC, not committed"
+    },
+    {
+      "id": "NFR-QA-01",
+      "area": "Quality",
+      "name": "Automated unit tests (Unity) for reminder engine, Pomodoro and config parser",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "NFR-QA-02",
+      "area": "Quality",
+      "name": "CI build on every push",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": ""
+    }
+  ],
+  "issues": [
+    {
+      "id": "BUG-01",
+      "severity": "high",
+      "feature": "FR-AUD-01",
+      "title": "DFPlayer health check fails (E03): GPIO 18 receives zero bytes from the module",
+      "location": "dfplayer.cpp",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Bench test",
+      "next": "Waiting on Raj: is DFPlayer TX wired to GPIO 18 on this PCB?",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-02",
+      "severity": "high",
+      "feature": "FR-SYS-01",
+      "title": "BLE worker and NimBLE tasks change engine state without locks (Pomodoro laps path)",
+      "location": "bluetooth.cpp, pomodoro.cpp",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-03",
+      "severity": "high",
+      "feature": "FR-REM-02",
+      "title": "Absolute reminders missed during CALIBRATION, OTA, ONBOARDING or SERVICE_ERROR (exact-minute match, no catch-up)",
+      "location": "reminder_engine.cpp:708",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-04",
+      "severity": "medium",
+      "feature": "FR-HYD-02",
+      "title": "Calibration WAIT_ states have no timeout",
+      "location": "bottle_calibration.cpp:92",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-05",
+      "severity": "high",
+      "feature": "FR-CON-01",
+      "title": "BLE is open: no pairing or bonding before configuration writes",
+      "location": "bluetooth.cpp",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-06",
+      "severity": "medium",
+      "feature": "FR-SYS-03",
+      "title": "Hardcoded developer service key",
+      "location": "bluetooth.cpp:9",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-07",
+      "severity": "high",
+      "feature": "FR-CON-05",
+      "title": "OTA images are not signed, and URLs point at a personal GitHub repo",
+      "location": "ota_manager.hpp:7",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-08",
+      "severity": "medium",
+      "feature": "FR-SYS-04",
+      "title": "Demo mode is on by default (FROST_ENABLE_DEMO_MODE 1)",
+      "location": "main.cpp:52",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-09",
+      "severity": "low",
+      "feature": "FR-SYS-05",
+      "title": "Bench unit RTC reads 2000-01-01",
+      "location": "hardware",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Bench test",
+      "next": "Set the time or replace the coin cell",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-10",
+      "severity": "medium",
+      "feature": "FR-CON-04",
+      "title": "Wi-Fi password written to the log",
+      "location": "wifi_manager.cpp",
+      "status": "fixed",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "No longer found in the code on main",
+      "found_in": "1.1.6"
+    }
+  ],
+  "tests": [
+    {
+      "id": "HW-01",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "Build and flash ESP-IDF 6.0.2, esp32s3",
+      "feature": "FR-SYS-01",
+      "result": "pass",
+      "note": "3.0 MB image, 41% of the 5 MB app slot free"
+    },
+    {
+      "id": "HW-02",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "Boot to IDLE with RTC and audio checks bypassed",
+      "feature": "FR-SYS-01",
+      "result": "pass",
+      "note": "COM7 board"
+    },
+    {
+      "id": "HW-03",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "Boot with all service errors enabled",
+      "feature": "FR-SYS-03",
+      "result": "fail",
+      "note": "Stops on E03 (DFPlayer)"
+    },
+    {
+      "id": "HW-04",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "DS3231 RTC present",
+      "feature": "FR-SYS-05",
+      "result": "partial",
+      "note": "Found; time 2000-01-01"
+    },
+    {
+      "id": "HW-05",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "DFPlayer plays welcome track",
+      "feature": "FR-AUD-02",
+      "result": "pass",
+      "note": "BUSY pin (GPIO 14) reads playing"
+    },
+    {
+      "id": "HW-06",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "DFPlayer status reply on UART RX (GPIO 18)",
+      "feature": "FR-AUD-01",
+      "result": "fail",
+      "note": "Zero bytes received"
+    },
+    {
+      "id": "HW-07",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "HX711 initialises",
+      "feature": "FR-HYD-01",
+      "result": "pass",
+      "note": "Weighing not yet tested"
+    },
+    {
+      "id": "HW-08",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "IR sensor dock state",
+      "feature": "FR-HYD-04",
+      "result": "pass",
+      "note": "Reads DOCKED"
+    },
+    {
+      "id": "HW-09",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "BLE advertising",
+      "feature": "FR-CON-01",
+      "result": "pass",
+      "note": "Advertises as FROST_RAJU; app connection not yet tested"
+    },
+    {
+      "id": "HW-10",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "Wi-Fi driver starts",
+      "feature": "FR-CON-04",
+      "result": "pass",
+      "note": "Saved credentials loaded"
+    }
+  ]
+}

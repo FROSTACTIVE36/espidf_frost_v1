@@ -396,6 +396,34 @@ void user_statistics_record_medication_snooze(const char* token_id)
     }
 }
 
+void user_statistics_get_today(ReminderType type, const char* token_id, uint32_t* acknowledged, uint32_t* missed)
+{
+    uint32_t ack = 0, miss = 0;
+    if (initialized)
+    {
+        ensure_current_day();
+        if (const BasicCounter* counter = basic_counter(type))
+        {
+            ack = counter->acknowledged;
+            miss = counter->missed;
+        }
+        else if (type == ReminderType::MEDICATION || type == ReminderType::CUSTOM)
+        {
+            const TokenCounter* records = type == ReminderType::MEDICATION ? statistics_data.medicines : statistics_data.custom_events;
+            const std::size_t count = type == ReminderType::MEDICATION ? MAX_MEDICINES : MAX_CUSTOM_EVENTS;
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                if (!records[i].used) continue;
+                if (token_id != nullptr && std::strncmp(records[i].token_id, token_id, REMINDER_ID_LENGTH) != 0) continue;
+                ack += records[i].acknowledged;
+                miss += records[i].missed;
+            }
+        }
+    }
+    if (acknowledged) *acknowledged = ack;
+    if (missed) *missed = miss;
+}
+
 void user_statistics_add_hydration_ml(uint32_t amount_ml)
 {
     if (!initialized || amount_ml == 0) return;

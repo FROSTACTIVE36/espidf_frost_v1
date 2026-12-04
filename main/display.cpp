@@ -28,6 +28,8 @@
 #include "images/meditation.h"
 #include "images/hydration_consumption.h"
 #include "images/bottle_clean.h"
+#include "aura_face.hpp"
+#include "display_mirror.hpp"
 
 
 static const char *TAG = "FROST_DISPLAY";
@@ -128,11 +130,13 @@ private:
         config.offset_y = 0;
 
         /*
-         * Keep these values because they are already working
-         * with your current display.
+         * This GC9A01 module needs display inversion ON (INVON).
+         * With invert=false every colour came out as its negative:
+         * navy backgrounds showed white and sky blue showed orange-red.
+         * rgb_order=false (BGR MADCTL bit) is correct for this panel.
          */
         config.rgb_order = false;
-        config.invert = false;
+        config.invert = true;
 
         config.readable = false;
         config.bus_shared = false;
@@ -300,6 +304,7 @@ static void present_screen_frame(bool animate)
     }
 
     remember_current_frame();
+    display_mirror_frame_presented();
 }
 
 
@@ -405,6 +410,7 @@ bool display_init()
 
     sprite_ready = true;
     screen_frame_buffer = static_cast<uint16_t*>(sprite_buffer);
+    display_mirror_attach(screen_frame_buffer, DISPLAY_WIDTH, DISPLAY_HEIGHT);
 
     last_frame_buffer = static_cast<uint16_t*>(
         heap_caps_malloc(FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
@@ -574,6 +580,7 @@ static void draw_onboarding_qr(esp_qrcode_handle_t qrcode)
     display.startWrite();
     screen.pushSprite(0,0);
     display.endWrite();
+    display_mirror_frame_presented();
 }
 
 bool display_show_onboarding_qr()
@@ -631,6 +638,31 @@ void display_show_walk_reminder()
     if (!sprite_ready) return;
     screen.setSwapBytes(true);
     screen.pushImage(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, short_walk_data);
+    present_screen_frame(true);
+    normal_reminder_visible = true;
+}
+
+void display_show_aura_face(AuraExpr expr, uint32_t t_ms, bool first_frame, bool show_label)
+{
+    if (!display_ready || !sprite_ready) return;
+    aura_draw_face(screen, expr, t_ms, show_label);
+    present_screen_frame(first_frame);
+    normal_reminder_visible = true;
+}
+
+bool display_show_aura_live(int index, uint32_t t_ms, bool first_frame, bool show_label)
+{
+    if (!display_ready || !sprite_ready) return true;   // nothing to draw on; keep playing
+    if (!aura_draw_live(screen, index, t_ms, show_label)) return false;
+    present_screen_frame(first_frame);
+    normal_reminder_visible = true;
+    return true;
+}
+
+void display_show_aura_card(AuraCard card, const AuraCardStats& stats, const char* time_text, const char* message)
+{
+    if (!display_ready || !sprite_ready) return;
+    aura_draw_card(screen, card, stats, time_text, message);
     present_screen_frame(true);
     normal_reminder_visible = true;
 }
@@ -2153,6 +2185,7 @@ static void draw_calibration_screen(
     display.startWrite();
     screen.pushSprite(0, 0);
     display.endWrite();
+    display_mirror_frame_presented();
 }
 
 void display_show_calibration_remove_bottle()

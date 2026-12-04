@@ -59,6 +59,13 @@ const char *bluetooth_get_device_name(void);
 bool bluetooth_take_bind_ok_request(void);
 bool bluetooth_take_bind_reset_request(void);
 
+/** REMINDER:ACK / REMINDER:SNOOZE, queued like a tap; consumed by app_main. */
+bool bluetooth_take_reminder_ack_request(void);
+bool bluetooth_take_reminder_snooze_request(void);
+
+/** Serial console bench path into the BLE command handler (logs "FROST_BLE: <status>"). */
+void bluetooth_console_command(const char *command);
+
 /** DND commands are queued by NimBLE and consumed by app_main. */
 bool bluetooth_take_dnd_on_request(void);
 bool bluetooth_take_dnd_off_request(void);

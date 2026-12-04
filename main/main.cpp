@@ -36,6 +36,7 @@
 #include "wifi_manager.hpp"
 #include "ota_manager.hpp"
 #include "demo_mode.hpp"
+#include "aura_ui.hpp"
 #include "onboarding.hpp"
 
 /* =========================================================
@@ -1069,6 +1070,10 @@ static void on_reminder_triggered(
         audio_manager_play_reminder(type);
     }
 
+#ifndef FROST_LEGACY_REMINDER_SCREENS
+    /* FROST Aura faces and cards (aura_ui.cpp). */
+    aura_ui_reminder_started(type, item_index, schedule_index);
+#else
     switch (type)
     {
         case ReminderType::HYDRATION:
@@ -1262,6 +1267,7 @@ static void on_reminder_triggered(
             break;
         }
     }
+#endif
 }
 
 /* =========================================================
@@ -1287,6 +1293,8 @@ static void on_reminder_finished(
         audio_manager_stop_meditation();
     }
 
+    aura_ui_reminder_finished(type, item_index, schedule_index);
+
     /*
      * A reminder may have covered the Pomodoro break screen.
      * Force Pomodoro to redraw after the reminder finishes.
@@ -1297,6 +1305,31 @@ static void on_reminder_finished(
 /* =========================================================
  * Load configuration
  * ========================================================= */
+
+/* One line per reminder type so a sync from the web app can be checked in the log. */
+static void log_reminder_schedule(const char* json_text)
+{
+    aura_ui_apply_json(json_text);
+    static const ReminderType standard[] = {ReminderType::HYDRATION, ReminderType::STRETCH, ReminderType::EYE, ReminderType::WALK};
+    static const char* const names[] = {"hydration", "stretch", "eye", "walk"};
+    for (int i = 0; i < 4; ++i)
+    {
+        const ReminderConfig* c = reminder_engine_get_config(standard[i]);
+        if (c == nullptr) continue;
+        ESP_LOGI(TAG, "SCHEDULE %s: %s, %u times, %04d-%02u-%02u..%04d-%02u-%02u", names[i], c->enabled ? "on" : "off",
+                 static_cast<unsigned>(c->absolute_time_count), c->start_date.year, c->start_date.month, c->start_date.day,
+                 c->end_date.year, c->end_date.month, c->end_date.day);
+    }
+    if (const MeditationConfig* m = reminder_engine_get_meditation_config())
+        ESP_LOGI(TAG, "SCHEDULE meditation: %s, %u sessions", m->enabled ? "on" : "off", static_cast<unsigned>(m->time_count));
+    if (const MedicationConfig* m = reminder_engine_get_medication_config())
+        ESP_LOGI(TAG, "SCHEDULE medication: %s, %u medicines", m->enabled ? "on" : "off", static_cast<unsigned>(m->medicine_count));
+    if (const CustomReminderConfig* c = reminder_engine_get_custom_config())
+        ESP_LOGI(TAG, "SCHEDULE custom: %s, %u events", c->enabled ? "on" : "off", static_cast<unsigned>(c->event_count));
+    if (const BottleCleanConfig* b = reminder_engine_get_bottle_clean_config())
+        ESP_LOGI(TAG, "SCHEDULE bottle clean: %s, every %u days at %02u:%02u", b->enabled ? "on" : "off",
+                 static_cast<unsigned>(b->interval_days), b->time.hour, b->time.minute);
+}
 
 static bool apply_configuration_json(
     const char* json_text,
@@ -1331,6 +1364,7 @@ static bool apply_configuration_json(
         return false;
     }
 
+    log_reminder_schedule(json_text);
     pomodoro_force_redraw();
 
     ESP_LOGI(
@@ -1482,6 +1516,7 @@ static void acknowledge_current_reminder()
         "Acknowledging active reminder"
     );
 
+    aura_ui_note_outcome(AuraOutcome::ACK);
     reminder_engine_acknowledge_active();
 }
 
@@ -1611,6 +1646,53 @@ static void on_acknowledgement_input()
 #endif
 }
 
+#if FROST_ENABLE_DEMO_MODE
+/*
+ * Applies a demo request from the serial console or BLE (set on another
+ * task) here in the main loop, with the same guards as the triple tap.
+ */
+static void apply_demo_request()
+{
+    const DemoRequest request = demo_mode_take_request();
+
+    if (request == DemoRequest::NONE)
+    {
+        return;
+    }
+
+    if (request == DemoRequest::STOP)
+    {
+        demo_mode_stop();
+        return;
+    }
+
+    if (bottle_calibration_is_active() ||
+        ota_manager_is_busy() ||
+        consumption_tracker_screen_active() ||
+        pomodoro_is_running() ||
+        reminder_engine_has_active_reminder() ||
+        system_state == SystemState::SERVICE_ERROR)
+    {
+        ESP_LOGW(TAG, "Demo request ignored: another subsystem owns the UI (state %s)",
+                 system_state_name(system_state));
+        return;
+    }
+
+    if (request == DemoRequest::START_GALLERY)
+    {
+        demo_mode_start_gallery();
+    }
+    else if (request == DemoRequest::PLAY_LIVE)
+    {
+        demo_mode_play_live();
+    }
+    else
+    {
+        demo_mode_start();
+    }
+}
+#endif
+
 static void update_ir_tap_gesture()
 {
     if (ir_tap_count == 0)
@@ -1681,6 +1763,7 @@ static void snooze_current_reminder()
         "Snoozing active reminder"
     );
 
+    if (reminder_engine_get_active_type() == ReminderType::MEDICATION) aura_ui_note_outcome(AuraOutcome::SNOOZE);
     reminder_engine_snooze_active();
 }
 
@@ -1701,6 +1784,7 @@ static void dismiss_current_reminder()
         "Dismissing active reminder"
     );
 
+    aura_ui_note_outcome(AuraOutcome::CANCEL);
     reminder_engine_cancel_active();
 }
 
@@ -1759,6 +1843,7 @@ static bool apply_bluetooth_json(
     /* A new configuration may carry a default volume. Preserve a volume
      * explicitly chosen with SET VOLUME across configuration syncs. */
     bluetooth_restore_saved_volume();
+    log_reminder_schedule(json_text);
 
      const esp_err_t save_error =
         configuration_storage_save(
@@ -2131,6 +2216,8 @@ extern "C" void app_main()
 
 #if FROST_ENABLE_DEMO_MODE
     demo_mode_init();
+    aura_ui_init();
+    demo_mode_start_console_listener();
 #endif
 
     reminder_engine_set_trigger_callback(
@@ -2237,12 +2324,39 @@ extern "C" void app_main()
     // Take an initial measurement before entering the screen state machine.
     // A failed scale sample is retried on subsequent checks.
     scale_failures = scale_is_healthy() ? 0 : 3;
+#ifdef FROST_IGNORE_RTC_ERROR
+    // Bench-test builds only: a missing DS3231 does not raise service error E02.
+    rtc_failures = 0;
+    ESP_LOGW(TAG, "FROST_IGNORE_RTC_ERROR build: RTC failures will not block the UI");
+#else
     rtc_failures = rtc_ds3231_is_healthy() ? 0 : 3;
+#endif
+#ifdef FROST_IGNORE_AUDIO_ERROR
+    // Bench-test builds only: no DFPlayer status reply does not raise service error E03.
+    if (!dfplayer_is_healthy()) ESP_LOGW(TAG, "DFPlayer status query got no reply (ignored in this build)");
+    audio_failures = 0;
+    ESP_LOGW(TAG, "FROST_IGNORE_AUDIO_ERROR build: DFPlayer health failures will not block the UI");
+#else
     audio_failures = dfplayer_is_healthy() ? 0 : 3;
+#endif
     service_error = scale_failures >= 3 ? 1 : rtc_failures >= 3 ? 2 : audio_failures >= 3 ? 3
                   : wifi_manager_driver_init_failed() ? 4 : bluetooth_controller_init_failed() ? 5 : 0;
-    if (service_error != 0) display_show_service_error(service_error);
+    if (service_error != 0)
+    {
+        ESP_LOGW(TAG, "Initial service error E%02u (scale_failures=%u rtc_failures=%u audio_failures=%u)",
+                 service_error, scale_failures, rtc_failures, audio_failures);
+        display_show_service_error(service_error);
+    }
     last_service_check_ms = application_millis();
+
+#if FROST_ENABLE_DEMO_MODE && defined(FROST_DEMO_AUTOSTART)
+    // Bench builds only: start the demo at boot instead of waiting for a triple tap.
+    if (service_error == 0)
+    {
+        ESP_LOGW(TAG, "FROST_DEMO_AUTOSTART build: starting demo mode at boot");
+        demo_mode_start();
+    }
+#endif
 
     system_state = determine_system_state();
 
@@ -2296,9 +2410,19 @@ extern "C" void app_main()
                 scale_failures = good ? 0 : static_cast<uint8_t>(scale_failures < 3 ? scale_failures + 1 : 3);
             }
             const bool rtc_good = rtc_ds3231_is_healthy();
+#ifdef FROST_IGNORE_RTC_ERROR
+            (void)rtc_good;
+            rtc_failures = 0;
+#else
             rtc_failures = rtc_good ? 0 : static_cast<uint8_t>(rtc_failures < 3 ? rtc_failures + 1 : 3);
+#endif
             const bool audio_good = dfplayer_is_healthy();
+#ifdef FROST_IGNORE_AUDIO_ERROR
+            if (!audio_good) ESP_LOGW(TAG, "DFPlayer status query got no reply (ignored in this build)");
+            audio_failures = 0;
+#else
             audio_failures = audio_good ? 0 : static_cast<uint8_t>(audio_failures < 3 ? audio_failures + 1 : 3);
+#endif
             const uint8_t new_error = scale_failures >= 3 ? 1 : rtc_failures >= 3 ? 2 : audio_failures >= 3 ? 3
                                     : wifi_manager_driver_init_failed() ? 4 : bluetooth_controller_init_failed() ? 5 : 0;
             if (new_error != service_error)
@@ -2332,6 +2456,14 @@ extern "C" void app_main()
             }
         }
 
+        if (bluetooth_take_reminder_ack_request())
+        {
+            acknowledge_current_reminder();
+        }
+        if (bluetooth_take_reminder_snooze_request())
+        {
+            snooze_current_reminder();
+        }
         if (bluetooth_take_dnd_on_request())
         {
             if (save_dnd_state(true))
@@ -2378,6 +2510,10 @@ extern "C" void app_main()
             {
                 update_ir_tap_gesture();
             }
+
+#if FROST_ENABLE_DEMO_MODE
+            apply_demo_request();
+#endif
 
             audio_manager_update(now);
         }
@@ -2505,6 +2641,7 @@ extern "C" void app_main()
                  * acknowledgement, snooze, and completion behavior.
                  */
                 reminder_engine_update(now);
+                aura_ui_reminder_update();
 
                 if (!reminder_engine_has_active_reminder())
                 {
@@ -2548,7 +2685,19 @@ extern "C" void app_main()
 
                 if (pomodoro_is_running())
                 {
-                    pomodoro_render_if_needed();
+                    bool pomodoro_needs_redraw = false;
+                    const bool focus_face = aura_ui_pomodoro_update(
+                        pomodoro_get_state() == PomodoroState::FOCUS,
+                        &pomodoro_needs_redraw
+                    );
+                    if (pomodoro_needs_redraw)
+                    {
+                        pomodoro_force_redraw();
+                    }
+                    if (!focus_face)
+                    {
+                        pomodoro_render_if_needed();
+                    }
                 }
                 else
                 {
@@ -2735,6 +2884,17 @@ extern "C" void app_main()
 
                 previous_action_log_visible =
                     action_log_visible;
+
+                /*
+                 * FROST Aura idle faces: the clock for 50 s, then a face
+                 * for 10 s, plus reactions after a reminder and the
+                 * check-in face when the web app connects.
+                 */
+                if (aura_ui_idle_update(now, reminder_engine_is_dnd_enabled(), action_log_visible))
+                {
+                    ir_activity_pending = false;
+                    break;
+                }
 
                 /*
                  * When the Action Log disappears, immediately push one clean

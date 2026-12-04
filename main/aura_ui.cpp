@@ -1,0 +1,559 @@
+#include "aura_ui.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+
+#include "cJSON.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+
+#include "audio_manager.hpp"
+#include "aura_face.hpp"
+#include "aura_live.hpp"
+#include "aura_types.hpp"
+#include "consumption_tracker.hpp"
+#include "display.hpp"
+#include "reminder_engine.hpp"
+#include "user_statistics.hpp"
+
+namespace
+{
+const char* TAG = "AURA_UI";
+
+constexpr uint32_t FRAME_MS = 40;              // ~25 fps face animation
+constexpr uint32_t ALERT_HOLD_MS = 250;        // pause on the alert pose before the card
+constexpr uint32_t NUDGE_AFTER_MS = 30000;     // no tap for this long -> nudge
+constexpr uint32_t NUDGE_SHOW_MS = 3000;
+constexpr uint32_t CARD_BETWEEN_NUDGES_MS = 7000;
+constexpr uint32_t REACTION_HOLD_MS = 600;
+constexpr uint32_t IDLE_CYCLE_MS = 60000;      // clock 50 s + face 10 s
+constexpr uint32_t IDLE_FACE_MS = 10000;
+constexpr uint32_t FOCUS_CYCLE_MS = 60000;     // Pomodoro: focus face 6 s per minute
+constexpr uint32_t FOCUS_FACE_MS = 6000;
+
+uint64_t now_ms()
+{
+    return static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
+}
+
+/* ---------------------------------------------------------------- faces */
+
+struct Face
+{
+    int live;          // index in the live bundle, -1 if not loaded
+    AuraExpr builtin;  // fallback
+    const char* id;
+};
+
+Face face(const char* id, AuraExpr fallback)
+{
+    return Face{aura_live_find(id), fallback, id};
+}
+
+uint32_t face_length_ms(const Face& f)
+{
+    uint32_t show = 0;
+    bool loop = false;
+    if (f.live >= 0 && aura_live_info(f.live, nullptr, 0, &show, &loop) && show > 0) return show;
+    return aura_expr_duration_ms(f.builtin);
+}
+
+void draw_face(const Face& f, uint32_t t, bool first)
+{
+    if (f.live >= 0 && display_show_aura_live(f.live, t, first, false)) return;
+    display_show_aura_face(f.builtin, t, first, false);
+}
+
+/* Plays one face, either once (plus a hold) or looping until stopped. */
+struct Player
+{
+    bool active = false;
+    bool loop = false;
+    Face f{-1, AuraExpr::SETTLED, ""};
+    uint64_t started = 0;
+    uint64_t last_frame = 0;
+    uint32_t length = 0;
+
+    void start(const Face& face_to_play, bool looping, uint32_t hold_ms = REACTION_HOLD_MS)
+    {
+        f = face_to_play;
+        loop = looping;
+        active = true;
+        started = now_ms();
+        length = looping ? 0 : face_length_ms(f) + hold_ms;
+        ESP_LOGI(TAG, "face %s (%s%s)", f.id, f.live >= 0 ? "live" : "built-in", looping ? ", loop" : "");
+        draw_face(f, 0, true);
+        last_frame = started;
+    }
+
+    /* Returns true while it owns the screen. */
+    bool update()
+    {
+        if (!active) return false;
+        const uint64_t n = now_ms();
+        const uint32_t t = static_cast<uint32_t>(n - started);
+        if (!loop && t >= length)
+        {
+            active = false;
+            return false;
+        }
+        if (n - last_frame >= FRAME_MS)
+        {
+            last_frame = n;
+            draw_face(f, t, false);
+        }
+        return true;
+    }
+
+    void stop() { active = false; }
+};
+
+Player reaction;   // one-shot reaction after a reminder, or a check-in/wake
+Player mood;       // idle / focus looping face
+
+/* -------------------------------------------------------------- reminder */
+
+enum class Phase : uint8_t
+{
+    WAIT_REACTION,  // a reaction to the previous reminder plays first
+    ALERT,
+    CARD,
+    NUDGE
+};
+
+struct Reminder
+{
+    bool active = false;
+    ReminderType type = ReminderType::HYDRATION;
+    int item = -1;
+    int schedule = -1;
+    bool require_ack = false;
+    bool preview = false;   // queued reminder shown briefly after one tap
+    uint64_t started = 0;
+    uint64_t phase_started = 0;
+    Phase phase = Phase::CARD;
+    Player face;
+    AuraCard card = AuraCard::HYDRATION;
+    AuraCardStats stats{};
+    char time_text[8] = "";
+    char message[REMINDER_LABEL_LENGTH] = "";
+};
+
+Reminder rem;
+AuraOutcome pending_outcome = AuraOutcome::NONE;
+
+AuraCard card_for(ReminderType type)
+{
+    switch (type)
+    {
+        case ReminderType::HYDRATION: return AuraCard::HYDRATION;
+        case ReminderType::STRETCH: return AuraCard::STRETCH;
+        case ReminderType::EYE: return AuraCard::EYE;
+        case ReminderType::WALK: return AuraCard::WALK;
+        case ReminderType::MEDITATION: return AuraCard::MEDITATION;
+        case ReminderType::MEDICATION: return AuraCard::MEDICATION;
+        case ReminderType::BOTTLE_CLEAN: return AuraCard::BOTTLE;
+        case ReminderType::CUSTOM:
+        default: return AuraCard::CUSTOM;
+    }
+}
+
+uint16_t clamp16(uint32_t v)
+{
+    return static_cast<uint16_t>(std::min<uint32_t>(v, 0xFFFF));
+}
+
+/* Today's numbers for the card, read from the live config and statistics. */
+void fill_card(Reminder& r)
+{
+    AuraCardStats& st = r.stats;
+    st = AuraCardStats{};
+    st.ml = consumption_tracker_daily_consumed_ml();
+    st.goal_ml = consumption_tracker_daily_goal_ml();
+    r.message[0] = '\0';
+
+    uint32_t ack = 0, miss = 0;
+    switch (r.type)
+    {
+        case ReminderType::HYDRATION:
+        case ReminderType::STRETCH:
+        case ReminderType::EYE:
+        case ReminderType::WALK:
+        {
+            const ReminderConfig* c = reminder_engine_get_config(r.type);
+            st.plan = c ? clamp16(c->absolute_time_count) : 0;
+            user_statistics_get_today(r.type, nullptr, &ack, &miss);
+            break;
+        }
+        case ReminderType::MEDITATION:
+        {
+            const MeditationConfig* c = reminder_engine_get_meditation_config();
+            st.plan = c ? clamp16(c->time_count) : 0;
+            user_statistics_get_today(r.type, nullptr, &ack, &miss);
+            if (c) st.week_min = clamp16(ack * (c->display_ms / 60000U));
+            break;
+        }
+        case ReminderType::MEDICATION:
+        {
+            const MedicationConfig* c = reminder_engine_get_medication_config();
+            if (c && r.item >= 0 && r.item < static_cast<int>(c->medicine_count))
+            {
+                const MedicationItem& m = c->medicines[r.item];
+                st.plan = clamp16(m.dose_count);
+                snprintf(r.message, sizeof(r.message), "%s", m.label);
+                user_statistics_get_today(r.type, m.id, &ack, &miss);
+            }
+            break;
+        }
+        case ReminderType::CUSTOM:
+        {
+            const CustomReminderConfig* c = reminder_engine_get_custom_config();
+            if (c && r.item >= 0 && r.item < static_cast<int>(c->event_count))
+            {
+                const CustomEvent& e = c->events[r.item];
+                st.plan = clamp16(e.time_count);
+                snprintf(r.message, sizeof(r.message), "%s", e.label);
+                user_statistics_get_today(r.type, e.id, &ack, &miss);
+            }
+            break;
+        }
+        case ReminderType::BOTTLE_CLEAN:
+        {
+            const BottleCleanConfig* c = reminder_engine_get_bottle_clean_config();
+            st.plan = 1;
+            st.rinse_days = c ? c->interval_days : 1;
+            break;
+        }
+        default:
+            break;
+    }
+    st.done = clamp16(ack);
+    if (st.plan < st.done + 1U) st.plan = clamp16(st.done + 1U);
+
+    const std::time_t t = std::time(nullptr);
+    std::tm lt{};
+    localtime_r(&t, &lt);
+    snprintf(r.time_text, sizeof(r.time_text), "%02d:%02d", lt.tm_hour, lt.tm_min);
+}
+
+void show_card(Reminder& r)
+{
+    r.face.stop();
+    r.phase = Phase::CARD;
+    r.phase_started = now_ms();
+    display_show_aura_card(r.card, r.stats, r.time_text, r.message[0] ? r.message : nullptr);
+    ESP_LOGI(TAG, "card %s %u/%u %s%s%s", aura_card_name(r.card), r.stats.done, r.stats.plan, r.time_text,
+             r.message[0] ? " " : "", r.message);
+}
+
+void begin_reminder_screens(Reminder& r)
+{
+    if (r.preview)
+    {
+        show_card(r);
+        return;
+    }
+    r.phase = Phase::ALERT;
+    r.phase_started = now_ms();
+    r.face.start(face("alert", AuraExpr::ALERT), false, ALERT_HOLD_MS);
+}
+
+Face reaction_for(ReminderType type, AuraOutcome outcome, bool missed)
+{
+    if (missed) return face("droop", AuraExpr::DROOP);
+    if (outcome == AuraOutcome::SNOOZE) return face("wink", AuraExpr::WINK);
+    if (type == ReminderType::HYDRATION) return face("gulp", AuraExpr::GULP);
+    if (type == ReminderType::MEDICATION) return face("pa_welldone", AuraExpr::JOY);
+    return face("joy", AuraExpr::JOY);
+}
+
+/* ------------------------------------------------------------------ idle */
+
+uint64_t idle_anchor = 0;
+bool idle_face_on = false;
+bool was_night = false;
+bool night_known = false;
+std::atomic<bool> checkin_pending{false};
+
+uint64_t focus_anchor = 0;
+bool focus_face_on = false;
+
+int wake_min = 10 * 60;    // day starts (minutes after midnight)
+int sleep_min = 22 * 60;   // night starts
+
+int minute_of_day(std::time_t now, bool* valid)
+{
+    std::tm lt{};
+    localtime_r(&now, &lt);
+    *valid = lt.tm_year + 1900 >= 2025;
+    return lt.tm_hour * 60 + lt.tm_min;
+}
+
+bool inside(int m, int from, int to)   // [from, to) on a 24 h clock
+{
+    return from <= to ? (m >= from && m < to) : (m >= from || m < to);
+}
+
+Face mood_face(std::time_t now, bool dnd)
+{
+    if (dnd) return face("asleep", AuraExpr::ASLEEP);
+    if (audio_manager_get_background_mode() == AudioBackgroundMode::HEALING) return face("pa_rest", AuraExpr::SLEEPY);
+    bool valid = false;
+    const int m = minute_of_day(now, &valid);
+    if (!valid) return face("settled", AuraExpr::SETTLED);
+    if (!inside(m, wake_min, sleep_min)) return face("asleep", AuraExpr::ASLEEP);
+    if (inside(m, (sleep_min + 1440 - 60) % 1440, sleep_min)) return face("sleepy", AuraExpr::SLEEPY);
+    return face("settled", AuraExpr::SETTLED);
+}
+
+bool is_night(std::time_t now)
+{
+    bool valid = false;
+    const int m = minute_of_day(now, &valid);
+    return valid && !inside(m, wake_min, sleep_min);
+}
+
+} // namespace
+
+/* ================================================================ public */
+
+void aura_ui_init()
+{
+    rem = Reminder{};
+    reaction.stop();
+    mood.stop();
+    idle_anchor = now_ms();
+    ESP_LOGI(TAG, "ready: %u live expressions", static_cast<unsigned>(aura_live_count()));
+}
+
+void aura_ui_note_outcome(AuraOutcome outcome)
+{
+    pending_outcome = outcome;
+}
+
+void aura_ui_reminder_started(ReminderType type, int item_index, int schedule_index)
+{
+    mood.stop();
+    idle_face_on = false;
+    rem = Reminder{};
+    rem.active = true;
+    rem.type = type;
+    rem.item = item_index;
+    rem.schedule = schedule_index;
+    rem.card = card_for(type);
+    rem.started = now_ms();
+    if (const ActiveReminder* a = reminder_engine_get_active_reminder())
+    {
+        rem.require_ack = a->require_ack;
+        rem.preview = reminder_engine_is_ack_preview_active() && !a->require_ack;
+    }
+    fill_card(rem);
+    ESP_LOGI(TAG, "reminder start %s item=%d dose=%d ack=%d preview=%d", aura_card_name(rem.card), item_index,
+             schedule_index, rem.require_ack, rem.preview);
+
+    if (reaction.active)
+    {
+        rem.phase = Phase::WAIT_REACTION;
+        return;
+    }
+    begin_reminder_screens(rem);
+}
+
+void aura_ui_reminder_finished(ReminderType type, int, int)
+{
+    const AuraOutcome outcome = pending_outcome;
+    pending_outcome = AuraOutcome::NONE;
+    const bool was_preview = rem.preview;
+    const bool needed_ack = rem.require_ack;
+    rem.active = false;
+    rem.face.stop();
+    idle_anchor = now_ms();   // home starts with the clock
+
+    if (outcome == AuraOutcome::CANCEL) return;
+    const bool missed = outcome == AuraOutcome::NONE && needed_ack && !was_preview;
+    if (outcome == AuraOutcome::NONE && !missed) return;   // ended on its own, nothing to react to
+    ESP_LOGI(TAG, "reminder end: %s", missed ? "missed" : outcome == AuraOutcome::SNOOZE ? "snoozed" : "done");
+    reaction.start(reaction_for(type, outcome, missed), false);
+}
+
+void aura_ui_reminder_update()
+{
+    if (!rem.active)
+    {
+        reaction.update();
+        return;
+    }
+    if (rem.phase == Phase::WAIT_REACTION)
+    {
+        if (reaction.update()) return;
+        begin_reminder_screens(rem);
+        return;
+    }
+
+    const uint64_t n = now_ms();
+    switch (rem.phase)
+    {
+        case Phase::ALERT:
+            if (!rem.face.update()) show_card(rem);
+            break;
+        case Phase::CARD:
+            if (rem.require_ack && !rem.preview && n - rem.started >= NUDGE_AFTER_MS &&
+                n - rem.phase_started >= CARD_BETWEEN_NUDGES_MS)
+            {
+                rem.phase = Phase::NUDGE;
+                rem.phase_started = n;
+                const Face f = rem.type == ReminderType::MEDITATION ? face("pa_rest", AuraExpr::SLEEPY)
+                                                                    : face("nudge", AuraExpr::NUDGE);
+                rem.face.start(f, true);
+            }
+            break;
+        case Phase::NUDGE:
+            if (n - rem.phase_started >= NUDGE_SHOW_MS) show_card(rem);
+            else rem.face.update();
+            break;
+        default:
+            break;
+    }
+}
+
+bool aura_ui_idle_update(std::time_t now, bool dnd, bool action_log_visible)
+{
+    // Wake once when the night window ends.
+    const bool night = is_night(now);
+    if (night_known && was_night && !night && !dnd && !reaction.active)
+    {
+        mood.stop();
+        reaction.start(face("wake", AuraExpr::WAKE), false);
+    }
+    was_night = night;
+    night_known = true;
+
+    if (checkin_pending.exchange(false) && !reaction.active)
+    {
+        mood.stop();
+        reaction.start(face("pa_checkin", AuraExpr::LOOKUP), false);
+    }
+
+    static bool reacting = false;
+    if (reaction.update())
+    {
+        reacting = true;
+        return true;
+    }
+    if (reacting)
+    {
+        // A reaction just ended: restart the cycle with the clock.
+        reacting = false;
+        idle_anchor = now_ms();
+        idle_face_on = false;
+        mood.stop();
+        return false;
+    }
+
+    const uint64_t n = now_ms();
+    const uint32_t pos = static_cast<uint32_t>((n - idle_anchor) % IDLE_CYCLE_MS);
+    const bool face_slot = pos >= IDLE_CYCLE_MS - IDLE_FACE_MS && !action_log_visible;
+    if (!face_slot)
+    {
+        if (idle_face_on)
+        {
+            idle_face_on = false;
+            mood.stop();
+        }
+        return false;
+    }
+    if (!idle_face_on)
+    {
+        idle_face_on = true;
+        mood.start(mood_face(now, dnd), true);
+        return true;
+    }
+    return mood.update();
+}
+
+bool aura_ui_pomodoro_update(bool focus_stage, bool* needs_redraw)
+{
+    if (reaction.active)
+    {
+        if (reaction.update()) return true;
+        if (needs_redraw) *needs_redraw = true;
+        return false;
+    }
+    if (!focus_stage)
+    {
+        focus_anchor = 0;
+        if (focus_face_on)
+        {
+            focus_face_on = false;
+            mood.stop();
+            if (needs_redraw) *needs_redraw = true;
+        }
+        return false;
+    }
+    const uint64_t n = now_ms();
+    if (focus_anchor == 0) focus_anchor = n;
+    const uint32_t pos = static_cast<uint32_t>((n - focus_anchor) % FOCUS_CYCLE_MS);
+    const bool face_slot = pos >= FOCUS_CYCLE_MS - FOCUS_FACE_MS;
+    if (!face_slot)
+    {
+        if (focus_face_on)
+        {
+            focus_face_on = false;
+            mood.stop();
+            if (needs_redraw) *needs_redraw = true;
+        }
+        return false;
+    }
+    if (!focus_face_on)
+    {
+        focus_face_on = true;
+        mood.start(face("focus", AuraExpr::FOCUS), true);
+        return true;
+    }
+    return mood.update();
+}
+
+static int read_hm(const cJSON* obj, int fallback)
+{
+    if (!cJSON_IsObject(obj)) return fallback;
+    const cJSON* h = cJSON_GetObjectItemCaseSensitive(obj, "h");
+    const cJSON* m = cJSON_GetObjectItemCaseSensitive(obj, "m");
+    if (!cJSON_IsNumber(h)) return fallback;
+    const int hh = h->valueint, mm = cJSON_IsNumber(m) ? m->valueint : 0;
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return fallback;
+    return hh * 60 + mm;
+}
+
+void aura_ui_apply_json(const char* json_text)
+{
+    int wake = 10 * 60, sleep = 22 * 60;
+    if (json_text != nullptr)
+    {
+        cJSON* root = cJSON_Parse(json_text);
+        if (root != nullptr)
+        {
+            const cJSON* aura = cJSON_GetObjectItemCaseSensitive(root, "aura");
+            wake = read_hm(cJSON_GetObjectItemCaseSensitive(aura, "wake"), wake);
+            sleep = read_hm(cJSON_GetObjectItemCaseSensitive(aura, "sleep"), sleep);
+            cJSON_Delete(root);
+        }
+    }
+    if (wake == sleep) sleep = (wake + 12 * 60) % 1440;
+    wake_min = wake;
+    sleep_min = sleep;
+    ESP_LOGI(TAG, "day %02d:%02d to %02d:%02d (asleep outside)", wake / 60, wake % 60, sleep / 60, sleep % 60);
+}
+
+void aura_ui_app_connected()
+{
+    checkin_pending.store(true);
+}
+
+void aura_ui_reset_idle()
+{
+    idle_anchor = now_ms();
+    idle_face_on = false;
+    mood.stop();
+}

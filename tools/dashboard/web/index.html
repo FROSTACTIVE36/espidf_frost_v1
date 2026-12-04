@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Firmware Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  /* Layout: a sticky status bar (board + git) over tabbed panels; dense, instrument-panel feel. */
+  :root {
+    --bg: #f5f7f8; --panel: #ffffff; --fg: #15202b; --muted: #5b6b78; --line: #d9e1e6;
+    --accent: #0a7ea4; --ok: #1d8a4e; --warn: #b26a00; --bad: #c0392b; --idle: #8796a3;
+    --chip: #eaf1f4; --code-bg: #0f1a22; --code-fg: #cfe3ee;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d151b; --panel: #142029; --fg: #e3edf2; --muted: #93a6b3; --line: #253541;
+      --accent: #3fb6dc; --ok: #3fbf74; --warn: #e0a03a; --bad: #ef6a5b; --idle: #6e8190; --chip: #1b2b36;
+      --code-bg: #091016; --code-fg: #cfe3ee; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 var(--sans); }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-left)) 48px; }
+  header.bar { position: sticky; top: 0; z-index: 10; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .bar-in { max-width: 1400px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+  .brand { font-weight: 600; letter-spacing: .02em; }
+  .brand small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .stat { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); flex: none; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+  .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  @media (prefers-reduced-motion: no-preference) { .dot.live { animation: pulse 1.6s infinite; } }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px transparent; } }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .muted { color: var(--muted); }
+  nav.tabs { display: flex; gap: 2px; overflow-x: auto; margin: 16px 0; border-bottom: 1px solid var(--line); }
+  nav.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap; }
+  nav.tabs button[aria-selected="true"] { color: var(--fg); border-color: var(--accent); font-weight: 500; }
+  nav.tabs button:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  section.panel { display: grid; gap: 16px; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .grid > * { min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .card h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .card h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .kpi b { display: block; font-size: 26px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .kpi span { font-size: 12px; color: var(--muted); }
+  .tablewrap { overflow: auto; max-height: 560px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 500; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  td.n, th.n { text-align: right; }
+  .pill { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 12px; border: 1px solid currentColor; white-space: nowrap; }
+  .k-implemented, .k-pass, .k-hw_pass, .k-fixed, .k-running, .k-ok { color: var(--ok); }
+  .k-partial, .k-hw_partial, .k-medium, .k-booting, .k-busy, .k-silent, .k-in_progress { color: var(--warn); }
+  .k-fail, .k-hw_fail, .k-high, .k-open, .k-crashed, .k-service_error, .k-error { color: var(--bad); }
+  .k-proposed, .k-none, .k-low, .k-disconnected, .k-unknown, .k-hw_boot, .k-connected { color: var(--muted); }
+  button.btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--chip); color: var(--fg); cursor: pointer; }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.btn.danger { color: var(--bad); }
+  button.btn:disabled { opacity: .5; cursor: default; }
+  .ota-bar { height: 8px; border-radius: 4px; background: var(--chip); overflow: hidden; margin: 8px 0; }
+  .ota-bar > div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input[type=text], textarea, select { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); min-width: 0; }
+  textarea { width: 100%; min-height: 60px; }
+  pre.log { margin: 0; background: var(--code-bg); color: var(--code-fg); font: 12px/1.5 var(--mono); padding: 12px; border-radius: 8px; height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+  pre.json { margin: 0; background: var(--code-bg); color: var(--code-fg); font: 12px/1.5 var(--mono); padding: 12px; border-radius: 8px; max-height: 560px; overflow: auto; }
+  .log .e { color: #ff8a7a; } .log .w { color: #f0c36a; } .log .s { color: #7fd3ff; }
+  .toast { position: fixed; right: 16px; bottom: 16px; max-width: min(520px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 10px 14px; box-shadow: 0 8px 30px rgb(0 0 0 / .18); white-space: pre-wrap; font-size: 13px; z-index: 20; }
+  .toast.bad { border-left-color: var(--bad); }
+  .timeline { display: grid; gap: 0; }
+  .ver { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .ver:first-child { border-top: 0; }
+  .ver .v { font-family: var(--mono); font-weight: 500; font-size: 15px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .tag { font-family: var(--mono); font-size: 11.5px; background: var(--chip); border-radius: 4px; padding: 1px 6px; }
+  .tag.bug { color: var(--bad); }
+  .split { display: grid; grid-template-columns: minmax(220px, 320px) 1fr; gap: 16px; }
+  .split > * { min-width: 0; }
+  .filelist button { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; color: var(--fg); font: inherit; cursor: pointer; }
+  .filelist button[aria-current="true"] { background: var(--chip); }
+  .spark { width: 100%; height: 160px; display: block; }
+  .spark text { fill: var(--muted); font-size: 11px; font-family: var(--sans); }
+  .empty { color: var(--muted); padding: 12px; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
+  .drop.over { border-color: var(--accent); color: var(--fg); background: var(--chip); }
+  .anim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+  .anim-cell { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; text-align: center; cursor: pointer; font: inherit; color: var(--fg); }
+  .anim-cell[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .anim-cell canvas { width: 104px; height: 104px; border-radius: 50%; display: block; margin: 0 auto 6px; }
+  .anim-cell small { display: block; color: var(--muted); font-size: 11px; }
+  .anim-big { width: 240px; height: 240px; border-radius: 50%; display: block; margin: 0 auto; box-shadow: 0 0 0 6px var(--chip); }
+  .mirror-wrap { display: grid; place-items: center; padding: 12px 0; }
+  .mirror-face { width: min(480px, 80vw); aspect-ratio: 1; border-radius: 50%; display: block; background: #000; box-shadow: 0 0 0 10px #1b1f23, 0 0 0 11px var(--line); }
+  .mirror-face.stale { opacity: .45; }
+  .meter { height: 8px; border-radius: 99px; background: var(--chip); overflow: hidden; }
+  .meter span { display: block; height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+  ul.check { margin: 6px 0; padding-left: 18px; font-size: 13px; } ul.check li.e { color: var(--bad); } ul.check li.w { color: var(--warn); }
+  @media (max-width: 720px) { .split { grid-template-columns: 1fr; } .ver { grid-template-columns: 1fr; gap: 4px; } }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in">
+    <div class="brand">FROST Aura<small>firmware console</small></div>
+    <div class="stat" id="bar-board"><span class="dot" id="board-dot"></span><span><b id="board-status">Board</b> <span class="muted" id="board-detail">checking…</span></span></div>
+    <div class="stat"><span class="mono" id="bar-branch">…</span><span class="muted" id="bar-sync"></span></div>
+    <div class="stat"><span class="muted">Uncommitted</span><b id="bar-dirty">–</b></div>
+    <div class="stat muted" id="bar-time">connecting…</div>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button role="tab" data-tab="board">Board</button>
+    <button role="tab" data-tab="mirror">Screen mirror</button>
+    <button role="tab" data-tab="portal">Animation portal</button>
+    <button role="tab" data-tab="anim">Animations</button>
+    <button role="tab" data-tab="versions">Versions</button>
+    <button role="tab" data-tab="features">Features</button>
+    <button role="tab" data-tab="bugs">Bugs &amp; tests</button>
+    <button role="tab" data-tab="git">Changes &amp; GitHub</button>
+    <button role="tab" data-tab="prompts">Prompts &amp; checkpoints</button>
+    <button role="tab" data-tab="json">JSON files</button>
+    <button role="tab" data-tab="code">Code</button>
+  </nav>
+
+  <!-- Overview -->
+  <section class="panel" id="tab-overview">
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <div class="card"><h2>Code size after each commit</h2><svg class="spark" id="loc-chart" role="img" aria-label="Code lines after each commit"></svg></div>
+      <div class="card"><h2>Feature status</h2><div id="status-bars"></div></div>
+      <div class="card"><h2>Latest activity</h2><div id="recent"></div></div>
+    </div>
+  </section>
+
+  <!-- Board -->
+  <section class="panel" id="tab-board" hidden>
+    <div class="grid">
+      <div class="card">
+        <h2>Board</h2>
+        <div id="board-facts"></div>
+        <div class="row">
+          <button class="btn primary" id="btn-monitor">Attach serial monitor</button>
+          <button class="btn" id="btn-reset">Reset board</button>
+        </div>
+        <h3>Graphics demo</h3>
+        <div class="row">
+          <button class="btn primary" id="btn-gallery">Play graphics demo</button>
+          <button class="btn" id="btn-demo-rem">Reminder demo (with audio)</button>
+          <button class="btn danger" id="btn-demo-stop">Stop demo</button>
+        </div>
+        <div id="demo-status" class="muted" style="font-size:13px">Shows every screen the display can draw, 3 seconds each, one after the other. Needs the serial monitor attached and firmware with the demo console (FROST_DEMO "Console listener ready" in the boot log).</div>
+        <p class="muted" style="margin:0;font-size:12px">Release the port before running idf.py flash or monitor; only one program can hold a COM port.</p>
+      </div>
+      <div class="card" id="ota-card">
+        <h2>Firmware update over Wi-Fi</h2>
+        <div id="ota-facts"></div>
+        <div class="ota-bar" aria-hidden="true"><div id="ota-fill"></div></div>
+        <div id="ota-status" class="muted" style="font-size:13px" role="status">Sends the firmware this PC last built (idf.py build) to the board over Wi-Fi. The board and this PC must be on the same network.</div>
+        <div class="row">
+          <button class="btn primary" id="btn-ota">Update firmware over Wi-Fi</button>
+          <button class="btn danger" id="btn-ota-cancel">Cancel</button>
+        </div>
+        <h3>Board Wi-Fi</h3>
+        <div class="row">
+          <input type="text" id="ota-ssid" placeholder="2.4 GHz network name" autocomplete="off" style="flex:1 1 140px">
+          <input type="password" id="ota-pass" placeholder="Password" autocomplete="new-password" style="flex:1 1 120px; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); min-width: 0;">
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-ota-wifi">Save Wi-Fi on board</button>
+          <button class="btn" id="btn-ota-wifi-check">Check board Wi-Fi</button>
+        </div>
+        <p class="muted" style="margin:0;font-size:12px">The ESP32-S3 joins 2.4 GHz networks only. The password goes over USB to the board and is not shown in the log.</p>
+      </div>
+      <div class="card" style="grid-column: span 2; min-width: 0;">
+        <div class="row" style="justify-content: space-between"><h2>Serial log</h2>
+          <label class="muted" style="font-size:12px"><input type="checkbox" id="log-follow" checked> Follow</label></div>
+        <pre class="log" id="serial-log" aria-live="off"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Live mirror of the round display -->
+  <section class="panel" id="tab-mirror" hidden>
+    <div class="grid">
+      <div class="card" style="grid-column: span 2; min-width: 0;">
+        <div class="row" style="justify-content: space-between"><h2>What the board shows</h2><span class="muted mono" id="mirror-info"></span></div>
+        <div class="mirror-wrap"><canvas id="mirror-face" class="mirror-face" width="480" height="480" aria-label="Live copy of the board's round display"></canvas></div>
+        <div id="mirror-status" class="muted" style="font-size:13px;text-align:center">Attach the serial monitor on the Board tab to see the screen here.</div>
+      </div>
+      <div class="card">
+        <h2>Mirror</h2>
+        <label class="row" style="font-size:13px"><input type="checkbox" id="mirror-live" checked> Stream while this tab is open</label>
+        <div class="row" style="font-size:13px">
+          <label>Detail <select id="mirror-scale"><option value="3">Low, 80 × 80 (fastest)</option><option value="2" selected>Medium, 120 × 120</option><option value="1">Full, 240 × 240 (slow)</option></select></label>
+          <label>Up to <select id="mirror-fps"><option>2</option><option selected>4</option><option>8</option></select> fps</label>
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-mirror-snap">Refresh now</button>
+          <button class="btn" id="btn-mirror-save">Save as PNG</button>
+          <button class="btn primary" id="btn-mirror-gallery">Play graphics demo</button>
+        </div>
+        <p class="muted" style="margin:0;font-size:12px">The board copies its screen over the same USB serial line as the log, so the mirror runs a few frames a second and can lag fast animations slightly. Lower detail gives more frames. It stops by itself about 30 seconds after you leave this tab. Needs firmware with FROST MIRROR (look for it in the boot log's "Console listener ready" line).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- The Animation building portal, served by this console -->
+  <section class="panel" id="tab-portal" hidden>
+    <div class="row" style="justify-content: space-between; margin-bottom: 8px">
+      <span class="muted" style="font-size:13px">Design expressions here. The bar at the top of the portal sends them straight to the board (attach the serial monitor on the Board tab first).</span>
+      <a class="muted" style="font-size:13px" href="/portal" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="portal-frame" title="Animation building portal" style="width:100%;height:calc(100vh - 190px);min-height:520px;border:1px solid var(--line);border-radius:8px;background:#041828"></iframe>
+  </section>
+
+  <!-- Animations from the portal -->
+  <section class="panel" id="tab-anim" hidden>
+    <div class="grid">
+      <div class="card">
+        <h2>Load from the portal</h2>
+        <p class="muted" style="font-size:13px;margin:0">In the <a href="https://claude.ai/artifact/8Ct589N3cKVVBGG2BA6jKC" target="_blank" rel="noopener">Animation building portal</a>, open Display schema editor → JSON and press <b>Download for console</b>. Then load the frost-anim.json here.</p>
+        <div class="drop" id="anim-drop">Drop frost-anim.json here<br><input type="file" id="anim-file" accept=".json,application/json" hidden><button class="btn" id="btn-anim-pick" style="margin-top:8px">Choose file</button>
+          <button class="btn primary" id="btn-anim-find" style="margin-top:8px">Find in Downloads</button></div>
+        <div id="anim-summary" class="muted" style="font-size:13px">Nothing loaded yet.</div>
+        <ul class="check" id="anim-check"></ul>
+        <h3>Put it on the board</h3>
+        <div class="row">
+          <button class="btn primary" id="btn-anim-send" disabled>Send to board</button>
+          <button class="btn" id="btn-anim-play" disabled>Play selected on board</button>
+          <button class="btn danger" id="btn-anim-stop" disabled>Stop</button>
+          <button class="btn" id="btn-anim-list" disabled>What's on the board?</button>
+        </div>
+        <div class="meter" aria-hidden="true"><span id="anim-meter"></span></div>
+        <div id="anim-board" class="muted" style="font-size:13px">Needs the serial monitor attached (Board tab) and firmware with FROST ANIM (look for "FROST ANIM" in the boot log's console line).</div>
+        <h3>Keep it</h3>
+        <div class="row"><button class="btn" id="btn-anim-save" disabled>Save to repo</button></div>
+        <p class="muted" style="margin:0;font-size:12px">Writes main/assets/aura_live.json (built into the firmware, so the board has these after the next flash) and main/assets/display_schema.json. Sent animations stay on the board until it restarts.</p>
+      </div>
+      <div class="card" style="grid-column: span 2; min-width: 0;">
+        <div class="row" style="justify-content: space-between"><h2 id="anim-title">Preview</h2><span class="muted" style="font-size:12px" id="anim-sel-info"></span></div>
+        <canvas id="anim-big" class="anim-big" width="480" height="480" aria-label="Selected expression preview"></canvas>
+        <p class="muted" style="font-size:12px;text-align:center">Preview drawn like the portal. The board plays the same keyframes with its own renderer, so lids and rotations can look slightly different.</p>
+        <div class="anim-grid" id="anim-grid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Versions -->
+  <section class="panel" id="tab-versions" hidden>
+    <div class="card"><h2>Firmware versions</h2>
+      <p class="muted" style="margin:0">Each version runs from the commit that set FROST_FIRMWARE_VERSION to the next change. Features are dated by the first commit that touched their main module. Bugs are linked through found_in and fixed_in in features.json, and any FR-, NFR- or BUG- id written in a commit message.</p>
+      <div class="timeline" id="versions"></div></div>
+    <div class="tablewrap"><table id="commit-table"><thead><tr>
+      <th class="n">#</th><th>Date</th><th>Commit</th><th>Message</th><th>Version</th><th>Tag</th><th>Ids</th><th class="n">Files</th><th class="n">+</th><th class="n">−</th><th class="n">Code lines</th><th></th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- Features -->
+  <section class="panel" id="tab-features" hidden>
+    <div class="row">
+      <select id="f-area" aria-label="Area"><option value="">All areas</option></select>
+      <select id="f-status" aria-label="Status"><option value="">Any status</option><option>implemented</option><option>partial</option><option>in_progress</option><option>proposed</option></select>
+      <input type="text" id="f-text" placeholder="Search features" aria-label="Search features">
+      <span class="muted" id="f-count"></span>
+    </div>
+    <div class="tablewrap"><table id="feature-table"><thead><tr>
+      <th>ID</th><th>Feature</th><th>Area</th><th>Status</th><th>Tested</th><th>Bugs</th><th>Since</th><th>Last changed</th><th>Modules</th><th class="n">@req</th><th>TODO</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- Bugs & tests -->
+  <section class="panel" id="tab-bugs" hidden>
+    <div class="tablewrap"><table id="bug-table"><thead><tr>
+      <th>ID</th><th>Severity</th><th>Status</th><th>Issue</th><th>Feature</th><th>Where</th><th>Found in</th><th>Fixed in</th><th>Next step</th>
+    </tr></thead><tbody></tbody></table></div>
+    <div class="tablewrap"><table id="test-table"><thead><tr>
+      <th>ID</th><th>Date</th><th>Kind</th><th>Check</th><th>Feature</th><th>Result</th><th>Note</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- Git -->
+  <section class="panel" id="tab-git" hidden>
+    <div class="grid">
+      <div class="card">
+        <h2>Branch</h2>
+        <div id="git-facts"></div>
+        <div class="row">
+          <button class="btn" id="btn-fetch">Fetch</button>
+          <button class="btn primary" id="btn-push">Push to GitHub</button>
+          <button class="btn" id="btn-regen">Refresh data</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Commit changes</h2>
+        <textarea id="commit-msg" placeholder="What changed, e.g. FR-AUD-01: read DFPlayer status from BUSY pin (fixes BUG-01)"></textarea>
+        <div class="row"><button class="btn primary" id="btn-commit">Commit all changes</button>
+          <span class="muted" style="font-size:12px">A checkpoint is saved first. Put FR-/BUG- ids in the message to map it.</span></div>
+      </div>
+    </div>
+    <div class="tablewrap"><table id="change-table"><thead><tr><th>State</th><th>File</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- Prompts -->
+  <section class="panel" id="tab-prompts" hidden>
+    <div class="grid">
+      <div class="card"><h2>Checkpoints</h2>
+        <div class="row"><input type="text" id="snap-label" placeholder="Label, e.g. before flashing"><button class="btn" id="btn-snap">Save checkpoint</button></div>
+        <p class="muted" style="margin:0;font-size:12px">Restoring makes your files match the checkpoint and saves the current state first, so it can be undone. Commits are not touched.</p>
+      </div>
+    </div>
+    <div class="tablewrap"><table id="prompt-table"><thead><tr>
+      <th>When</th><th>Event</th><th>Prompt or label</th><th>Branch @ commit</th><th class="n">Files changed</th><th>Checkpoint</th><th></th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- JSON -->
+  <section class="panel" id="tab-json" hidden>
+    <div class="split">
+      <div class="card" style="padding:0"><div class="filelist" id="json-list"></div></div>
+      <div class="card"><div class="row" style="justify-content:space-between"><h2 id="json-title">Pick a file</h2><span class="muted mono" id="json-meta"></span></div><pre class="json" id="json-view"></pre></div>
+    </div>
+  </section>
+
+  <!-- Code -->
+  <section class="panel" id="tab-code" hidden>
+    <div class="tablewrap"><table id="module-table"><thead><tr>
+      <th>File</th><th class="n">Lines</th><th class="n">Code</th><th class="n">Comments</th><th class="n">Functions</th><th class="n">Log calls</th><th class="n">Commits</th><th class="n">Churn</th><th>Last changed</th><th>Features</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+</div>
+
+<script>
+const TOKEN = "__FROST_TOKEN__";
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.entries(props).forEach(([k, v]) => k === 'class' ? e.className = v : k.startsWith('on') ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v)); kids.flat().forEach((c) => e.append(c instanceof Node ? c : document.createTextNode(c ?? ''))); return e; };
+const pill = (k, label) => el('span', { class: `pill k-${k}` }, label ?? String(k).replace('_', ' '));
+const fmt = new Intl.NumberFormat();
+const ago = (t) => { if (!t) return 'never'; const s = Math.round(Date.now() / 1000 - t); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
+const when = (iso) => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); };
+let DATA = null, LIVE = null, lastHead = null;
+
+function toast(text, bad) {
+  const t = el('div', { class: 'toast' + (bad ? ' bad' : ''), role: 'status' }, text);
+  document.body.append(t); setTimeout(() => t.remove(), bad ? 9000 : 4500);
+}
+async function api(path) { const r = await fetch(path, { cache: 'no-store' }); if (!r.ok) throw new Error((await r.json()).error || r.status); return r.json(); }
+async function act(name, body = {}, button) {
+  if (button) button.disabled = true;
+  try {
+    const r = await fetch('/api/act/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Frost-Token': TOKEN }, body: JSON.stringify(body) });
+    const j = await r.json();
+    toast(j.output || (j.ok ? 'Done' : 'Failed'), !j.ok);
+    await tickLive(); if (['commit', 'revert', 'regenerate', 'restore'].includes(name)) await loadData(true);
+    return j;
+  } catch (e) { toast(String(e), true); } finally { if (button) button.disabled = false; }
+}
+function confirmInline(button, label, fn) {
+  if (button.dataset.armed) { delete button.dataset.armed; button.textContent = button.dataset.orig; fn(); return; }
+  button.dataset.orig = button.textContent; button.dataset.armed = '1'; button.textContent = label;
+  setTimeout(() => { if (button.dataset.armed) { delete button.dataset.armed; button.textContent = button.dataset.orig; } }, 4000);
+}
+
+// Tabs
+document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+function showTab(name) {
+  document.querySelectorAll('nav.tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
+  document.querySelectorAll('section.panel').forEach((s) => s.hidden = s.id !== 'tab-' + name);
+  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  if (name === 'prompts') loadPrompts(); if (name === 'json') loadJsonList();
+  if (name === 'portal' && !$('#portal-frame').src) $('#portal-frame').src = '/portal';
+  if (name === 'anim' && typeof renderAnim === 'function') api('/api/anim').then((r) => { if (r.bundle && r.bundle !== ANIM.bundle && JSON.stringify(r.bundle.expressions) !== JSON.stringify(ANIM.bundle?.expressions)) renderAnim(r); }).catch(() => {});
+}
+
+// Live status (every 2 s)
+const BOARD_DOT = { running: 'ok live', connected: 'ok', booting: 'warn live', silent: 'warn', busy: 'warn', service_error: 'bad live', crashed: 'bad', error: 'bad', disconnected: '', unknown: '' };
+async function tickLive() {
+  try { LIVE = await api('/api/live'); } catch (e) { $('#bar-time').textContent = 'Dashboard server not reachable'; $('#board-dot').className = 'dot bad'; return; }
+  const b = LIVE.board, g = LIVE.repo;
+  $('#board-dot').className = 'dot ' + (BOARD_DOT[b.status] || '');
+  $('#board-status').textContent = 'Board ' + b.status.replace('_', ' ');
+  $('#board-detail').textContent = b.detail;
+  $('#bar-branch').textContent = `${g.branch} @ ${g.head}`;
+  $('#bar-sync').textContent = g.upstream ? (g.ahead || g.behind ? `${g.ahead} ahead, ${g.behind} behind ${g.upstream}` : `in sync with ${g.upstream}`) : 'not pushed yet';
+  $('#bar-dirty').textContent = g.changes.length;
+  $('#bar-time').textContent = 'Live · ' + new Date().toLocaleTimeString();
+  renderBoard(b); renderOta(b); renderGit(g); renderAnimBoard(b);
+  if (g.head !== lastHead) { lastHead = g.head; loadData(); }
+}
+function facts(rows) { return el('table', {}, el('tbody', {}, rows.filter(Boolean).map(([k, v]) => el('tr', {}, el('td', { class: 'muted' }, k), el('td', {}, v))))); }
+function renderBoard(b) {
+  $('#board-facts').replaceChildren(facts([
+    ['Status', pill(b.status)], ['Detail', b.detail], ['Port', b.port || (b.ports[0]?.device ?? '—')],
+    ['USB chip', b.ports.map((p) => `${p.device}: ${p.chip}`).join(', ') || '—'],
+    ['Firmware state', b.state || '—'], ['Service error', b.service_error || 'none seen'],
+    ['App version (boot log)', b.version || '—'], ['Last reset', b.last_reset ? `${b.last_reset.reason}, ${ago(b.last_reset.at)}` : '—'],
+    ['Last crash', b.last_crash ? `${ago(b.last_crash.at)}: ${b.last_crash.line}` : 'none seen'],
+    ['Last log line', ago(b.last_line_at)],
+  ]));
+  const mb = $('#btn-monitor'); mb.textContent = b.monitor ? 'Release port' : 'Attach serial monitor'; mb.className = 'btn ' + (b.monitor ? '' : 'primary'); mb.disabled = !b.pyserial;
+  $('#btn-reset').disabled = !b.attached;
+  ['#btn-gallery', '#btn-demo-rem', '#btn-demo-stop'].forEach((id) => $(id).disabled = !b.attached);
+  const d = b.demo, ds = $('#demo-status');
+  if (d && d.running) ds.replaceChildren(el('b', {}, `Showing ${d.step} of ${d.of}: `), d.screen);
+  else if (d && d.note) ds.textContent = d.note;
+  else if (b.attached && b.demo_supported === null) ds.textContent = 'Attached. If nothing happens when you press Play, the board needs the firmware with the demo console (reset the board to check its boot log).';
+  const log = $('#serial-log');
+  log.replaceChildren(...b.lines.map((l) => { const c = /^E \(|Guru|abort|panic/.test(l.line) ? 'e' : /^W \(/.test(l.line) ? 'w' : /STATE:/.test(l.line) ? 's' : ''; return el('div', { class: c }, l.line); }));
+  if (!b.lines.length) log.textContent = b.monitor ? 'Waiting for output…' : 'Attach the serial monitor to stream the board log here.';
+  if ($('#log-follow').checked) log.scrollTop = log.scrollHeight;
+}
+function renderOta(b) {
+  const o = b.ota; if (!o) return;
+  const img = o.build || {}, w = o.wifi || {};
+  const kb = (n) => (n / 1024).toFixed(0) + ' KB';
+  $('#ota-facts').replaceChildren(facts([
+    ['Image to send', img.path ? `${img.name}, ${kb(img.size)}, built ${ago(img.built_at)}` : (img.error || '—')],
+    ['Board Wi-Fi', w.at ? (w.credentials ? `${w.ssid}${w.connected ? ' (connected)' : ''}` : 'none saved') : 'press Check board Wi-Fi'],
+    ['Board image (ELF)', o.sha_on_board ? o.sha_on_board + '…' + (img.elf_sha && img.elf_sha.startsWith(o.sha_on_board) ? ' = built image' : '') : 'reset the board to read it'],
+  ]));
+  const running = ['asking', 'uploading', 'verifying', 'restarting'].includes(o.phase);
+  $('#ota-fill').style.width = (o.phase === 'idle' ? 0 : o.percent) + '%';
+  $('#ota-fill').style.background = o.phase === 'error' ? 'var(--bad)' : '';
+  if (o.phase !== 'idle') {
+    const label = { asking: 'Starting', uploading: `Uploading ${o.percent}%`, verifying: 'Verifying', restarting: 'Restarting', done: 'Done', error: 'Failed' }[o.phase] || o.phase;
+    $('#ota-status').replaceChildren(el('b', {}, label + ': '), o.message || '');
+  }
+  $('#btn-ota').disabled = !b.attached || running || !img.path;
+  $('#btn-ota-cancel').disabled = !b.attached || !running || o.phase === 'restarting';
+  $('#btn-ota-wifi').disabled = $('#btn-ota-wifi-check').disabled = !b.attached || running;
+}
+$('#btn-ota').addEventListener('click', (e) => confirmInline(e.target, 'Click again to update', () => act('ota_start', {}, e.target)));
+$('#btn-ota-cancel').addEventListener('click', (e) => act('ota_cancel', {}, e.target));
+$('#btn-ota-wifi-check').addEventListener('click', (e) => act('ota_wifi_status', {}, e.target));
+$('#btn-ota-wifi').addEventListener('click', async (e) => {
+  const r = await act('ota_wifi', { ssid: $('#ota-ssid').value, password: $('#ota-pass').value }, e.target);
+  if (r && r.ok) $('#ota-pass').value = '';
+});
+$('#btn-monitor').addEventListener('click', (e) => act('monitor', { on: !LIVE?.board.monitor }, e.target));
+$('#btn-gallery').addEventListener('click', (e) => act('demo', { mode: 'gallery' }, e.target));
+$('#btn-demo-rem').addEventListener('click', (e) => act('demo', { mode: 'reminders' }, e.target));
+$('#btn-demo-stop').addEventListener('click', (e) => act('demo', { mode: 'stop' }, e.target));
+$('#btn-reset').addEventListener('click', (e) => confirmInline(e.target, 'Click again to reset', () => act('board_reset', {}, e.target)));
+
+function renderGit(g) {
+  $('#git-facts').replaceChildren(facts([
+    ['Branch', el('span', { class: 'mono' }, g.branch)], ['Last commit', `${g.head} · ${g.head_subject}`],
+    ['Upstream', g.upstream || 'none (first push sets it)'], ['Ahead / behind', g.upstream ? `${g.ahead} / ${g.behind}` : '—'],
+    ['Remote', el('span', { class: 'mono' }, g.remote)], ['Last fetch', ago(g.last_fetch)],
+  ]));
+  $('#btn-push').textContent = g.upstream && !g.ahead ? 'Nothing to push' : `Push ${g.branch} to GitHub`;
+  $('#btn-push').disabled = !!(g.upstream && !g.ahead);
+  $('#change-table tbody').replaceChildren(...(g.changes.length ? g.changes.map((c) => el('tr', {}, el('td', { class: 'mono' }, c.code), el('td', { class: 'mono' }, c.path))) : [el('tr', {}, el('td', { colspan: 2, class: 'empty' }, 'Working tree is clean.'))]));
+}
+$('#btn-fetch').addEventListener('click', (e) => act('fetch', {}, e.target));
+$('#btn-push').addEventListener('click', (e) => confirmInline(e.target, 'Click again to push', () => act('push', {}, e.target)));
+$('#btn-regen').addEventListener('click', (e) => act('regenerate', {}, e.target));
+$('#btn-commit').addEventListener('click', (e) => { const m = $('#commit-msg').value.trim(); if (!m) return toast('Write a commit message first', true); act('commit', { message: m }, e.target).then((j) => { if (j?.ok) $('#commit-msg').value = ''; }); });
+
+// Repository data
+async function loadData(force) {
+  try { DATA = await api('/api/data'); } catch (e) { toast('Could not read repository data: ' + e.message, true); return; }
+  renderOverview(); renderVersions(); renderFeatures(); renderBugs(); renderModules();
+}
+function renderOverview() {
+  const s = DATA.summary[0], f = DATA.features, bugs = DATA.issues.filter((b) => b.status !== 'fixed');
+  const k = [['Firmware', s.fw_version, `ESP-IDF ${s.idf_version}`], ['Features implemented', f.filter((x) => x.status === 'implemented').length, `of ${f.length} tracked`],
+    ['Open bugs', bugs.length, `${bugs.filter((b) => b.severity === 'high').length} high`], ['Tested features', f.filter((x) => x.tested !== 'none').length, `of ${f.length}`],
+    ['Automated tests', s.unit_test_cases, `${s.ci_workflows} CI workflows`], ['@req tags in code', s.req_tags_in_code, 'traceability'],
+    ['Code lines', fmt.format(s.code_loc), `${s.src_files} files`], ['Commits', s.commits, `since ${s.first_commit}`]];
+  $('#kpis').replaceChildren(...k.map(([l, v, sub]) => el('div', { class: 'kpi' }, el('span', {}, l), el('b', {}, String(v)), el('span', {}, sub))));
+  drawLoc(DATA.commits);
+  const order = ['implemented', 'partial', 'in_progress', 'proposed'];
+  $('#status-bars').replaceChildren(...order.map((st) => { const n = f.filter((x) => x.status === st).length; return el('div', { style: 'display:grid;grid-template-columns:100px 1fr 32px;gap:10px;align-items:center;margin-bottom:6px' }, el('span', {}, pill(st)), el('div', {}, el('div', { style: `height:10px;border-radius:3px;background:currentColor;width:${Math.max(2, n / f.length * 100)}%`, class: `k-${st}` })), el('b', { style: 'text-align:right' }, String(n))); }));
+  const recent = [...DATA.commits].sort((a, b) => b.seq - a.seq).slice(0, 6);
+  $('#recent').replaceChildren(...recent.map((c) => el('div', { style: 'display:flex;gap:8px;font-size:13px' }, el('span', { class: 'mono muted', style: 'white-space:nowrap' }, c.date), el('span', { class: 'mono' }, c.hash), el('span', {}, c.subject))));
+}
+function drawLoc(rows) {
+  const svg = $('#loc-chart'); const W = svg.clientWidth || 400, H = 160, m = { l: 44, r: 10, t: 10, b: 22 };
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.replaceChildren();
+  const ns = 'http://www.w3.org/2000/svg', mk = (t, a) => { const e = document.createElementNS(ns, t); Object.entries(a).forEach(([k, v]) => e.setAttribute(k, v)); svg.append(e); return e; };
+  const max = Math.max(...rows.map((r) => r.code_loc)) * 1.1, n = rows.length;
+  const x = (i) => m.l + (W - m.l - m.r) * (i / Math.max(1, n - 1)), y = (v) => H - m.b - (H - m.t - m.b) * (v / max);
+  [0, 0.5, 1].forEach((f) => { const v = Math.round(max * f / 1000) * 1000; mk('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--line)' }); mk('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end' }).textContent = v >= 1000 ? v / 1000 + 'k' : v; });
+  mk('polyline', { points: rows.map((r, i) => `${x(i)},${y(r.code_loc)}`).join(' '), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2 });
+  rows.forEach((r, i) => { const c = mk('circle', { cx: x(i), cy: y(r.code_loc), r: i === n - 1 ? 4 : 2.5, fill: 'var(--accent)' }); const t = document.createElementNS(ns, 'title'); t.textContent = `${r.hash} ${r.date}: ${fmt.format(r.code_loc)} lines — ${r.subject}`; c.append(t); });
+  mk('text', { x: m.l, y: H - 4 }).textContent = rows[0].date; mk('text', { x: W - m.r, y: H - 4, 'text-anchor': 'end' }).textContent = rows[n - 1].date;
+}
+function renderVersions() {
+  const fixed = (v) => DATA.issues.filter((b) => b.fixed_in === v), found = (v) => DATA.issues.filter((b) => b.found_in === v);
+  $('#versions').replaceChildren(...[...DATA.versions].reverse().map((v) => el('div', { class: 'ver' },
+    el('div', {}, el('div', { class: 'v' }, v.version), el('div', { class: 'muted', style: 'font-size:12px' }, `${v.from_date} → ${v.to_date}`)),
+    el('div', { style: 'display:grid;gap:6px' },
+      el('div', { class: 'muted', style: 'font-size:13px' }, `${v.commits} commits (${v.first_commit}…${v.last_commit}), code ${fmt.format(v.code_loc_start)} → ${fmt.format(v.code_loc_end)} lines, ${v.features_changed} features changed${v.tags ? ', tag ' + v.tags : ''}`),
+      v.features_introduced ? el('div', { class: 'tags' }, el('span', { class: 'muted', style: 'font-size:12px;margin-right:4px' }, 'New'), v.features_introduced.split(', ').map((id) => el('span', { class: 'tag', title: DATA.features.find((f) => f.id === id)?.name || '' }, id))) : '',
+      found(v.version).length ? el('div', { class: 'tags' }, el('span', { class: 'muted', style: 'font-size:12px;margin-right:4px' }, 'Bugs found'), found(v.version).map((b) => el('span', { class: 'tag bug', title: b.title }, b.id))) : '',
+      fixed(v.version).length ? el('div', { class: 'tags' }, el('span', { class: 'muted', style: 'font-size:12px;margin-right:4px' }, 'Fixed'), fixed(v.version).map((b) => el('span', { class: 'tag', title: b.title }, b.id))) : '',
+    ))));
+  $('#commit-table tbody').replaceChildren(...[...DATA.commits].sort((a, b) => b.seq - a.seq).map((c) => {
+    const rb = el('button', { class: 'btn danger', title: 'Create a new commit that undoes this one' }, 'Revert');
+    rb.addEventListener('click', () => confirmInline(rb, 'Click again', () => act('revert', { sha: c.hash }, rb)));
+    return el('tr', {}, el('td', { class: 'n' }, c.seq), el('td', { class: 'mono' }, c.date), el('td', { class: 'mono' }, c.hash), el('td', {}, c.subject), el('td', { class: 'mono' }, c.fw_version || '—'), el('td', { class: 'mono' }, c.tag), el('td', { class: 'mono' }, c.refs),
+      el('td', { class: 'n' }, c.src_files_changed), el('td', { class: 'n' }, fmt.format(c.lines_added)), el('td', { class: 'n' }, fmt.format(c.lines_removed)), el('td', { class: 'n' }, fmt.format(c.code_loc)), el('td', {}, rb));
+  }));
+}
+function renderFeatures() {
+  const areaSel = $('#f-area'), cur = areaSel.value;
+  areaSel.replaceChildren(el('option', { value: '' }, 'All areas'), ...[...new Set(DATA.features.map((f) => f.area))].map((a) => el('option', {}, a))); areaSel.value = cur;
+  const a = areaSel.value, st = $('#f-status').value, q = $('#f-text').value.toLowerCase();
+  const rows = DATA.features.filter((f) => (!a || f.area === a) && (!st || f.status === st) && (!q || (f.id + f.name + f.modules + f.todo).toLowerCase().includes(q)));
+  $('#f-count').textContent = `${rows.length} of ${DATA.features.length}`;
+  $('#feature-table tbody').replaceChildren(...rows.map((f) => el('tr', {}, el('td', { class: 'mono' }, f.id), el('td', {}, f.name), el('td', {}, f.area), el('td', {}, pill(f.status)),
+    el('td', {}, pill(f.tested), f.test_note ? el('div', { class: 'muted', style: 'font-size:12px' }, f.test_note) : ''), el('td', { class: 'mono' }, f.bug_ids),
+    el('td', { class: 'mono' }, f.introduced_version ? `${f.introduced_version} (${f.introduced_commit})` : '—'), el('td', { class: 'mono' }, f.last_changed_version || '—'),
+    el('td', { class: 'mono', style: 'font-size:12px' }, f.modules), el('td', { class: 'n' }, f.req_tags_in_code), el('td', {}, f.todo))));
+}
+['#f-area', '#f-status', '#f-text'].forEach((s) => $(s).addEventListener('input', renderFeatures));
+function renderBugs() {
+  const sev = { high: 0, medium: 1, low: 2 };
+  $('#bug-table tbody').replaceChildren(...[...DATA.issues].sort((a, b) => (a.status === 'fixed') - (b.status === 'fixed') || sev[a.severity] - sev[b.severity]).map((b) => el('tr', {},
+    el('td', { class: 'mono' }, b.id), el('td', {}, pill(b.severity)), el('td', {}, pill(b.status)), el('td', {}, b.title), el('td', { class: 'mono' }, b.feature), el('td', { class: 'mono' }, b.location),
+    el('td', { class: 'mono' }, b.found_in || '—'), el('td', { class: 'mono' }, b.fixed_in || '—'), el('td', {}, b.next))));
+  $('#test-table tbody').replaceChildren(...DATA.tests.map((t) => el('tr', {}, el('td', { class: 'mono' }, t.id), el('td', { class: 'mono' }, t.date), el('td', {}, t.kind), el('td', {}, t.target), el('td', { class: 'mono' }, t.feature), el('td', {}, pill(t.result)), el('td', {}, t.note))));
+}
+function renderModules() {
+  $('#module-table tbody').replaceChildren(...[...DATA.modules].sort((a, b) => b.code - a.code).map((m) => el('tr', {}, el('td', { class: 'mono' }, m.file),
+    ...['lines', 'code', 'comments', 'functions', 'log_calls', 'commits', 'churn'].map((k) => el('td', { class: 'n' }, fmt.format(m[k]))), el('td', { class: 'mono' }, m.last_changed), el('td', { class: 'mono', style: 'font-size:12px' }, m.features))));
+}
+
+// Prompts and checkpoints
+async function loadPrompts() {
+  let rows = []; try { rows = await api('/api/prompts'); } catch (e) { }
+  const cps = new Set((LIVE?.checkpoints || []).map((c) => c.checkpoint));
+  $('#prompt-table tbody').replaceChildren(...(rows.length ? rows.map((r) => {
+    const btn = el('button', { class: 'btn' }, 'Restore');
+    btn.disabled = !cps.has(r.checkpoint);
+    btn.addEventListener('click', () => confirmInline(btn, 'Click again to restore', () => act('restore', { checkpoint: r.checkpoint }, btn).then(loadPrompts)));
+    return el('tr', {}, el('td', { class: 'mono' }, when(r.at)), el('td', {}, r.event), el('td', { style: 'max-width:520px' }, r.prompt || r.label), el('td', { class: 'mono' }, `${r.branch} @ ${String(r.head).slice(0, 7)}`), el('td', { class: 'n', title: (r.uncommitted_files || []).join('\n') }, (r.uncommitted_files || []).length), el('td', { class: 'mono' }, r.checkpoint), el('td', {}, btn));
+  }) : [el('tr', {}, el('td', { colspan: 7, class: 'empty' }, 'No prompts yet. Install the Claude Code hooks (see README) and each prompt appears here with a checkpoint you can go back to.'))]));
+}
+$('#btn-snap').addEventListener('click', (e) => act('snapshot', { label: $('#snap-label').value.trim() }, e.target).then(() => { $('#snap-label').value = ''; loadPrompts(); }));
+
+// JSON files
+let jsonPick = null;
+async function loadJsonList() {
+  let files = []; try { files = await api('/api/json'); } catch (e) { }
+  $('#json-list').replaceChildren(...files.map((f) => { const b = el('button', { 'aria-current': f.path === jsonPick }, el('div', { class: 'mono' }, f.path), el('div', { class: 'muted', style: 'font-size:12px' }, `${fmt.format(f.size)} bytes · ${ago(f.modified)}`)); b.addEventListener('click', () => { jsonPick = f.path; loadJsonList(); showJson(f); }); return b; }));
+  if (!files.length) $('#json-list').replaceChildren(el('div', { class: 'empty' }, 'No JSON files found.'));
+  if (jsonPick) { const f = files.find((x) => x.path === jsonPick); if (f && f.modified !== showJson.last) showJson(f); }
+}
+async function showJson(f) {
+  showJson.last = f.modified;
+  const j = await api('/api/json?path=' + encodeURIComponent(f.path));
+  $('#json-title').textContent = f.path; $('#json-meta').textContent = 'updated ' + ago(f.modified);
+  $('#json-view').textContent = j.json !== undefined ? JSON.stringify(j.json, null, 2) : (j.error + '\n\n' + j.text);
+}
+
+showTab((location.hash || '#overview').slice(1).replace(/[^a-z]/g, '') || 'overview');
+window.addEventListener('hashchange', () => showTab(location.hash.slice(1).replace(/[^a-z]/g, '') || 'overview'));
+
+// ---------------------------------------------------------------- Animations
+// Preview renderer: the portal's drawEye/drawFace (no text or rings), so what you see matches the portal.
+const ANIM = { bundle: null, summary: null, sel: null, t0: performance.now(), cells: [] };
+const A_EASE = { lin: (u) => u, in: (u) => u * u * u, out: (u) => 1 - Math.pow(1 - u, 3),
+  io: (u) => u < .5 ? 4 * u * u * u : 1 - 4 * Math.pow(1 - u, 3), back: (u) => { const c = 1.70158, v = u - 1; return 1 + (c + 1) * v * v * v + c * v * v; } };
+const A_ADD = ['open', 'tilt', 'low', 'pupil', 'gx', 'gy', 'rot', 'dx', 'dy', 'sparkle', 'drip'], A_MULT = ['sx', 'sy', 'blink'];
+const A_POSE = { open: .86, w: 58, h: 70, tilt: 0, low: 0, pupil: 1, gx: 0, gy: 0, rot: 0, col: '#5DCAA5', shape: 'eye', drip: 0, sparkle: 0, zz: 0, dim: 1 };
+function aTrack(tr, t) {
+  if (t <= tr[0][0]) return tr[0][1];
+  for (let i = 1; i < tr.length; i++) if (t <= tr[i][0]) { const a = tr[i - 1], b = tr[i], u = (t - a[0]) / (b[0] - a[0]); return a[1] + (b[1] - a[1]) * (A_EASE[b[2] || 'io'] || A_EASE.io)(u); }
+  return tr[tr.length - 1][1];
+}
+function aState(e, ms) {
+  const o = {}; A_ADD.forEach((k) => o[k] = 0); A_MULT.forEach((k) => o[k] = 1);
+  const show = Math.max(200, (e.seconds || e.dur / 1000) * 1000);
+  const t = e.loop ? ((ms * e.dur / show) % e.dur) : Math.min(ms % (show + 800), e.dur);
+  for (const k in (e.tracks || {})) if (e.tracks[k].length) o[k] = aTrack(e.tracks[k], t);
+  const p = Object.assign({}, A_POSE, e.pose || {}), s = Object.assign({}, p);
+  A_ADD.forEach((k) => s[k] = (p[k] || 0) + o[k]); s.sx = o.sx; s.sy = o.sy; s.blink = o.blink;
+  const h = /^#[0-9a-f]{6}$/i.test(p.col) ? p.col : '#5DCAA5';
+  s.rgb = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  return s;
+}
+const aRgb = (c, a) => `rgba(${c.map(Math.round).join(',')},${a == null ? 1 : a})`;
+function aRR(ctx, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath(); }
+function aEye(ctx, ex, ey, s, side, shape, t) {
+  const w = s.w, h = s.h, col = aRgb(s.rgb);
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineCap = 'round';
+  if (shape === 'arc') { ctx.lineWidth = 11; ctx.beginPath(); ctx.arc(ex, ey + h * .2, w * .36, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke(); return; }
+  if (shape === 'closed' || (shape === 'wink' && side === -1)) { ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(ex, ey - h * .06, w * .34, Math.PI * .12, Math.PI * .88); ctx.stroke(); return; }
+  const open = Math.max(0, Math.min(1, s.open * s.blink));
+  if (open < .07) { ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(ex - w * .42, ey + h * .12); ctx.lineTo(ex + w * .42, ey + h * .12); ctx.stroke(); return; }
+  const top = ey - h / 2, slope = Math.tan(s.tilt * Math.PI / 180), lidY = top + (1 - open) * h + Math.abs(slope) * w * .3 - 2, xl = ex - w / 2 - 3, xr = ex + w / 2 + 3;
+  ctx.save(); ctx.beginPath(); ctx.moveTo(xl, lidY + slope * side * (xl - ex)); ctx.lineTo(xr, lidY + slope * side * (xr - ex)); ctx.lineTo(xr, ey + h); ctx.lineTo(xl, ey + h); ctx.closePath(); ctx.clip();
+  if (s.low > .01) { ctx.beginPath(); ctx.rect(xl, top - 10, w + 6, h * 2 + 20); ctx.ellipse(ex, ey + h / 2 + h * .62 - s.low * h * .75, w * .95, h * .62, 0, 0, Math.PI * 2); ctx.clip('evenodd'); }
+  aRR(ctx, ex - w / 2, ey - h / 2, w, h, Math.min(w, h) * .42); ctx.fill(); ctx.clip();
+  const px = ex + s.gx * w * .22, py = ey + s.gy * h * .22, pr = 12 * s.pupil;
+  ctx.fillStyle = 'rgba(4,24,40,.88)'; ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.beginPath(); ctx.arc(px - pr * .35, py - pr * .4, Math.max(2, pr * .3), 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  if (s.drip > .02) for (let i = 0; i < 2; i++) { const f = ((t * .55 + i * .5 + (side > 0 ? .25 : 0)) % 1); ctx.fillStyle = aRgb(s.rgb, s.drip * (1 - f)); ctx.beginPath(); ctx.arc(ex + side * w * .18 - side * i * 8, ey + h / 2 + 4 + f * 26, 3.4 * (1 - f * .5), 0, Math.PI * 2); ctx.fill(); }
+  if (s.sparkle > .02) { const k = .6 + .4 * Math.sin(t * 5 + side), sx = ex + w * .46 * side, sy = ey - h * .56, r = 8 * k; ctx.fillStyle = `rgba(255,255,255,${(Math.min(1, s.sparkle * k)).toFixed(3)})`; ctx.beginPath(); ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r * .25, sy - r * .25); ctx.lineTo(sx + r, sy); ctx.lineTo(sx + r * .25, sy + r * .25); ctx.lineTo(sx, sy + r); ctx.lineTo(sx - r * .25, sy + r * .25); ctx.lineTo(sx - r, sy); ctx.lineTo(sx - r * .25, sy - r * .25); ctx.closePath(); ctx.fill(); }
+}
+function aDraw(cv, e, ms) {
+  const ctx = cv.getContext('2d'), k = cv.width / 240, s = aState(e, ms), t = ms / 1000;
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.save(); ctx.beginPath(); ctx.arc(120, 120, 120, 0, Math.PI * 2); ctx.clip();
+  ctx.fillStyle = ANIM.bundle?.background || '#041828'; ctx.fillRect(0, 0, 240, 240);
+  ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, s.dim)); ctx.translate(120 + s.dx, 106 + s.dy); ctx.rotate(s.rot * Math.PI / 180); ctx.scale(s.sx, s.sy);
+  aEye(ctx, -44, 0, s, -1, s.shape, t); aEye(ctx, 44, 0, s, 1, s.shape, t); ctx.restore();
+  if (s.zz > .02) { ctx.textAlign = 'center'; for (let i = 0; i < 3; i++) { const f = (t * .35 + i / 3) % 1; ctx.font = `700 ${Math.round(10 + f * 9)}px sans-serif`; ctx.fillStyle = aRgb(s.rgb, s.zz * (1 - f) * .9); ctx.fillText('z', 150 + f * 34, 76 - f * 34); } }
+  ctx.restore();
+}
+function animFrame(now) {
+  const ms = now - ANIM.t0;
+  if (!$('#tab-anim').hidden && ANIM.bundle) {
+    ANIM.cells.forEach(([cv, e]) => aDraw(cv, e, ms));
+    const e = ANIM.bundle.expressions.find((x) => x.id === ANIM.sel);
+    if (e) aDraw($('#anim-big'), e, ms);
+  }
+  requestAnimationFrame(animFrame);
+}
+requestAnimationFrame(animFrame);
+function animSelect(id) {
+  ANIM.sel = id; ANIM.t0 = performance.now();
+  document.querySelectorAll('.anim-cell').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === id));
+  const e = ANIM.bundle?.expressions.find((x) => x.id === id);
+  $('#anim-title').textContent = e ? e.label || e.id : 'Preview';
+  $('#anim-sel-info').textContent = e ? `${e.id} · ${e.kind || 'reaction'} · ${e.loop ? 'loops every ' + (e.seconds || e.dur / 1000) + ' s' : 'one-shot ' + e.dur + ' ms'} · ${Object.keys(e.tracks || {}).length} tracks` : '';
+  renderAnimBoard(LIVE?.board);
+}
+function renderAnim(res) {
+  if (!res || !res.bundle) return;
+  ANIM.bundle = res.bundle; ANIM.summary = res.summary;
+  const sm = res.summary, ex = (res.bundle.expressions || []).filter((e) => e && e.id);
+  $('#anim-summary').replaceChildren(el('b', {}, `${sm.count} expressions`), ` from ${sm.source}`, sm.created ? `, made ${when(sm.created)}` : '',
+    `. ${fmt.format(sm.board_bytes)} bytes for the board`, sm.custom.length ? `. Your own: ${sm.custom.join(', ')}` : '', '.');
+  $('#anim-check').replaceChildren(...sm.errors.map((m) => el('li', { class: 'e' }, m)), ...sm.warnings.map((m) => el('li', { class: 'w' }, m)),
+    ...(sm.errors.length || sm.warnings.length ? [] : [el('li', {}, 'Checked against the firmware limits: OK')]));
+  ANIM.cells = [];
+  $('#anim-grid').replaceChildren(...ex.map((e) => {
+    const cv = el('canvas', { width: 208, height: 208 }); ANIM.cells.push([cv, e]);
+    return el('button', { class: 'anim-cell', 'data-id': e.id, 'aria-pressed': 'false', onclick: () => animSelect(e.id) }, cv, e.label || e.id, el('small', {}, e.builtin ? (e.kind || '') : 'yours · ' + (e.kind || 'reaction')));
+  }));
+  animSelect(ex.find((e) => !e.builtin)?.id || ex[0]?.id || null);
+}
+function renderAnimBoard(b) {
+  if (!b) return;
+  const a = b.anim || {}, ok = !!ANIM.bundle && !ANIM.summary?.errors.length, sending = a.phase === 'sending';
+  $('#btn-anim-save').disabled = !ok;
+  $('#btn-anim-send').disabled = !ok || !b.attached || sending;
+  $('#btn-anim-play').disabled = !b.attached || !ANIM.sel || sending;
+  $('#btn-anim-stop').disabled = !b.attached || sending;
+  $('#btn-anim-list').disabled = !b.attached || sending;
+  $('#anim-meter').style.width = (a.total ? Math.round(100 * (a.sent || 0) / a.total) : 0) + '%';
+  const st = $('#anim-board');
+  if (sending) st.textContent = `Sending ${fmt.format(a.sent || 0)} of ${fmt.format(a.total)} bytes…`;
+  else if (a.phase === 'failed') st.replaceChildren(el('b', { style: 'color:var(--bad)' }, 'Not sent: '), a.error);
+  else if (a.phase === 'done') st.textContent = `On the board: ${a.board_loaded.replace('LOADED ', '')} expressions. Pick one and press Play selected on board.` + (a.playing ? ` Playing ${a.playing}.` : '');
+  else if (!b.attached) st.textContent = 'Attach the serial monitor on the Board tab to send and play.';
+  else if (a.board_loaded || a.board_list) st.textContent = (a.board_list ? `Board has: ${a.board_list.join(', ') || 'nothing live'}.` : `Board: ${a.board_loaded}.`) + (a.playing ? ` Playing ${a.playing}.` : '');
+}
+async function animLoadText(text, name) {
+  let bundle; try { bundle = JSON.parse(text); } catch (e) { toast(`${name} is not valid JSON: ${e.message}`, true); return; }
+  renderAnim(await act('anim_load', { bundle, name }));
+}
+$('#anim-file').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (f) f.text().then((t) => animLoadText(t, f.name)); ev.target.value = ''; });
+const drop = $('#anim-drop');
+['dragenter', 'dragover'].forEach((n) => drop.addEventListener(n, (ev) => { ev.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((n) => drop.addEventListener(n, () => drop.classList.remove('over')));
+drop.addEventListener('drop', (ev) => { ev.preventDefault(); const f = ev.dataTransfer.files[0]; if (f) f.text().then((t) => animLoadText(t, f.name)); });
+$('#btn-anim-pick').addEventListener('click', () => $('#anim-file').click());
+$('#btn-anim-find').addEventListener('click', async (e) => renderAnim(await act('anim_find', {}, e.target)));
+$('#btn-anim-save').addEventListener('click', (e) => act('anim_save', {}, e.target));
+$('#btn-anim-send').addEventListener('click', (e) => act('anim_send', {}, e.target));
+$('#btn-anim-play').addEventListener('click', (e) => act('anim_play', { id: ANIM.sel }, e.target));
+$('#btn-anim-stop').addEventListener('click', (e) => act('anim_stop', {}, e.target));
+$('#btn-anim-list').addEventListener('click', (e) => act('anim_list', {}, e.target));
+api('/api/anim').then((r) => { if (r.bundle) renderAnim(r); }).catch(() => {});
+
+// ---------------------------------------------------------------- Screen mirror
+const MIR = { seq: 0, busy: false, w: 0, h: 0, at: 0, small: document.createElement('canvas') };
+function mirDecode(b64, w, h) {
+  const bin = atob(b64), src = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) src[i] = bin.charCodeAt(i);
+  const img = new ImageData(w, h), d = img.data, total = w * h;
+  let i = 0, p = 0;
+  const put = (lo, hi) => { const v = lo | (hi << 8), r = v >> 11, g = (v >> 5) & 63, b = v & 31, o = p * 4;
+    d[o] = (r << 3) | (r >> 2); d[o + 1] = (g << 2) | (g >> 4); d[o + 2] = (b << 3) | (b >> 2); d[o + 3] = 255; p++; };
+  while (i < src.length && p < total) {
+    const c = src[i++];
+    if (c < 128) { for (let k = 0; k <= c && p < total; k++, i += 2) put(src[i], src[i + 1]); }
+    else { const n = c - 126, lo = src[i], hi = src[i + 1]; i += 2; for (let k = 0; k < n && p < total; k++) put(lo, hi); }
+  }
+  return img;
+}
+function mirDraw(img) {
+  const sm = MIR.small; sm.width = img.width; sm.height = img.height; sm.getContext('2d').putImageData(img, 0, 0);
+  const cv = $('#mirror-face'), ctx = cv.getContext('2d');
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(sm, 0, 0, cv.width, cv.height);
+}
+async function mirTick() {
+  if ($('#tab-mirror').hidden || MIR.busy) return;
+  MIR.busy = true;
+  try {
+    const watch = $('#mirror-live').checked && LIVE?.board?.attached ? 1 : 0;
+    const r = await api(`/api/mirror?watch=${watch}&fps=${$('#mirror-fps').value}&scale=${$('#mirror-scale').value}&since=${MIR.seq}`);
+    if (r.data) { mirDraw(mirDecode(r.data, r.w, r.h)); MIR.seq = r.seq; }
+    const age = r.at ? r.now - r.at : null, st = $('#mirror-status');
+    $('#mirror-face').classList.toggle('stale', !r.at || age > 6);
+    $('#mirror-info').textContent = r.at ? `${r.w} × ${r.h} · ${r.fps} fps · ${fmt.format(r.bytes)} bytes/frame${r.dropped ? ` · ${r.dropped} damaged frames skipped` : ''}` : '';
+    if (!r.attached) st.textContent = 'Attach the serial monitor on the Board tab to see the screen here.';
+    else if (!$('#mirror-live').checked) st.textContent = r.at ? `Paused. Last frame ${ago(r.at)}.` : 'Paused.';
+    else if (!r.at) st.textContent = r.on ? 'Asked the board for its screen. Waiting for the first frame… (if nothing comes, the board needs the firmware with FROST MIRROR)' : 'Starting the mirror…';
+    else if (age > 6) st.textContent = `No new frame for ${Math.round(age)} s. The screen may simply be still; press Refresh now to check.`;
+    else st.textContent = 'Live.';
+  } catch (e) { $('#mirror-status').textContent = 'Mirror not reachable: ' + e.message; }
+  finally { MIR.busy = false; }
+}
+setInterval(mirTick, 150);
+$('#btn-mirror-snap').addEventListener('click', (e) => act('mirror_snap', {}, e.target));
+$('#btn-mirror-gallery').addEventListener('click', (e) => act('demo', { mode: 'gallery' }, e.target));
+$('#btn-mirror-save').addEventListener('click', () => { if (!MIR.seq) return toast('No frame yet', true);
+  const a = document.createElement('a'); a.download = `frost-screen-${new Date().toISOString().replace(/[:.]/g, '-')}.png`; a.href = $('#mirror-face').toDataURL('image/png'); a.click(); });
+
+tickLive(); setInterval(tickLive, 2000);
+setInterval(() => { const tab = $('nav.tabs button[aria-selected="true"]').dataset.tab; if (tab === 'prompts') loadPrompts(); if (tab === 'json') loadJsonList(); }, 5000);
+window.addEventListener('resize', () => DATA && drawLoc(DATA.commits));
+</script>
+</body>
+</html>

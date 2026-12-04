@@ -31,6 +31,17 @@ void user_statistics_reset_hydration_ml();
 void user_statistics_reset_today();
 
 /*
+ * Today's acknowledged/missed counts for one reminder type. For medication and
+ * custom reminders token_id picks one medicine/event; nullptr sums them all.
+ */
+void user_statistics_get_today(
+    ReminderType type,
+    const char* token_id,
+    uint32_t* acknowledged,
+    uint32_t* missed
+);
+
+/*
  * BLE-friendly, line-by-line export. Lines are always shorter than 128 bytes.
  * Use index 0..user_statistics_line_count()-1.
  */

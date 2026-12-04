@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-static constexpr std::size_t MAX_ABSOLUTE_TIMES = 16;
+static constexpr std::size_t MAX_ABSOLUTE_TIMES = 24;   // hourly all day
 
 static constexpr std::size_t MAX_MEDICINES = 8;
 static constexpr std::size_t MAX_DOSES_PER_MEDICINE = 8;

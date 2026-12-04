@@ -182,6 +182,19 @@ esp_err_t dfplayer_init(uint8_t volume)
     ESP_LOGI(TAG, "Waiting for DFPlayer and TF card...");
     vTaskDelay(pdMS_TO_TICKS(4000));
 
+    {
+        // Diagnostic: the module normally sends a power-on/card-online frame here.
+        uint8_t boot_bytes[64] = {};
+        const int n = uart_read_bytes(UART_PORT, boot_bytes, sizeof(boot_bytes), 0);
+        ESP_LOGW(TAG, "Bytes received during power-up wait: %d, RX pin level=%d", n, gpio_get_level(RX_PIN));
+        // Diagnostic: with the weak pull-up on, a floating (open) line reads 1;
+        // a line actively held low (short, or module TX stuck low) still reads 0.
+        gpio_pullup_en(RX_PIN);
+        vTaskDelay(pdMS_TO_TICKS(20));
+        ESP_LOGW(TAG, "RX pin level with internal pull-up: %d", gpio_get_level(RX_PIN));
+        if (n > 0) ESP_LOG_BUFFER_HEX_LEVEL(TAG, boot_bytes, n, ESP_LOG_WARN);
+    }
+
     initialized = true;
 
     ESP_RETURN_ON_ERROR(
@@ -284,11 +297,14 @@ bool dfplayer_is_healthy()
     if (send_command(CMD_QUERY_STATUS, 0) != ESP_OK) return false;
     uint8_t frame[10] = {};
     size_t used = 0;
+    uint8_t raw[32] = {};  // diagnostic: every byte received during the query
+    size_t raw_used = 0;
     const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(350);
     while (static_cast<int32_t>(deadline - xTaskGetTickCount()) > 0)
     {
         uint8_t byte = 0;
         if (uart_read_bytes(UART_PORT, &byte, 1, pdMS_TO_TICKS(20)) != 1) continue;
+        if (raw_used < sizeof(raw)) raw[raw_used++] = byte;
         if (used == 0 && byte != 0x7E) continue;
         frame[used++] = byte;
         if (used < sizeof(frame)) continue;
@@ -300,5 +316,8 @@ bool dfplayer_is_healthy()
         used = byte == 0x7E ? 1 : 0;
         if (used == 1) frame[0] = byte;
     }
+    ESP_LOGW(TAG, "Status query: no valid reply, %u raw bytes, BUSY=%d RX level=%d", static_cast<unsigned>(raw_used),
+             gpio_get_level(BUSY_PIN), gpio_get_level(RX_PIN));
+    if (raw_used > 0) ESP_LOG_BUFFER_HEX_LEVEL(TAG, raw, raw_used, ESP_LOG_WARN);
     return false;
 }

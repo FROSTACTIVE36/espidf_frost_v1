@@ -1,0 +1,2068 @@
+{
+  "schema": "frost.aura.display",
+  "version": 1,
+  "generator": "FROST Aura dashboard",
+  "display": {
+    "width": 240,
+    "height": 240,
+    "fps": 30,
+    "background": "#041828",
+    "reminder_card": true
+  },
+  "timing": {
+    "nudge_min": 5,
+    "miss_min": 15,
+    "med_nudge2_min": 15,
+    "med_miss_min": 30,
+    "snooze_min": 10,
+    "snooze_max": 2,
+    "focus_min": 25,
+    "idle_sleep_min": 120,
+    "refrost_goal_min": 30,
+    "refrost_back_min": 10,
+    "invite_ms": 6000,
+    "goal_ml": 2500,
+    "planned_per_day": 8
+  },
+  "mood": {
+    "w_today": 0.6,
+    "w_week": 0.4,
+    "settled_to_sleepy": 55,
+    "sleepy_to_slushy": 30,
+    "slushy_to_sleepy": 35,
+    "sleepy_to_settled": 60,
+    "misses_sleepy": 2,
+    "misses_slushy": 4
+  },
+  "expressions": [
+    {
+      "id": "settled",
+      "label": "Settled",
+      "kind": "mood",
+      "loop": true,
+      "seconds": 6.4,
+      "file": "aura_01_settled.json",
+      "builtin": true
+    },
+    {
+      "id": "refrosted",
+      "label": "Re-frosted",
+      "kind": "mood",
+      "loop": true,
+      "seconds": 2.4,
+      "file": "aura_02_refrosted.json",
+      "builtin": true
+    },
+    {
+      "id": "sleepy",
+      "label": "Sleepy",
+      "kind": "mood",
+      "loop": true,
+      "seconds": 7,
+      "file": "aura_03_sleepy.json",
+      "builtin": true
+    },
+    {
+      "id": "slushy",
+      "label": "Slushy",
+      "kind": "mood",
+      "loop": true,
+      "seconds": 4.2,
+      "file": "aura_04_slushy.json",
+      "builtin": true
+    },
+    {
+      "id": "asleep",
+      "label": "Asleep",
+      "kind": "mood",
+      "loop": true,
+      "seconds": 4,
+      "file": "aura_05_asleep.json",
+      "builtin": true
+    },
+    {
+      "id": "alert",
+      "label": "Alert",
+      "kind": "reaction",
+      "loop": false,
+      "seconds": 0.8,
+      "file": "aura_06_alert.json",
+      "builtin": true
+    },
+    {
+      "id": "ask",
+      "label": "Ask",
+      "kind": "reaction",
+      "loop": true,
+      "seconds": 2.6,
+      "file": "aura_07_ask.json",
+      "builtin": true
+    },
+    {
+      "id": "nudge",
+      "label": "Nudge",
+      "kind": "reaction",
+      "loop": true,
+      "seconds": 2.4,
+      "file": "aura_08_nudge.json",
+      "builtin": true
+    },
+    {
+      "id": "joy",
+      "label": "Joy",
+      "kind": "reaction",
+      "loop": false,
+      "seconds": 1.6,
+      "file": "aura_09_joy.json",
+      "builtin": true
+    },
+    {
+      "id": "wink",
+      "label": "Wink",
+      "kind": "reaction",
+      "loop": false,
+      "seconds": 1.2,
+      "file": "aura_10_wink.json",
+      "builtin": true
+    },
+    {
+      "id": "droop",
+      "label": "Droop",
+      "kind": "reaction",
+      "loop": false,
+      "seconds": 3,
+      "file": "aura_11_droop.json",
+      "builtin": true
+    },
+    {
+      "id": "gulp",
+      "label": "Gulp",
+      "kind": "reaction",
+      "loop": false,
+      "seconds": 1.3,
+      "file": "aura_12_gulp.json",
+      "builtin": true
+    },
+    {
+      "id": "lookup",
+      "label": "Look-up",
+      "kind": "reaction",
+      "loop": false,
+      "seconds": 1.5,
+      "file": "aura_13_lookup.json",
+      "builtin": true
+    },
+    {
+      "id": "focus",
+      "label": "Focus",
+      "kind": "reaction",
+      "loop": true,
+      "seconds": 8,
+      "file": "aura_14_focus.json",
+      "builtin": true
+    },
+    {
+      "id": "peek",
+      "label": "Peek",
+      "kind": "reaction",
+      "loop": false,
+      "seconds": 2,
+      "file": "aura_15_peek.json",
+      "builtin": true
+    },
+    {
+      "id": "curious",
+      "label": "Curious",
+      "kind": "reaction",
+      "loop": true,
+      "seconds": 3,
+      "file": "aura_16_curious.json",
+      "builtin": true
+    },
+    {
+      "id": "wake",
+      "label": "Wake",
+      "kind": "reaction",
+      "loop": false,
+      "seconds": 1.3,
+      "file": "aura_17_wake.json",
+      "builtin": true
+    },
+    {
+      "id": "pa_checkin",
+      "label": "Check-in",
+      "kind": "reaction",
+      "loop": false,
+      "seconds": 1.9,
+      "file": "aura_patient_pa_checkin.json",
+      "edition": "patient",
+      "builtin": true
+    },
+    {
+      "id": "pa_welldone",
+      "label": "Well done",
+      "kind": "reaction",
+      "loop": false,
+      "seconds": 2.1,
+      "file": "aura_patient_pa_welldone.json",
+      "edition": "patient",
+      "builtin": true
+    },
+    {
+      "id": "pa_rest",
+      "label": "Rest",
+      "kind": "mood",
+      "loop": true,
+      "seconds": 6,
+      "file": "aura_patient_pa_rest.json",
+      "edition": "patient",
+      "builtin": true
+    }
+  ],
+  "events": {
+    "mood_settled": "settled",
+    "mood_refrosted": "refrosted",
+    "mood_sleepy": "sleepy",
+    "mood_slushy": "slushy",
+    "mood_asleep": "asleep",
+    "reminder_due": "alert",
+    "ask": "ask",
+    "nudge": "nudge",
+    "ack": "joy",
+    "snooze": "wink",
+    "miss": "droop",
+    "miss_calm": "wake",
+    "sip": "gulp",
+    "lift": "lookup",
+    "tap_idle": "peek",
+    "tap_focus": "peek",
+    "tap_quiet": "wake",
+    "wake": "wake",
+    "focus": "focus",
+    "focus_end": "joy",
+    "challenge": "curious",
+    "challenge_accept": "joy",
+    "streak": "joy",
+    "rank_up": "joy"
+  },
+  "habits": [
+    {
+      "id": "hydration",
+      "name": "Hydration",
+      "tag": "HYDRATION",
+      "color": "#70bbdb",
+      "plan": 8,
+      "due": [
+        "Sip time",
+        "Half a glass?"
+      ],
+      "nudge": [
+        "Still thirstyâ€¦",
+        "Tap when done"
+      ],
+      "ack": "Refreshed!",
+      "miss": "",
+      "card": {
+        "big": "{pct}%",
+        "unit": "{litres} / {goal} L",
+        "line2": "Sip reminder {next} of {plan}",
+        "ring": "water"
+      }
+    },
+    {
+      "id": "medication",
+      "name": "Medication",
+      "tag": "MEDICATION",
+      "color": "#F2A65A",
+      "plan": 2,
+      "due": [
+        "Medicine time",
+        "As prescribed"
+      ],
+      "nudge": [
+        "Gentle nudge",
+        "Dose still due"
+      ],
+      "ack": "Dose logged",
+      "miss": "",
+      "card": {
+        "big": "{done}/{plan}",
+        "unit": "doses logged",
+        "line2": "As advised Â· tap when taken",
+        "ring": "done"
+      }
+    },
+    {
+      "id": "eye",
+      "name": "Eye break",
+      "tag": "EYE BREAK",
+      "color": "#5b9581",
+      "plan": 6,
+      "due": [
+        "Look away",
+        "20 ft Â· 20 sec"
+      ],
+      "nudge": [
+        "Eyes need rest",
+        "Just 20 sec"
+      ],
+      "ack": "Eyes thank you",
+      "miss": "",
+      "card": {
+        "big": "{done}/{plan}",
+        "unit": "breaks today",
+        "line2": "20 ft away Â· 20 sec",
+        "ring": "done"
+      }
+    },
+    {
+      "id": "stretch",
+      "name": "Stretch",
+      "tag": "STRETCH",
+      "color": "#5DCAA5",
+      "plan": 4,
+      "due": [
+        "Stretch break",
+        "Neck & shoulders"
+      ],
+      "nudge": [
+        "Quick stretch?",
+        "30 sec is enough"
+      ],
+      "ack": "Loosened up!",
+      "miss": "",
+      "card": {
+        "big": "{done}/{plan}",
+        "unit": "stretches",
+        "line2": "{streak}-day streak",
+        "ring": "done"
+      }
+    },
+    {
+      "id": "walk",
+      "name": "Walk",
+      "tag": "WALK",
+      "color": "#5DCAA5",
+      "plan": 3,
+      "due": [
+        "Quick walk?",
+        "2 minutes"
+      ],
+      "nudge": [
+        "Legs say hi",
+        "Short loop?"
+      ],
+      "ack": "Nice steps!",
+      "miss": "",
+      "card": {
+        "big": "{done}/{plan}",
+        "unit": "walks today",
+        "line2": "{streak}-day streak",
+        "ring": "done"
+      }
+    },
+    {
+      "id": "meditation",
+      "name": "Meditation",
+      "tag": "MEDITATION",
+      "color": "#B49CF2",
+      "plan": 2,
+      "due": [
+        "Breathe",
+        "1 calm minute"
+      ],
+      "nudge": [
+        "Pause with me",
+        "Just 3 breaths"
+      ],
+      "ack": "Calm restored",
+      "miss": "",
+      "card": {
+        "big": "{week_min} min",
+        "unit": "this week",
+        "line2": "Session {next} of {plan} today",
+        "ring": "done"
+      }
+    },
+    {
+      "id": "bottle",
+      "name": "Bottle clean",
+      "tag": "BOTTLE CLEAN",
+      "color": "#29ABE2",
+      "plan": 1,
+      "due": [
+        "Rinse bottle",
+        "Fresh water too"
+      ],
+      "nudge": [
+        "Bottle check",
+        "Quick rinse?"
+      ],
+      "ack": "Sparkling!",
+      "miss": "",
+      "card": {
+        "big": "{rinse} {days}",
+        "unit": "since last rinse",
+        "line2": "Fresh water after",
+        "ring": "rinse"
+      }
+    },
+    {
+      "id": "healing",
+      "name": "Healing",
+      "tag": "HEALING",
+      "color": "#B49CF2",
+      "plan": 2,
+      "due": [
+        "Self-care time",
+        "Take a moment"
+      ],
+      "nudge": [
+        "Your moment",
+        "Whenever ready"
+      ],
+      "ack": "Well done",
+      "miss": "",
+      "card": {
+        "big": "{done}/{plan}",
+        "unit": "moments today",
+        "line2": "{streak}-day streak",
+        "ring": "done"
+      }
+    },
+    {
+      "id": "pomodoro",
+      "name": "Pomodoro",
+      "tag": "POMODORO",
+      "color": "#F2CF6B",
+      "plan": 4,
+      "due": [
+        "Focus block?",
+        "Tap to start 25:00"
+      ],
+      "nudge": [
+        "Focus now?",
+        "Tap to start"
+      ],
+      "ack": "Focus on",
+      "miss": "",
+      "card": {
+        "big": "{focus_min} min",
+        "unit": "focused today",
+        "line2": "Block {next} of {plan} Â· tap to start",
+        "ring": "done"
+      }
+    },
+    {
+      "id": "custom",
+      "name": "Custom",
+      "tag": "REMINDER",
+      "color": "#5DCAA5",
+      "plan": 3,
+      "due": [
+        "Time for you",
+        "Your own habit"
+      ],
+      "nudge": [
+        "Still on?",
+        "Tap when done"
+      ],
+      "ack": "Done!",
+      "miss": "",
+      "card": {
+        "big": "{done}/{plan}",
+        "unit": "done today",
+        "line2": "{streak}-day streak",
+        "ring": "done"
+      }
+    },
+    {
+      "id": "winddown",
+      "name": "Wind down",
+      "tag": "WIND DOWN",
+      "color": "#29ABE2",
+      "plan": 1,
+      "due": [
+        "Wind down",
+        "Screens off soon"
+      ],
+      "nudge": [
+        "Bed soon?",
+        "Rest the mind"
+      ],
+      "ack": "Good night",
+      "miss": "",
+      "card": {
+        "big": "{streak}",
+        "unit": "nights in a row",
+        "line2": "Screens off soon",
+        "ring": "done"
+      }
+    },
+    {
+      "id": "gratitude",
+      "name": "Gratitude",
+      "tag": "GRATITUDE",
+      "color": "#B49CF2",
+      "plan": 1,
+      "due": [
+        "Gratitude",
+        "One good thing"
+      ],
+      "nudge": [
+        "Pause & reflect",
+        "Whenever ready"
+      ],
+      "ack": "Grateful",
+      "miss": "",
+      "card": {
+        "big": "{streak}",
+        "unit": "days in a row",
+        "line2": "One good thing",
+        "ring": "done"
+      }
+    },
+    {
+      "id": "rest",
+      "name": "Rest",
+      "tag": "REST",
+      "color": "#F2A65A",
+      "plan": 2,
+      "due": [
+        "Rest & breathe",
+        "Close your eyes"
+      ],
+      "nudge": [
+        "A quiet minute",
+        "When you can"
+      ],
+      "ack": "Rested",
+      "miss": "",
+      "card": {
+        "big": "{done}/{plan}",
+        "unit": "rests today",
+        "line2": "At your pace",
+        "ring": "done"
+      }
+    }
+  ],
+  "edition": "patient",
+  "profiles": [
+    {
+      "id": "corporate",
+      "name": "Corporate",
+      "tagline": "Crisp, focused, between meetings",
+      "no_nudge": false,
+      "calm_miss": false,
+      "med_no_snooze": false,
+      "miss_line": "Next time!",
+      "overrides": [
+        {
+          "habit": "hydration",
+          "due": [
+            "Sip time",
+            "Between meetings?"
+          ],
+          "nudge": [
+            "Still thirstyâ€¦",
+            "Tap when done"
+          ],
+          "ack": "Refreshed!"
+        },
+        {
+          "habit": "stretch",
+          "due": [
+            "Desk stretch",
+            "Neck & shoulders"
+          ],
+          "nudge": [
+            "Quick stretch?",
+            "30 sec is enough"
+          ],
+          "ack": "Loosened up!"
+        },
+        {
+          "habit": "walk",
+          "due": [
+            "Walk break?",
+            "Take the stairs?"
+          ],
+          "nudge": [
+            "Legs say hi",
+            "Short loop?"
+          ],
+          "ack": "Nice steps!"
+        },
+        {
+          "habit": "eye",
+          "due": [
+            "Look away",
+            "20 ft Â· 20 sec"
+          ],
+          "nudge": [
+            "Eyes need rest",
+            "Just 20 sec"
+          ],
+          "ack": "Eyes thank you"
+        },
+        {
+          "habit": "pomodoro",
+          "due": [
+            "Focus block?",
+            "Tap to start 25:00"
+          ],
+          "nudge": [
+            "Focus now?",
+            "Tap to start"
+          ],
+          "ack": "Focus on"
+        }
+      ],
+      "habits": [
+        "hydration",
+        "eye",
+        "stretch",
+        "walk",
+        "pomodoro"
+      ],
+      "show": {
+        "hydration": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "eye": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "stretch": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "walk": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "pomodoro": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        }
+      },
+      "caption": {
+        "tag": false,
+        "title": true,
+        "detail": false
+      },
+      "style": {
+        "speed": 1,
+        "amp": 0.85,
+        "gaze": 0.9,
+        "sparkle": 0.7,
+        "size": 1,
+        "open": 1,
+        "smile": 0,
+        "tint": "#29ABE2",
+        "mix": 0.3,
+        "noDrip": false
+      },
+      "events": {
+        "ack": "co_nod",
+        "tap_idle": "co_scan",
+        "streak": "co_standup",
+        "rank_up": "co_standup"
+      },
+      "signature": [
+        {
+          "id": "co_nod",
+          "label": "Nod",
+          "kind": "reaction",
+          "loop": false,
+          "dur": 1100,
+          "feel": "Approving double nod with a slight smile",
+          "pose": {
+            "open": 0.9,
+            "low": 0.22,
+            "col": "#8FD8F5",
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "dy": [
+              [
+                0,
+                0
+              ],
+              [
+                200,
+                5,
+                "io"
+              ],
+              [
+                400,
+                0,
+                "io"
+              ],
+              [
+                600,
+                4,
+                "io"
+              ],
+              [
+                800,
+                0,
+                "io"
+              ],
+              [
+                1100,
+                0,
+                "lin"
+              ]
+            ],
+            "gy": [
+              [
+                0,
+                0
+              ],
+              [
+                200,
+                0.2,
+                "io"
+              ],
+              [
+                400,
+                0,
+                "io"
+              ],
+              [
+                600,
+                0.15,
+                "io"
+              ],
+              [
+                800,
+                0,
+                "io"
+              ]
+            ]
+          },
+          "seconds": 1.4
+        },
+        {
+          "id": "co_scan",
+          "label": "Look around",
+          "kind": "reaction",
+          "loop": false,
+          "dur": 2200,
+          "feel": "Quick check of the room, left then right, then back to you",
+          "pose": {
+            "open": 0.95,
+            "col": "#8FD8F5",
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "gx": [
+              [
+                0,
+                0
+              ],
+              [
+                250,
+                -0.5,
+                "out"
+              ],
+              [
+                800,
+                -0.5,
+                "lin"
+              ],
+              [
+                1050,
+                0.5,
+                "out"
+              ],
+              [
+                1600,
+                0.5,
+                "lin"
+              ],
+              [
+                1850,
+                0,
+                "out"
+              ],
+              [
+                2200,
+                0,
+                "lin"
+              ]
+            ],
+            "blink": [
+              [
+                0,
+                1,
+                "lin"
+              ],
+              [
+                1950,
+                1,
+                "lin"
+              ],
+              [
+                2010,
+                0.05,
+                "in"
+              ],
+              [
+                2100,
+                1,
+                "out"
+              ]
+            ]
+          },
+          "seconds": 2.5
+        },
+        {
+          "id": "co_standup",
+          "label": "Stand tall",
+          "kind": "reaction",
+          "loop": false,
+          "dur": 1600,
+          "feel": "Eyes rise and stretch tall, then settle: a small win",
+          "pose": {
+            "open": 1,
+            "h": 80,
+            "low": 0.15,
+            "col": "#9FE3FF",
+            "sparkle": 0.3,
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "dy": [
+              [
+                0,
+                4
+              ],
+              [
+                500,
+                -8,
+                "out"
+              ],
+              [
+                900,
+                -6,
+                "io"
+              ],
+              [
+                1600,
+                0,
+                "io"
+              ]
+            ],
+            "sy": [
+              [
+                0,
+                0.9
+              ],
+              [
+                500,
+                1.12,
+                "out"
+              ],
+              [
+                1000,
+                1,
+                "io"
+              ]
+            ],
+            "sx": [
+              [
+                0,
+                1.05
+              ],
+              [
+                500,
+                0.94,
+                "out"
+              ],
+              [
+                1000,
+                1,
+                "io"
+              ]
+            ]
+          },
+          "seconds": 1.9
+        }
+      ]
+    },
+    {
+      "id": "student",
+      "name": "Student",
+      "tagline": "Bright, bouncy, study-mode ready",
+      "no_nudge": false,
+      "calm_miss": false,
+      "med_no_snooze": false,
+      "miss_line": "Next time!",
+      "overrides": [
+        {
+          "habit": "pomodoro",
+          "due": [
+            "Study block?",
+            "Tap to start 25:00"
+          ],
+          "nudge": [
+            "Focus now?",
+            "Tap to start"
+          ],
+          "ack": "Study mode on"
+        },
+        {
+          "habit": "eye",
+          "due": [
+            "Look away",
+            "Rest from screen"
+          ],
+          "nudge": [
+            "Eyes need rest",
+            "Just 20 sec"
+          ],
+          "ack": "Eyes thank you"
+        },
+        {
+          "habit": "hydration",
+          "due": [
+            "Sip time",
+            "Half a glass?"
+          ],
+          "nudge": [
+            "Still thirstyâ€¦",
+            "Tap when done"
+          ],
+          "ack": "Brain fuel!"
+        },
+        {
+          "habit": "walk",
+          "due": [
+            "Quick walk?",
+            "2 minutes"
+          ],
+          "nudge": [
+            "Legs say hi",
+            "Short loop?"
+          ],
+          "ack": "Nice steps!"
+        },
+        {
+          "habit": "winddown",
+          "due": [
+            "Wind down",
+            "Screens off soon"
+          ],
+          "nudge": [
+            "Bed soon?",
+            "Rest the mind"
+          ],
+          "ack": "Good night"
+        }
+      ],
+      "habits": [
+        "pomodoro",
+        "hydration",
+        "eye",
+        "walk",
+        "winddown"
+      ],
+      "show": {
+        "pomodoro": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "hydration": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "eye": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "walk": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "winddown": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        }
+      },
+      "caption": {
+        "tag": false,
+        "title": true,
+        "detail": false
+      },
+      "style": {
+        "speed": 1.2,
+        "amp": 1.3,
+        "gaze": 1.2,
+        "sparkle": 1.4,
+        "size": 1,
+        "open": 1,
+        "smile": 0.05,
+        "tint": "#4FC3F7",
+        "mix": 0.65,
+        "noDrip": false
+      },
+      "events": {
+        "ack": "st_highfive",
+        "focus": "st_study",
+        "challenge": "st_think",
+        "streak": "st_highfive"
+      },
+      "signature": [
+        {
+          "id": "st_study",
+          "label": "Study",
+          "kind": "reaction",
+          "loop": true,
+          "dur": 4200,
+          "feel": "Reading: eyes sweep line by line, small nod at the end of a page",
+          "pose": {
+            "open": 0.62,
+            "tilt": -6,
+            "pupil": 0.9,
+            "gy": 0.25,
+            "col": "#7FD8F5",
+            "sacc": false,
+            "blink": "rare"
+          },
+          "tracks": {
+            "gx": [
+              [
+                0,
+                -0.4
+              ],
+              [
+                900,
+                0.35,
+                "lin"
+              ],
+              [
+                1050,
+                -0.4,
+                "out"
+              ],
+              [
+                1950,
+                0.35,
+                "lin"
+              ],
+              [
+                2100,
+                -0.4,
+                "out"
+              ],
+              [
+                3000,
+                0.35,
+                "lin"
+              ],
+              [
+                3300,
+                0,
+                "io"
+              ],
+              [
+                4200,
+                -0.4,
+                "io"
+              ]
+            ],
+            "dy": [
+              [
+                0,
+                0
+              ],
+              [
+                3300,
+                0,
+                "lin"
+              ],
+              [
+                3550,
+                4,
+                "io"
+              ],
+              [
+                3800,
+                0,
+                "io"
+              ]
+            ],
+            "blink": [
+              [
+                0,
+                1,
+                "lin"
+              ],
+              [
+                3450,
+                1,
+                "lin"
+              ],
+              [
+                3510,
+                0.05,
+                "in"
+              ],
+              [
+                3600,
+                1,
+                "out"
+              ]
+            ]
+          },
+          "seconds": 4.2
+        },
+        {
+          "id": "st_highfive",
+          "label": "High five",
+          "kind": "reaction",
+          "loop": false,
+          "dur": 1400,
+          "feel": "Happy double bounce with a wobble and a sparkle burst",
+          "pose": {
+            "shape": "arc",
+            "col": "#9FE8FF",
+            "sparkle": 0.8,
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "dy": [
+              [
+                0,
+                0
+              ],
+              [
+                180,
+                -8,
+                "out"
+              ],
+              [
+                360,
+                0,
+                "in"
+              ],
+              [
+                520,
+                -5,
+                "out"
+              ],
+              [
+                700,
+                0,
+                "in"
+              ],
+              [
+                1400,
+                0,
+                "lin"
+              ]
+            ],
+            "sy": [
+              [
+                0,
+                1
+              ],
+              [
+                350,
+                1,
+                "lin"
+              ],
+              [
+                400,
+                0.88,
+                "out"
+              ],
+              [
+                520,
+                1.05,
+                "out"
+              ],
+              [
+                690,
+                1,
+                "lin"
+              ],
+              [
+                730,
+                0.92,
+                "out"
+              ],
+              [
+                850,
+                1,
+                "io"
+              ]
+            ],
+            "sx": [
+              [
+                0,
+                1
+              ],
+              [
+                350,
+                1,
+                "lin"
+              ],
+              [
+                400,
+                1.1,
+                "out"
+              ],
+              [
+                520,
+                0.97,
+                "out"
+              ],
+              [
+                690,
+                1,
+                "lin"
+              ],
+              [
+                730,
+                1.06,
+                "out"
+              ],
+              [
+                850,
+                1,
+                "io"
+              ]
+            ],
+            "sparkle": [
+              [
+                0,
+                0
+              ],
+              [
+                200,
+                0.5,
+                "out"
+              ],
+              [
+                900,
+                0,
+                "io"
+              ]
+            ],
+            "rot": [
+              [
+                0,
+                0
+              ],
+              [
+                180,
+                -6,
+                "out"
+              ],
+              [
+                520,
+                6,
+                "out"
+              ],
+              [
+                900,
+                0,
+                "io"
+              ]
+            ]
+          },
+          "seconds": 1.7
+        },
+        {
+          "id": "st_think",
+          "label": "Thinking",
+          "kind": "reaction",
+          "loop": false,
+          "dur": 2000,
+          "feel": "Looks up and to the side, head tilted, working it out",
+          "pose": {
+            "open": 0.9,
+            "gx": 0.45,
+            "gy": -0.6,
+            "rot": -8,
+            "pupil": 0.85,
+            "col": "#7FD8F5",
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "gx": [
+              [
+                0,
+                0
+              ],
+              [
+                300,
+                0,
+                "lin"
+              ],
+              [
+                500,
+                0.1,
+                "out"
+              ],
+              [
+                1200,
+                -0.1,
+                "io"
+              ],
+              [
+                2000,
+                0,
+                "io"
+              ]
+            ],
+            "rot": [
+              [
+                0,
+                0
+              ],
+              [
+                600,
+                -3,
+                "io"
+              ],
+              [
+                1400,
+                2,
+                "io"
+              ],
+              [
+                2000,
+                0,
+                "io"
+              ]
+            ],
+            "blink": [
+              [
+                0,
+                1,
+                "lin"
+              ],
+              [
+                1500,
+                1,
+                "lin"
+              ],
+              [
+                1580,
+                0.05,
+                "in"
+              ],
+              [
+                1700,
+                1,
+                "out"
+              ]
+            ]
+          },
+          "seconds": 2.3
+        }
+      ]
+    },
+    {
+      "id": "spiritual",
+      "name": "Spiritual seeker",
+      "tagline": "Slow, soft, breath-paced",
+      "no_nudge": true,
+      "calm_miss": true,
+      "med_no_snooze": false,
+      "miss_line": "Tomorrow, gently",
+      "overrides": [
+        {
+          "habit": "meditation",
+          "due": [
+            "Breathe",
+            "Sit for 5 min"
+          ],
+          "nudge": [
+            "Pause with me",
+            "Just 3 breaths"
+          ],
+          "ack": "Peace within"
+        },
+        {
+          "habit": "healing",
+          "due": [
+            "Healing time",
+            "Gentle breaths"
+          ],
+          "nudge": [
+            "Your moment",
+            "Whenever ready"
+          ],
+          "ack": "Well done"
+        },
+        {
+          "habit": "hydration",
+          "due": [
+            "Mindful sip",
+            "Slow and calm"
+          ],
+          "nudge": [
+            "Still thirstyâ€¦",
+            "Tap when done"
+          ],
+          "ack": "Refreshed!"
+        },
+        {
+          "habit": "walk",
+          "due": [
+            "Quick walk?",
+            "2 minutes"
+          ],
+          "nudge": [
+            "Legs say hi",
+            "Short loop?"
+          ],
+          "ack": "Nice steps!"
+        },
+        {
+          "habit": "gratitude",
+          "due": [
+            "Gratitude",
+            "One good thing"
+          ],
+          "nudge": [
+            "Pause & reflect",
+            "Whenever ready"
+          ],
+          "ack": "Grateful"
+        }
+      ],
+      "habits": [
+        "meditation",
+        "healing",
+        "hydration",
+        "walk",
+        "gratitude"
+      ],
+      "show": {
+        "meditation": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "healing": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "hydration": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "walk": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        },
+        "gratitude": {
+          "tag": false,
+          "title": true,
+          "number": true,
+          "detail": false,
+          "dots": true
+        }
+      },
+      "caption": {
+        "tag": false,
+        "title": true,
+        "detail": false
+      },
+      "style": {
+        "speed": 0.65,
+        "amp": 0.6,
+        "gaze": 0.6,
+        "sparkle": 0.8,
+        "size": 0.96,
+        "open": 0.88,
+        "smile": 0.1,
+        "tint": "#B8A9E6",
+        "mix": 0.95,
+        "noDrip": true
+      },
+      "events": {
+        "ack": "sp_bow",
+        "mood_settled": "sp_breathe",
+        "focus": "sp_breathe",
+        "streak": "sp_glow",
+        "rank_up": "sp_glow",
+        "challenge_accept": "sp_glow"
+      },
+      "signature": [
+        {
+          "id": "sp_breathe",
+          "label": "Breathe",
+          "kind": "mood",
+          "loop": true,
+          "dur": 8000,
+          "feel": "Breathes with you: 4 s in (eyes widen, rise), 4 s out",
+          "pose": {
+            "open": 0.55,
+            "low": 0.2,
+            "pupil": 0.9,
+            "col": "#C3B1F5",
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "open": [
+              [
+                0,
+                0
+              ],
+              [
+                4000,
+                0.3,
+                "io"
+              ],
+              [
+                8000,
+                0,
+                "io"
+              ]
+            ],
+            "dy": [
+              [
+                0,
+                2
+              ],
+              [
+                4000,
+                -3,
+                "io"
+              ],
+              [
+                8000,
+                2,
+                "io"
+              ]
+            ],
+            "sy": [
+              [
+                0,
+                0.97
+              ],
+              [
+                4000,
+                1.04,
+                "io"
+              ],
+              [
+                8000,
+                0.97,
+                "io"
+              ]
+            ]
+          },
+          "seconds": 8
+        },
+        {
+          "id": "sp_bow",
+          "label": "Namaste",
+          "kind": "reaction",
+          "loop": false,
+          "dur": 2600,
+          "feel": "Eyes close softly and bow down, then open again",
+          "pose": {
+            "open": 0.5,
+            "low": 0.3,
+            "col": "#D4C6FF",
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "blink": [
+              [
+                0,
+                1
+              ],
+              [
+                700,
+                0.05,
+                "io"
+              ],
+              [
+                1800,
+                0.05,
+                "lin"
+              ],
+              [
+                2400,
+                1,
+                "io"
+              ]
+            ],
+            "dy": [
+              [
+                0,
+                0
+              ],
+              [
+                700,
+                6,
+                "io"
+              ],
+              [
+                1800,
+                6,
+                "lin"
+              ],
+              [
+                2400,
+                0,
+                "io"
+              ]
+            ]
+          },
+          "seconds": 2.9
+        },
+        {
+          "id": "sp_glow",
+          "label": "Glow",
+          "kind": "reaction",
+          "loop": false,
+          "dur": 3000,
+          "feel": "Soft smile with a slow shimmer of light",
+          "pose": {
+            "shape": "arc",
+            "col": "#E2D8FF",
+            "sparkle": 0.3,
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "sparkle": [
+              [
+                0,
+                0
+              ],
+              [
+                800,
+                0.5,
+                "io"
+              ],
+              [
+                1600,
+                0.15,
+                "io"
+              ],
+              [
+                2400,
+                0.45,
+                "io"
+              ],
+              [
+                3000,
+                0,
+                "io"
+              ]
+            ],
+            "dy": [
+              [
+                0,
+                0
+              ],
+              [
+                1500,
+                -2,
+                "io"
+              ],
+              [
+                3000,
+                0,
+                "io"
+              ]
+            ]
+          },
+          "seconds": 3.3
+        }
+      ]
+    },
+    {
+      "id": "patient",
+      "name": "Patient",
+      "tagline": "Gentle, clear, easy to read",
+      "no_nudge": false,
+      "calm_miss": false,
+      "med_no_snooze": true,
+      "miss_line": "Next time!",
+      "overrides": [
+        {
+          "habit": "medication",
+          "due": [
+            "Medicine time",
+            "Dose as advised"
+          ],
+          "nudge": [
+            "Dose still due",
+            "Tap when taken"
+          ],
+          "ack": "Dose logged"
+        },
+        {
+          "habit": "hydration",
+          "due": [
+            "Sip time",
+            "As advised"
+          ],
+          "nudge": [
+            "Still thirstyâ€¦",
+            "Tap when done"
+          ],
+          "ack": "Refreshed!"
+        },
+        {
+          "habit": "walk",
+          "due": [
+            "Quick walk?",
+            "2 minutes"
+          ],
+          "nudge": [
+            "Legs say hi",
+            "Short loop?"
+          ],
+          "ack": "Nice steps!"
+        },
+        {
+          "habit": "stretch",
+          "due": [
+            "Stretch break",
+            "Neck & shoulders"
+          ],
+          "nudge": [
+            "Quick stretch?",
+            "30 sec is enough"
+          ],
+          "ack": "Loosened up!"
+        },
+        {
+          "habit": "rest",
+          "due": [
+            "Rest & breathe",
+            "Close your eyes"
+          ],
+          "nudge": [
+            "A quiet minute",
+            "When you can"
+          ],
+          "ack": "Rested"
+        }
+      ],
+      "habits": [
+        "hydration",
+        "medication",
+        "walk",
+        "stretch",
+        "rest"
+      ],
+      "show": {
+        "medication": {
+          "tag": false,
+          "title": true,
+          "number": false,
+          "detail": false,
+          "dots": true
+        },
+        "hydration": {
+          "tag": false,
+          "title": true,
+          "number": false,
+          "detail": false,
+          "dots": true
+        },
+        "walk": {
+          "tag": false,
+          "title": true,
+          "number": false,
+          "detail": false,
+          "dots": true
+        },
+        "stretch": {
+          "tag": false,
+          "title": true,
+          "number": false,
+          "detail": false,
+          "dots": true
+        },
+        "rest": {
+          "tag": false,
+          "title": true,
+          "number": false,
+          "detail": false,
+          "dots": false
+        }
+      },
+      "caption": {
+        "tag": false,
+        "title": true,
+        "detail": false
+      },
+      "style": {
+        "speed": 1.5,
+        "amp": 1.55,
+        "gaze": 1.5,
+        "sparkle": 2,
+        "size": 1.2,
+        "open": 1.05,
+        "smile": 0.2,
+        "tint": "#47a2ae",
+        "mix": 0.75,
+        "noDrip": true
+      },
+      "events": {
+        "reminder_due": "pa_checkin",
+        "ack": "pa_welldone",
+        "mood_sleepy": "pa_rest",
+        "streak": "pa_welldone",
+        "rank_up": "pa_welldone"
+      },
+      "signature": [
+        {
+          "id": "pa_checkin",
+          "label": "Check-in",
+          "kind": "reaction",
+          "loop": false,
+          "dur": 1600,
+          "feel": "Opens gently with a slow blink and a warm smile: no jump",
+          "pose": {
+            "open": 0.95,
+            "w": 64,
+            "h": 76,
+            "low": 0.15,
+            "col": "#FFD7A8",
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "open": [
+              [
+                0,
+                -0.3
+              ],
+              [
+                600,
+                0,
+                "io"
+              ]
+            ],
+            "low": [
+              [
+                0,
+                0
+              ],
+              [
+                600,
+                0.1,
+                "io"
+              ]
+            ],
+            "blink": [
+              [
+                0,
+                1,
+                "lin"
+              ],
+              [
+                1100,
+                1,
+                "lin"
+              ],
+              [
+                1228,
+                0.05,
+                "in"
+              ],
+              [
+                1420,
+                1,
+                "out"
+              ]
+            ]
+          },
+          "seconds": 1.9
+        },
+        {
+          "id": "pa_welldone",
+          "label": "Well done",
+          "kind": "reaction",
+          "loop": false,
+          "dur": 1800,
+          "feel": "Soft crescent smile, one slow rise, a little sparkle",
+          "pose": {
+            "shape": "arc",
+            "col": "#FFE3B8",
+            "sparkle": 0.3,
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "dy": [
+              [
+                0,
+                0
+              ],
+              [
+                500,
+                -4,
+                "io"
+              ],
+              [
+                1100,
+                0,
+                "io"
+              ],
+              [
+                1800,
+                0,
+                "lin"
+              ]
+            ],
+            "sparkle": [
+              [
+                0,
+                0
+              ],
+              [
+                500,
+                0.35,
+                "io"
+              ],
+              [
+                1400,
+                0,
+                "io"
+              ]
+            ]
+          },
+          "seconds": 2.1
+        },
+        {
+          "id": "pa_rest",
+          "label": "Rest",
+          "kind": "mood",
+          "loop": true,
+          "dur": 6000,
+          "feel": "Heavy lids and slow breathing, without the nod-off jolt",
+          "pose": {
+            "open": 0.45,
+            "low": 0.1,
+            "col": "#E0B98A",
+            "sacc": false,
+            "blink": "none"
+          },
+          "tracks": {
+            "open": [
+              [
+                0,
+                0
+              ],
+              [
+                3000,
+                -0.1,
+                "io"
+              ],
+              [
+                6000,
+                0,
+                "io"
+              ]
+            ],
+            "dy": [
+              [
+                0,
+                0
+              ],
+              [
+                3000,
+                2,
+                "io"
+              ],
+              [
+                6000,
+                0,
+                "io"
+              ]
+            ],
+            "blink": [
+              [
+                0,
+                1,
+                "lin"
+              ],
+              [
+                4200,
+                1,
+                "lin"
+              ],
+              [
+                4328,
+                0.05,
+                "in"
+              ],
+              [
+                4520,
+                1,
+                "out"
+              ]
+            ]
+          },
+          "seconds": 6
+        }
+      ]
+    }
+  ]
+}

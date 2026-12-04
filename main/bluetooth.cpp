@@ -41,7 +41,9 @@
 #include "user_statistics.hpp"
 #include "statistics_history.hpp"
 #include "wifi_manager.hpp"
+#include "aura_ui.hpp"
 #include "ota_manager.hpp"
+#include "demo_mode.hpp"
 #include "action_log.hpp"
 #include "audio_manager.hpp"
 #include "consumption_tracker.hpp"
@@ -158,6 +160,8 @@ static StatisticsExportMode statistics_export_mode = StatisticsExportMode::TODAY
 static std::atomic_bool bottle_calibration_start_requested{false};
 static std::atomic_bool bottle_calibration_cancel_requested{false};
 static std::atomic_bool bind_ok_requested{false};
+static std::atomic_bool reminder_ack_requested{false};
+static std::atomic_bool reminder_snooze_requested{false};
 static std::atomic_bool bind_reset_requested{false};
 static std::atomic_bool dnd_on_requested{false};
 static std::atomic_bool dnd_off_requested{false};
@@ -826,6 +830,21 @@ static bool process_ble_command(
         bind_reset_requested.store(true);
         set_ble_status("OK:BIND_RESET");
         ESP_LOGI(TAG, "Binding reset queued");
+        return true;
+    }
+
+    /* Same as a tap on the device: acknowledge / snooze the reminder on screen. */
+    if (strcmp(command, "REMINDER:ACK") == 0)
+    {
+        reminder_ack_requested.store(true);
+        set_ble_status("OK:REMINDER_ACK");
+        return true;
+    }
+
+    if (strcmp(command, "REMINDER:SNOOZE") == 0)
+    {
+        reminder_snooze_requested.store(true);
+        set_ble_status("OK:REMINDER_SNOOZE");
         return true;
     }
 
@@ -1500,6 +1519,17 @@ static bool process_ble_command(
         return true;
     }
 
+    if (strcmp(command, "DEMO:GALLERY") == 0 || strcmp(command, "DEMO:START") == 0 ||
+        strcmp(command, "DEMO:STOP") == 0)
+    {
+        demo_mode_request(
+            command[5] == 'G' ? DemoRequest::START_GALLERY
+            : command[7] == 'A' ? DemoRequest::START_REMINDERS
+                                : DemoRequest::STOP);
+        set_ble_status("OK:DEMO_REQUESTED");
+        return true;
+    }
+
     if (strcmp(command, "GET_TIME") == 0)
     {
         char time_text[40];
@@ -1640,7 +1670,9 @@ static int command_characteristic_access(
             command[copied_length] = '\0';
         }
 
-        if (strncmp(command, "DEV:ERRORS:", 11) == 0)
+        if (strncmp(command, "WIFI:SET:", 9) == 0)
+            ESP_LOGI(TAG, "Wi-Fi credentials received (password redacted)");
+        else if (strncmp(command, "DEV:ERRORS:", 11) == 0)
             ESP_LOGI(TAG, "Developer command received (key redacted)");
         else
             ESP_LOGI(TAG, "Command received: %s", command);
@@ -1786,6 +1818,8 @@ static int gap_event_handler(
                 set_ble_status(
                     "OK:CONNECTED"
                 );
+
+                aura_ui_app_connected();
 
                 action_log_show_bluetooth(
                     true,
@@ -2208,6 +2242,26 @@ bool bluetooth_take_bind_reset_request(void)
     return bind_reset_requested.exchange(false);
 }
 
+
+bool bluetooth_take_reminder_ack_request(void)
+{
+    return reminder_ack_requested.exchange(false);
+}
+
+bool bluetooth_take_reminder_snooze_request(void)
+{
+    return reminder_snooze_requested.exchange(false);
+}
+
+void bluetooth_console_command(const char *command)
+{
+    /*
+     * Bench path: the serial console feeds the same command handler the web
+     * app reaches over BLE (JSON_BEGIN / JSON_CHUNK: / JSON_END, STATS:GET...).
+     */
+    process_ble_command(command);
+    ESP_LOGI("FROST_BLE", "%s", last_ble_status);
+}
 
 bool bluetooth_take_dnd_on_request(void)
 {

@@ -1,0 +1,61 @@
+#pragma once
+
+#include <cstdint>
+
+/*
+ * FROST Aura emotive display: shared ids and card data.
+ *
+ * Ported from the "FROST Aura - Eyes & Reminder Expression Flow" design
+ * spec: 17 eye expressions (5 moods + 12 reactions) and 10 static
+ * reminder cards with today's numbers.
+ */
+
+enum class AuraExpr : uint8_t
+{
+    SETTLED = 0,
+    REFROSTED,
+    SLEEPY,
+    SLUSHY,
+    ASLEEP,
+    ALERT,
+    ASK,
+    NUDGE,
+    JOY,
+    WINK,
+    DROOP,
+    GULP,
+    LOOKUP,
+    FOCUS,
+    PEEK,
+    CURIOUS,
+    WAKE,
+    COUNT
+};
+
+enum class AuraCard : uint8_t
+{
+    HYDRATION = 0,
+    MEDICATION,
+    EYE,
+    STRETCH,
+    WALK,
+    MEDITATION,
+    BOTTLE,
+    HEALING,
+    POMODORO,
+    CUSTOM,
+    COUNT
+};
+
+/* Numbers shown on a reminder card (today's progress). */
+struct AuraCardStats
+{
+    uint16_t done;        // completed today for this habit
+    uint16_t plan;        // planned today for this habit
+    uint32_t ml;          // water today
+    uint32_t goal_ml;     // daily water goal
+    uint16_t streak;      // days in a row
+    uint16_t week_min;    // meditation minutes this week
+    uint16_t focus_min;   // focused minutes today
+    uint16_t rinse_days;  // days since last bottle rinse
+};

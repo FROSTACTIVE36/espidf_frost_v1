@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 /*
  * FROST development/demo mode.
  *
@@ -10,6 +12,42 @@
  */
 
 void demo_mode_init();
+
+/*
+ * Graphics gallery: shows every screen the display can draw, one after the
+ * other, once, without audio. Logs "FROST_DEMO: Gallery i/N: <name>".
+ */
+void demo_mode_start_gallery();
+bool demo_mode_gallery_active();
+
+/*
+ * Demo requests from other tasks (serial console, BLE). They only set a flag;
+ * the main loop applies them with demo_mode_take_request(), so the display is
+ * only ever drawn from the main loop.
+ */
+enum class DemoRequest : uint8_t
+{
+    NONE = 0,
+    START_REMINDERS,
+    START_GALLERY,
+    STOP,
+    PLAY_LIVE   // play the live expression chosen with demo_mode_request_live()
+};
+
+void demo_mode_request(DemoRequest request);
+DemoRequest demo_mode_take_request();
+
+/* Ask the main loop to loop one live expression (aura_live.hpp index). */
+void demo_mode_request_live(int index);
+/* Main loop only: start the requested live expression. */
+void demo_mode_play_live();
+
+/*
+ * Reads lines from the serial console and turns these into requests:
+ *   FROST DEMO GALLERY   FROST DEMO START   FROST DEMO STOP
+ * and the FROST ANIM transfer/play commands (aura_live.hpp).
+ */
+void demo_mode_start_console_listener();
 void demo_mode_start();
 void demo_mode_stop();
 void demo_mode_update();

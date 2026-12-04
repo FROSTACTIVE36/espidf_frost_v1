@@ -11,6 +11,10 @@ idf_component_register(
         "main.cpp"
         "configuration_storage.cpp"
         "display.cpp"
+        "display_mirror.cpp"
+        "aura_face.cpp"
+        "aura_live.cpp"
+        "aura_ui.cpp"
          "reminder_engine.cpp"
         "config_parser.cpp"
         "bluetooth.cpp"
@@ -34,6 +38,9 @@ idf_component_register(
     INCLUDE_DIRS
         "."
 
+    EMBED_TXTFILES
+        "assets/aura_live.json"
+
     REQUIRES
         esp_driver_spi
         esp_driver_uart
@@ -47,6 +54,7 @@ idf_component_register(
         esp_event
         esp_netif
         esp_http_client
+        esp_http_server
         esp_https_ota
         app_update
         mbedtls
@@ -60,6 +68,23 @@ target_include_directories(
     PRIVATE
         ../components/LovyanGFX/src
 )
+# Optional bench-test switch: set FROST_IGNORE_RTC_ERROR=1 in the build
+# environment so a missing DS3231 does not raise service error E02.
+if(DEFINED ENV{FROST_IGNORE_RTC_ERROR} AND "$ENV{FROST_IGNORE_RTC_ERROR}" STREQUAL "1")
+    message(WARNING "FROST_IGNORE_RTC_ERROR=1: RTC errors will not block the UI (bench builds only)")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FROST_IGNORE_RTC_ERROR=1)
+endif()
+# Bench-test switch: start demo mode at boot (FROST_DEMO_AUTOSTART=1).
+if(DEFINED ENV{FROST_DEMO_AUTOSTART} AND "$ENV{FROST_DEMO_AUTOSTART}" STREQUAL "1")
+    message(WARNING "FROST_DEMO_AUTOSTART=1: demo mode starts at boot (bench builds only)")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FROST_DEMO_AUTOSTART=1)
+endif()
+# Same for DFPlayer health checks (service error E03).
+if(DEFINED ENV{FROST_IGNORE_AUDIO_ERROR} AND "$ENV{FROST_IGNORE_AUDIO_ERROR}" STREQUAL "1")
+    message(WARNING "FROST_IGNORE_AUDIO_ERROR=1: DFPlayer errors will not block the UI (bench builds only)")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FROST_IGNORE_AUDIO_ERROR=1)
+endif()
+
 # Optional developer-only service screen bypass. Supply a unique 16–64 character
 # alphanumeric key via the build environment; omit it in production builds.
 if(DEFINED ENV{FROST_SERVICE_DEV_KEY} AND NOT "$ENV{FROST_SERVICE_DEV_KEY}" STREQUAL "")

@@ -9,13 +9,18 @@
 #include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "esp_http_server.h"
 #include "esp_https_ota.h"
 #include "esp_heap_caps.h"
+#include "esp_image_format.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_ota_ops.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "wifi_manager.hpp"
 
@@ -24,7 +29,20 @@ namespace
 constexpr char TAG[] = "OTA_MANAGER";
 constexpr size_t VERSION_RESPONSE_MAX = 2048;
 
-enum class Request : uint8_t { CHECK, START, CANCEL };
+/*
+ * Local push update (FROST Console button): the board joins Wi-Fi, opens a
+ * one-shot HTTP endpoint and the PC on the same network POSTs the new
+ * application image to it. The one-time token is printed only on the USB
+ * serial log, so only the PC wired to the board can use the endpoint.
+ */
+constexpr uint16_t RECEIVE_PORT = 8032;
+constexpr uint32_t RECEIVE_WAIT_MS = 180000;
+constexpr size_t RECEIVE_CHUNK = 4096;
+char receive_token[33] = {};
+SemaphoreHandle_t receive_done = nullptr;
+std::atomic_int receive_result{0};   // 0 pending, 1 ok, -1 failed
+
+enum class Request : uint8_t { CHECK, START, CANCEL, RECEIVE };
 QueueHandle_t request_queue = nullptr;
 TaskHandle_t task_handle = nullptr;
 std::atomic_bool busy{false};
@@ -330,6 +348,311 @@ bool perform_update(const char* firmware_url)
     return true;
 }
 
+void finish_receive(int result)
+{
+    receive_result.store(result);
+    if (receive_done != nullptr)
+    {
+        xSemaphoreGive(receive_done);
+    }
+}
+
+esp_err_t reject_upload(httpd_req_t* req, httpd_err_code_t code, const char* message)
+{
+    ESP_LOGE(TAG, "Upload rejected: %s", message);
+    httpd_resp_send_err(req, code, message);
+    return ESP_FAIL;
+}
+
+/*
+ * The running image's descriptor sits right after the image header and the
+ * first segment header. Refuse images built for another project so a wrong
+ * .bin cannot be installed by mistake.
+ */
+bool image_matches_this_project(const uint8_t* data, size_t length)
+{
+    constexpr size_t offset = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t);
+    if (length < offset + sizeof(esp_app_desc_t))
+    {
+        return false;
+    }
+    esp_app_desc_t incoming;
+    std::memcpy(&incoming, data + offset, sizeof(incoming));
+    const esp_app_desc_t* running = esp_app_get_description();
+    if (incoming.magic_word != ESP_APP_DESC_MAGIC_WORD)
+    {
+        return false;
+    }
+    ESP_LOGI(TAG, "Incoming image: project=%s version=%s built=%s %s",
+             incoming.project_name, incoming.version, incoming.date, incoming.time);
+    return std::strncmp(incoming.project_name, running->project_name, sizeof(incoming.project_name)) == 0;
+}
+
+esp_err_t ota_upload_handler(httpd_req_t* req)
+{
+    char query[96] = {};
+    char token[40] = {};
+    if (
+        receive_token[0] == '\0' ||
+        httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "token", token, sizeof(token)) != ESP_OK ||
+        std::strcmp(token, receive_token) != 0
+    )
+    {
+        return reject_upload(req, HTTPD_403_FORBIDDEN, "Wrong or used token");
+    }
+    receive_token[0] = '\0';   // one upload per request
+
+    const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
+    const int total = static_cast<int>(req->content_len);
+    if (target == nullptr || total <= 0 || static_cast<size_t>(total) > target->size)
+    {
+        finish_receive(-1);
+        return reject_upload(req, HTTPD_400_BAD_REQUEST, "Image is empty or larger than the OTA slot");
+    }
+
+    ESP_LOGI(TAG, "Receiving %d bytes into %s at 0x%lx", total, target->label,
+             static_cast<unsigned long>(target->address));
+
+    uint8_t* buffer = static_cast<uint8_t*>(heap_caps_malloc(RECEIVE_CHUNK, MALLOC_CAP_8BIT));
+    if (buffer == nullptr)
+    {
+        finish_receive(-1);
+        return reject_upload(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+
+    esp_ota_handle_t ota = 0;
+    bool started = false;
+    int remaining = total;
+    int timeouts = 0;
+    int last_percentage = -1;
+    const char* failure = nullptr;
+
+    while (remaining > 0)
+    {
+        if (cancel_requested.load())
+        {
+            failure = "Cancelled";
+            break;
+        }
+
+        const int wanted = remaining < static_cast<int>(RECEIVE_CHUNK) ? remaining : static_cast<int>(RECEIVE_CHUNK);
+        const int received = httpd_req_recv(req, reinterpret_cast<char*>(buffer), wanted);
+        if (received == HTTPD_SOCK_ERR_TIMEOUT)
+        {
+            if (++timeouts > 6)
+            {
+                failure = "Upload stalled";
+                break;
+            }
+            continue;
+        }
+        if (received <= 0)
+        {
+            failure = "Connection lost";
+            break;
+        }
+        timeouts = 0;
+
+        if (!started)
+        {
+            if (!image_matches_this_project(buffer, static_cast<size_t>(received)))
+            {
+                failure = "Not a FROST firmware image for this board";
+                break;
+            }
+            if (esp_ota_begin(target, OTA_WITH_SEQUENTIAL_WRITES, &ota) != ESP_OK)
+            {
+                failure = "Could not open the OTA slot";
+                break;
+            }
+            started = true;
+        }
+
+        if (esp_ota_write(ota, buffer, static_cast<size_t>(received)) != ESP_OK)
+        {
+            failure = "Flash write failed";
+            break;
+        }
+
+        remaining -= received;
+        const int percentage = static_cast<int>((static_cast<int64_t>(total - remaining) * 100) / total);
+        if (percentage != last_percentage)
+        {
+            last_percentage = percentage;
+            action_log_show_ota_progress(percentage);
+            char progress_status[48] = {};
+            std::snprintf(progress_status, sizeof(progress_status), "OTA:RECEIVING:%d", percentage);
+            set_status(progress_status);
+        }
+    }
+
+    heap_caps_free(buffer);
+
+    if (failure == nullptr)
+    {
+        action_log_show_ota("Verifying firmware...", true);
+        set_status("OTA:VERIFYING");
+        const esp_err_t end_result = esp_ota_end(ota);
+        started = false;
+        if (end_result != ESP_OK)
+        {
+            ESP_LOGE(TAG, "esp_ota_end failed: %s", esp_err_to_name(end_result));
+            failure = "Image failed verification";
+        }
+        else if (esp_ota_set_boot_partition(target) != ESP_OK)
+        {
+            failure = "Could not select the new image";
+        }
+    }
+
+    if (started)
+    {
+        esp_ota_abort(ota);
+    }
+
+    if (failure != nullptr)
+    {
+        finish_receive(-1);
+        return reject_upload(req, HTTPD_500_INTERNAL_SERVER_ERROR, failure);
+    }
+
+    httpd_resp_sendstr(req, "OK: firmware installed, restarting");
+    finish_receive(1);
+    return ESP_OK;
+}
+
+bool board_ip(char* output, size_t output_size)
+{
+    esp_netif_t* station = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t info = {};
+    if (station == nullptr || esp_netif_get_ip_info(station, &info) != ESP_OK || info.ip.addr == 0)
+    {
+        return false;
+    }
+    std::snprintf(output, output_size, IPSTR, IP2STR(&info.ip));
+    return true;
+}
+
+/* Returns true when a new image was installed (the caller restarts). */
+bool receive_update()
+{
+    action_log_show_ota("WiFi connecting...", true);
+    set_status("OTA:WIFI_CONNECTING");
+
+    if (!wifi_manager_has_credentials())
+    {
+        action_log_show_ota_result("No WiFi saved", 3500);
+        set_status("OTA:ERROR:NO_WIFI_CREDENTIALS");
+        return false;
+    }
+    if (!wifi_manager_connect(45000))
+    {
+        action_log_show_ota_result("WiFi connection failed", 3500);
+        set_status("OTA:ERROR:WIFI");
+        wifi_manager_disconnect();
+        return false;
+    }
+
+    char ip[20] = {};
+    if (!board_ip(ip, sizeof(ip)))
+    {
+        action_log_show_ota_result("No IP address", 3500);
+        set_status("OTA:ERROR:NO_IP");
+        wifi_manager_disconnect();
+        return false;
+    }
+
+    if (receive_done == nullptr)
+    {
+        receive_done = xSemaphoreCreateBinary();
+    }
+    xSemaphoreTake(receive_done, 0);
+    receive_result.store(0);
+
+    uint8_t random_bytes[16];
+    esp_fill_random(random_bytes, sizeof(random_bytes));
+    for (size_t index = 0; index < sizeof(random_bytes); ++index)
+    {
+        std::snprintf(receive_token + index * 2, 3, "%02x", random_bytes[index]);
+    }
+
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.server_port = RECEIVE_PORT;
+    config.ctrl_port = RECEIVE_PORT + 1;
+    config.stack_size = 8192;
+    config.core_id = 1;
+    config.max_open_sockets = 2;
+    config.recv_wait_timeout = 10;
+    config.send_wait_timeout = 10;
+    config.lru_purge_enable = true;
+
+    httpd_handle_t server = nullptr;
+    if (httpd_start(&server, &config) != ESP_OK)
+    {
+        receive_token[0] = '\0';
+        action_log_show_ota_result("Update server failed", 3500);
+        set_status("OTA:ERROR:SERVER");
+        wifi_manager_disconnect();
+        return false;
+    }
+
+    httpd_uri_t upload = {};
+    upload.uri = "/ota";
+    upload.method = HTTP_POST;
+    upload.handler = ota_upload_handler;
+    httpd_register_uri_handler(server, &upload);
+
+    char ready[80] = {};
+    std::snprintf(ready, sizeof(ready), "OTA:RECV_READY ip=%s port=%u", ip, RECEIVE_PORT);
+    set_status(ready);
+    /* The console reads this line from the USB log; the token never goes over BLE. */
+    ESP_LOGI(TAG, "OTA:RECV_READY ip=%s port=%u token=%s", ip, RECEIVE_PORT, receive_token);
+    action_log_show_ota("Waiting for PC...", true);
+
+    const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(RECEIVE_WAIT_MS);
+    bool finished = false;
+    while (!finished && xTaskGetTickCount() < deadline)
+    {
+        finished = xSemaphoreTake(receive_done, pdMS_TO_TICKS(500)) == pdTRUE;
+        if (!finished && cancel_requested.load() && receive_result.load() == 0 && receive_token[0] != '\0')
+        {
+            break;   // cancelled before any upload started
+        }
+    }
+    if (!finished && receive_token[0] == '\0')
+    {
+        /* An upload is in progress: let it finish or fail on its own. */
+        finished = xSemaphoreTake(receive_done, pdMS_TO_TICKS(120000)) == pdTRUE;
+    }
+
+    receive_token[0] = '\0';
+    httpd_stop(server);
+
+    if (finished && receive_result.load() == 1)
+    {
+        return true;
+    }
+
+    if (cancel_requested.load())
+    {
+        action_log_show_ota_result("Update cancelled", 3000);
+        set_status("OTA:CANCELLED");
+    }
+    else if (!finished)
+    {
+        action_log_show_ota_result("No upload received", 3500);
+        set_status("OTA:ERROR:TIMEOUT");
+    }
+    else
+    {
+        action_log_show_ota_result("OTA failed", 3500);
+        set_status("OTA:ERROR:RECEIVE");
+    }
+    wifi_manager_disconnect();
+    return false;
+}
+
 void ota_task(void*)
 {
     for (;;)
@@ -352,6 +675,21 @@ void ota_task(void*)
         }
 
         cancel_requested.store(false);
+
+        if (request == Request::RECEIVE)
+        {
+            if (!receive_update())
+            {
+                busy.store(false);
+                continue;
+            }
+            set_status("OTA:COMPLETE");
+            action_log_show_ota_result("Update complete", 1200);
+            vTaskDelay(pdMS_TO_TICKS(1200));
+            action_log_show_ota_result("Restarting...", 800);
+            vTaskDelay(pdMS_TO_TICKS(800));
+            esp_restart();
+        }
 
         char firmware_url[320] = {};
         bool update_available = false;
@@ -471,6 +809,13 @@ bool ota_manager_request_start()
 {
     if (request_queue == nullptr || busy.load()) return false;
     const Request request = Request::START;
+    return xQueueSend(request_queue, &request, 0) == pdTRUE;
+}
+
+bool ota_manager_request_receive()
+{
+    if (request_queue == nullptr || busy.load()) return false;
+    const Request request = Request::RECEIVE;
     return xQueueSend(request_queue, &request, 0) == pdTRUE;
 }
 
