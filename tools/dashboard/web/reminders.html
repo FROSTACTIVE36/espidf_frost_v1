@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · Reminders</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<style>
+  /* FROST web style: Syne display + DM Sans body, blue accents, pill controls, soft glass cards.
+     The day dial uses the device palette (navy) so it reads like the Aura screen. */
+  :root{
+    --blue:#3A9ED7; --blue-deep:#2A80B5; --blue-dark:#1E6FA0; --blue-tint:#EAF5FC; --blue-pale:#F5FAFE;
+    --ink:#12222B; --char:#3A4750; --mut:#6C7A85; --white:#FFFFFF; --line:#E8EEF2; --bad:#C0392B; --warn:#A86400;
+    --navy:#041828; --teal:#1D9E75; --mint:#5DCAA5; --sky:#29ABE2;
+    --d:'Syne',sans-serif; --b:'DM Sans',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;font:14.5px/1.6 var(--b);color:var(--char);background:var(--blue-pale);min-height:100vh;position:relative;overflow-x:hidden}
+  .blob{position:fixed;border-radius:50%;filter:blur(70px);opacity:.35;z-index:0;pointer-events:none}
+  .blob.a{width:420px;height:420px;background:#bfe3f7;top:-120px;left:-80px;animation:drift 22s ease-in-out infinite alternate}
+  .blob.b{width:360px;height:360px;background:#cdf0e4;bottom:-120px;right:-60px;animation:drift 28s ease-in-out infinite alternate-reverse}
+  @keyframes drift{to{transform:translate(60px,40px) scale(1.08)}}
+  .wrap{position:relative;z-index:1;max-width:1260px;margin:0 auto;padding:22px 24px 60px}
+  .kicker{font:700 12px var(--d);letter-spacing:.34em;text-transform:uppercase;color:var(--blue-deep);margin:0}
+  h1{font:800 clamp(28px,3.6vw,40px)/1.06 var(--d);color:var(--ink);margin:6px 0 4px;letter-spacing:-.015em}
+  h1 span{color:var(--blue)}
+  .lede{color:var(--mut);margin:0;max-width:640px}
+  .top{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .btn{font:700 12px var(--b);letter-spacing:.06em;text-transform:uppercase;padding:9px 16px;border-radius:999px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;white-space:nowrap}
+  .btn:hover{border-color:var(--blue);color:var(--blue-deep)}
+  .btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.blue:hover{background:var(--blue-deep);border-color:var(--blue-deep);color:#fff}
+  .btn.sm{padding:5px 11px;font-size:11px;border-width:1px}
+  .btn.x{border:0;padding:2px 6px;color:var(--mut)}
+  .btn:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+  .layout{display:grid;grid-template-columns:minmax(300px,400px) 1fr;gap:20px;align-items:start}
+  .side{position:sticky;top:16px;display:grid;gap:16px}
+  .card{background:rgba(255,255,255,.78);backdrop-filter:blur(14px);border:1px solid rgba(58,158,215,.14);border-radius:20px;padding:18px;box-shadow:0 14px 40px rgba(6,30,46,.07);min-width:0}
+  .card h2{font:800 17px var(--d);color:var(--ink);margin:0}
+  .eyebrow{font:700 10.5px var(--d);letter-spacing:.3em;text-transform:uppercase;color:var(--mut);margin:0 0 8px}
+  .dialcard{background:var(--navy);border-color:#0d2c44;color:#d6ecf7;text-align:center}
+  .dialcard .eyebrow{color:#7fb6d6}
+  svg.dial{width:100%;max-width:340px;display:block;margin:0 auto}
+  svg.dial text{font-family:var(--b);fill:#7fb6d6}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 10px;justify-content:center;margin-top:8px;font-size:12px}
+  .legend span{display:inline-flex;align-items:center;gap:5px;color:#b9d8ea}
+  .legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
+  .legend span.off{opacity:.35;text-decoration:line-through}
+  .habits{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}
+  .habit{display:grid;gap:12px;align-content:start}
+  .habit.off .body{opacity:.5}
+  .hhead{display:flex;align-items:center;gap:10px}
+  .hhead .dot{width:12px;height:12px;border-radius:50%;flex:none}
+  .hhead .t{flex:1;min-width:0}
+  .hhead small{display:block;color:var(--mut);font-size:12.5px;line-height:1.3}
+  .body{display:grid;gap:10px}
+  .f{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+  .f > label, .lbl{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
+  label.in{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--char);text-transform:none;letter-spacing:0;font-weight:500}
+  input[type=date],input[type=time],input[type=number],input[type=text]{font:inherit;font-size:13px;padding:5px 10px;border-radius:999px;border:1.5px solid var(--line);background:#fff;color:var(--ink);min-width:0}
+  input:focus{border-color:var(--blue);outline:none}
+  input[type=number]{width:74px}
+  input[type=text]{flex:1;min-width:140px}
+  input[type=range]{accent-color:var(--blue);width:160px}
+  input[type=checkbox]{accent-color:var(--blue);width:15px;height:15px}
+  .switch{position:relative;width:42px;height:24px;flex:none}
+  .switch input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;width:100%;height:100%}
+  .switch span{position:absolute;inset:0;border-radius:999px;background:#cfd9e0;transition:.2s;pointer-events:none}
+  .switch span::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+  .switch input:checked + span{background:var(--blue)}
+  .switch input:checked + span::after{transform:translateX(18px)}
+  .switch input:focus-visible + span{outline:2px solid var(--blue);outline-offset:2px}
+  .days{display:inline-flex;gap:3px}
+  .days button{font:700 11px var(--b);width:32px;height:28px;border-radius:999px;border:1.5px solid var(--line);background:#fff;color:var(--mut);cursor:pointer}
+  .days button[aria-pressed=true]{background:var(--blue-tint);border-color:var(--blue);color:var(--blue-dark)}
+  .chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+  .chip{display:inline-flex;align-items:center;gap:2px;font:500 12.5px var(--b);font-variant-numeric:tabular-nums;background:var(--blue-tint);color:var(--blue-dark);border-radius:999px;padding:2px 4px 2px 10px}
+  .chip button{border:0;background:none;color:var(--blue-dark);cursor:pointer;font-size:14px;line-height:1;padding:0 4px;border-radius:50%}
+  .chip button:hover{background:rgba(42,128,181,.15)}
+  .sub{border:1px solid var(--line);border-radius:16px;padding:12px;display:grid;gap:8px;background:rgba(245,250,254,.7)}
+  .note{font-size:12.5px;color:var(--mut);margin:0}
+  .checks{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:13px}
+  .checks li::before{content:"✓ ";color:var(--teal);font-weight:700}
+  .checks li.w::before{content:"! ";color:var(--warn)}
+  .checks li.e{color:var(--bad)} .checks li.e::before{content:"✕ ";color:var(--bad)}
+  .meter{height:8px;border-radius:99px;background:var(--blue-tint);overflow:hidden}
+  .meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--sky),var(--mint));transition:width .3s}
+  .state{font-size:13px}
+  .state b{color:var(--ink)}
+  .state.bad{color:var(--bad)}
+  .state.good{color:var(--teal)}
+  pre.json{margin:0;max-height:360px;overflow:auto;background:var(--navy);color:#cfe3ee;font:11.5px/1.5 ui-monospace,Consolas,monospace;padding:12px;border-radius:14px;white-space:pre-wrap;word-break:break-all}
+  details summary{cursor:pointer;font:700 12px var(--b);letter-spacing:.06em;text-transform:uppercase;color:var(--blue-deep)}
+  ul.sched{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--char)}
+  .toast{position:fixed;right:16px;bottom:16px;z-index:5;max-width:min(480px,calc(100vw - 32px));background:#fff;border-radius:16px;border-left:4px solid var(--blue);padding:10px 14px;box-shadow:0 14px 40px rgba(6,30,46,.18);font-size:13.5px}
+  .toast.bad{border-left-color:var(--bad)}
+  @media (max-width:980px){.layout{grid-template-columns:1fr}.side{position:static}}
+  @media (max-width:560px){.habits{grid-template-columns:1fr}.wrap{padding:16px 14px 40px}}
+  @media (prefers-reduced-motion:reduce){.blob{animation:none}.meter span,.switch span,.switch span::after{transition:none}}
+</style>
+</head>
+<body>
+<div class="blob a" aria-hidden="true"></div><div class="blob b" aria-hidden="true"></div>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <p class="kicker">FROST Aura · Reminders</p>
+      <h1>Your rhythm, <span>in focus.</span></h1>
+      <p class="lede">Set every habit the way habit.frostactive.com does. This page writes the same frost-config.json (schema 6) and sends it to the board over USB, so no Bluetooth is needed.</p>
+    </div>
+    <div class="toolbar">
+      <button class="btn sm" id="bOpen" type="button">Open file…</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+      <button class="btn sm" id="bLast" type="button">Last sent</button>
+      <button class="btn sm" id="bDefaults" type="button">Web app defaults</button>
+      <button class="btn sm" id="bDownload" type="button">Download JSON</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <aside class="side">
+      <div class="card dialcard">
+        <p class="eyebrow">My day</p>
+        <svg class="dial" id="dial" viewBox="0 0 340 340" role="img" aria-label="24 hour dial of every reminder cue"></svg>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="card" style="display:grid;gap:10px">
+        <h2>Send to Aura</h2>
+        <div class="state" id="boardState">Checking the board…</div>
+        <label class="in"><input type="checkbox" id="setClock" checked> Also set the board clock to this PC's time</label>
+        <div class="toolbar">
+          <button class="btn blue" id="bSend" type="button">Sync to device</button>
+          <button class="btn sm" id="bAttach" type="button" hidden>Attach serial monitor</button>
+        </div>
+        <div class="meter" aria-hidden="true"><span id="meter"></span></div>
+        <div class="state" id="pushState" role="status" aria-live="polite"></div>
+        <ul class="sched" id="sched" hidden></ul>
+      </div>
+      <div class="card" style="display:grid;gap:8px">
+        <h2>Checks</h2>
+        <ul class="checks" id="checks"></ul>
+        <details><summary>frost-config.json</summary><pre class="json" id="json"></pre></details>
+      </div>
+    </aside>
+
+    <main class="habits" id="habits" aria-label="Habits"></main>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+"use strict";
+const TOKEN = "__FROST_TOKEN__";
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const LIMITS = { times: 24, medicines: 8, doses: 8, custom: 16, label: 63, json: 8191 };
+const COLORS = { hydration: "#29ABE2", medication: "#E86F6F", eye: "#9B8CF2", stretch: "#F2A541", walk: "#1D9E75",
+  meditation: "#5DCAA5", custom: "#E57BC0", bottle_clean: "#7FC8F8", healing: "#B6A2F7", pomodoro: "#F25C54" };
+const NAMES = { hydration: "Hydration", medication: "Medication", eye: "Eye break", stretch: "Stretch", walk: "Walk",
+  meditation: "Meditation", custom: "Custom habits", bottle_clean: "Bottle clean", healing: "Healing music", pomodoro: "Pomodoro" };
+const BLURB = { hydration: "Fill your glass through the day.", eye: "Look away, let the eyes rest.", stretch: "Loosen up between tasks.",
+  walk: "A few steps, a fresh mind." };
+
+const $ = (s) => document.querySelector(s);
+const pad = (n) => String(n).padStart(2, "0");
+const hm = (t) => pad(t.h) + ":" + pad(t.m);
+const toHM = (s) => { const [h, m] = String(s).split(":").map(Number); return { h: h || 0, m: m || 0 }; };
+const mins = (t) => t.h * 60 + t.m;
+const fromMins = (x) => { x = ((Math.round(x) % 1440) + 1440) % 1440; return { h: Math.floor(x / 60), m: x % 60 }; };
+const ymd = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const today = () => ymd(new Date());
+const inAYear = () => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return ymd(d); };
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const sortTimes = (arr) => { const seen = new Set(); return arr.filter((t) => { const k = hm(t); if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => mins(a) - mins(b)); };
+
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "style") n.style.cssText = v;
+    else if (k in n && k !== "list") n[k] = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : String(c));
+  return n;
+}
+
+function toast(msg, bad) {
+  const t = $("#toast"); t.textContent = msg; t.className = "toast" + (bad ? " bad" : ""); t.hidden = false;
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, bad ? 9000 : 4500);
+}
+
+// ---------------------------------------------------------------- config model (schema_ver 6, as the web app exports it)
+function every(fromMin, toMin, step) { const out = []; for (let x = fromMin; x <= toMin && out.length < LIMITS.times; x += step) out.push(fromMins(x)); return out; }
+const counter = () => ({ x: 118, y: 105, text_size: 1, text_color: 65535, text_align: 1 });
+function defaults() {
+  const s = today(), e = inAYear();
+  const std = (times) => ({ enabled: true, start_date: s, end_date: e, days: [], abs: { times }, display_ms: 60000, require_ack: true });
+  return {
+    _meta: { schema_ver: 6, device: "FROST" },
+    reminders: {
+      hydration: std(every(600, 1140, 60)), stretch: std([{ h: 12, m: 0 }]), eye: std(every(600, 1140, 45)), walk: std([{ h: 15, m: 0 }]),
+      bottle_clean: { enabled: true, start_date: s, end_date: e, interval_days: 1, time: { h: 18, m: 0 }, display_ms: 60000, require_ack: true },
+      meditation: { enabled: true, start_date: s, end_date: e, days: [], times: [{ start: { h: 7, m: 0 }, end: { h: 7, m: 30 } }], display_ms: 1800000, require_ack: true },
+      medication: { enabled: false, require_ack: true, snooze_min: 15, display_ms: 60000, medicines: [] },
+      custom: { enabled: false, require_ack: true, display_ms: 60000, events: [] },
+    },
+    audio: { volume: 15, pomodoro: { enabled: true, tracks: [46] }, meditation: { enabled: true, tracks: [46] },
+      healing: { enabled: false, require_dock: true, tracks: [46] }, healing_schedules: [] },
+    pomodoro: { enabled: true, start_date: s, end_date: e, days: [], focus_min: 25, break_min: 5,
+      laps: [{ start: { h: 10, m: 30 }, cycles: 1 }, { start: { h: 14, m: 30 }, cycles: 1 }], focus_counter: counter(), break_counter: counter() },
+  };
+}
+function fill(dst, def) { // add whatever a partial file leaves out, keep what it has
+  for (const [k, v] of Object.entries(def)) {
+    if (!(k in dst) || dst[k] == null) dst[k] = clone(v);
+    else if (v && typeof v === "object" && !Array.isArray(v) && typeof dst[k] === "object" && !Array.isArray(dst[k])) fill(dst[k], v);
+  }
+  return dst;
+}
+function normalize(c) {
+  if (!c || typeof c !== "object" || !c.reminders) throw new Error("This file has no reminders section, so it is not a frost-config.json.");
+  if (c._meta && c._meta.schema_ver != null && c._meta.schema_ver !== 6) throw new Error("This file is schema_ver " + c._meta.schema_ver + "; the board expects 6. Export it again from habit.frostactive.com.");
+  delete c.ui_meta; // web app bookkeeping; the board ignores it and it only costs bytes
+  return fill(c, defaults());
+}
+
+let C = defaults();
+let dirtySinceSend = false;
+
+// ---------------------------------------------------------------- small widgets
+function sw(get, set, label) {
+  return el("label", { className: "switch", title: label },
+    el("input", { type: "checkbox", checked: !!get(), "aria-label": label, onchange: (e) => { set(e.target.checked); render(); } }), el("span"));
+}
+function daysPicker(obj, key) {
+  const cur = new Set(obj[key] && obj[key].length ? obj[key] : DAYS);
+  const wrap = el("span", { className: "days", role: "group", "aria-label": "Days" });
+  DAYS.forEach((d) => wrap.append(el("button", { type: "button", "aria-pressed": String(cur.has(d)), title: d,
+    onclick: () => { cur.has(d) ? cur.delete(d) : cur.add(d); if (!cur.size) DAYS.forEach((x) => cur.add(x));
+      obj[key] = cur.size === 7 ? [] : DAYS.filter((x) => cur.has(x)); render(); } }, d.slice(0, 2).replace(/^./, (c) => c.toUpperCase()))));
+  return wrap;
+}
+function dates(obj, a = "start_date", b = "end_date") {
+  return el("div", { className: "f" }, el("label", {}, "From"),
+    el("input", { type: "date", value: obj[a] || "", "aria-label": "Start date", onchange: (e) => { obj[a] = e.target.value; refresh(); } }),
+    el("label", {}, "to"),
+    el("input", { type: "date", value: obj[b] || "", "aria-label": "End date", onchange: (e) => { obj[b] = e.target.value; refresh(); } }));
+}
+function num(obj, key, min, max, label, scale = 1) {
+  return el("label", { className: "in" }, label,
+    el("input", { type: "number", min, max, value: Math.round((obj[key] || 0) / scale), "aria-label": label,
+      onchange: (e) => { let v = Math.round(Number(e.target.value)); if (!Number.isFinite(v)) v = min; v = Math.min(max, Math.max(min, v)); e.target.value = v; obj[key] = v * scale; refresh(); } }));
+}
+function ack(obj) {
+  return el("label", { className: "in" }, el("input", { type: "checkbox", checked: obj.require_ack !== false, onchange: (e) => { obj.require_ack = e.target.checked; refresh(); } }), "Wait for a tap");
+}
+function timeChips(arr, max, onChange) {
+  const box = el("div", { className: "chips" });
+  arr.forEach((t, i) => box.append(el("span", { className: "chip" }, hm(t),
+    el("button", { type: "button", "aria-label": "Remove " + hm(t), onclick: () => { arr.splice(i, 1); onChange(); } }, "×"))));
+  const inp = el("input", { type: "time", value: "09:00", "aria-label": "New time" });
+  box.append(inp, el("button", { className: "btn sm", type: "button", disabled: arr.length >= max,
+    onclick: () => { if (!inp.value) return; arr.push(toHM(inp.value)); const s = sortTimes(arr); arr.length = 0; arr.push(...s); onChange(); } }, "Add"));
+  return box;
+}
+function card(key, on, setOn, summary, body) {
+  return el("section", { className: "card habit" + (on ? "" : " off"), "aria-label": NAMES[key] },
+    el("div", { className: "hhead" }, el("span", { className: "dot", style: "background:" + COLORS[key] }),
+      el("div", { className: "t" }, el("h2", {}, NAMES[key]), el("small", {}, summary)), sw(() => on, setOn, "Turn " + NAMES[key] + " on or off")),
+    el("div", { className: "body" }, body));
+}
+const dayText = (d) => !d || !d.length ? "every day" : d.map((x) => x.slice(0, 2).replace(/^./, (c) => c.toUpperCase())).join(" ");
+
+// ---------------------------------------------------------------- habit cards
+function standardCard(key) {
+  const r = C.reminders[key]; r.abs = r.abs || { times: [] }; r.abs.times = r.abs.times || [];
+  const times = r.abs.times;
+  const from = el("input", { type: "time", value: times.length ? hm(times[0]) : "10:00", "aria-label": "From" });
+  const to = el("input", { type: "time", value: times.length ? hm(times[times.length - 1]) : "19:00", "aria-label": "To" });
+  const step = el("input", { type: "number", min: 15, max: 240, value: times.length > 1 ? mins(times[1]) - mins(times[0]) : 60, "aria-label": "Every minutes" });
+  const sum = times.length ? `${times.length} cue${times.length > 1 ? "s" : ""}, ${hm(times[0])}–${hm(times[times.length - 1])}, ${dayText(r.days)}` : "No times yet";
+  return card(key, r.enabled, (v) => r.enabled = v, sum, [
+    BLURB[key] ? el("p", { className: "note" }, BLURB[key]) : null,
+    el("div", { className: "lbl" }, "Times"), timeChips(times, LIMITS.times, render),
+    el("div", { className: "f" }, el("label", {}, "Fill"), "every", step, "min from", from, "to", to,
+      el("button", { className: "btn sm", type: "button", onclick: () => {
+        const s = Math.max(15, Number(step.value) || 60); const a = mins(toHM(from.value)), b = mins(toHM(to.value));
+        if (b < a) return toast("The end time is before the start time.", true);
+        r.abs.times = every(a, b, s); if (a + s * (LIMITS.times) <= b) toast("Capped at " + LIMITS.times + " times, the most the board keeps."); render(); } }, "Fill")),
+    el("div", { className: "f" }, el("label", {}, "Days"), daysPicker(r, "days")),
+    dates(r),
+    el("div", { className: "f" }, num(r, "display_ms", 1, 30, "Show for (min)", 60000), ack(r)),
+  ]);
+}
+
+function medicationCard() {
+  const m = C.reminders.medication; m.medicines = m.medicines || [];
+  const body = [el("div", { className: "f" }, num(m, "snooze_min", 1, 60, "Snooze (min)"), num(m, "display_ms", 1, 30, "Show for (min)", 60000), ack(m))];
+  m.medicines.forEach((med, i) => {
+    med.doses = med.doses || [];
+    body.push(el("div", { className: "sub" },
+      el("div", { className: "f" }, el("input", { type: "text", value: med.label || "", maxLength: LIMITS.label, placeholder: "Medicine name", "aria-label": "Medicine name",
+        oninput: (e) => { med.label = e.target.value; refresh(); } }),
+        el("label", { className: "in" }, el("input", { type: "checkbox", checked: med.enabled !== false, onchange: (e) => { med.enabled = e.target.checked; refresh(); } }), "On"),
+        el("button", { className: "btn sm x", type: "button", "aria-label": "Remove medicine", onclick: () => { m.medicines.splice(i, 1); render(); } }, "Remove")),
+      el("div", { className: "lbl" }, "Doses"), timeChips(med.doses, LIMITS.doses, render),
+      el("div", { className: "f" }, el("label", {}, "Days"), daysPicker(med, "days")),
+      dates(med, "start", "end")));
+  });
+  body.push(el("div", {}, el("button", { className: "btn sm", type: "button", disabled: m.medicines.length >= LIMITS.medicines, onclick: () => {
+    const n = m.medicines.length + 1;
+    m.medicines.push({ id: "med_" + pad(n).padStart(3, "0"), label: "Take Pill", enabled: true, start: today(), end: inAYear(), days: [],
+      text_x: 120, text_y: 135, text_size: 1, text_color: 65535, text_align: 1, text_width: 180, doses: [{ h: 9, m: 0 }] });
+    m.enabled = true; render(); } }, "Add medicine")));
+  const doses = m.medicines.reduce((a, x) => a + (x.enabled !== false ? x.doses.length : 0), 0);
+  return card("medication", m.enabled, (v) => m.enabled = v, m.medicines.length ? `${m.medicines.length} medicine${m.medicines.length > 1 ? "s" : ""}, ${doses} dose${doses === 1 ? "" : "s"} a day` : "No medicines yet", body);
+}
+
+function customCard() {
+  const c = C.reminders.custom; c.events = c.events || [];
+  const body = [el("div", { className: "f" }, num(c, "display_ms", 1, 30, "Show for (min)", 60000), ack(c))];
+  c.events.forEach((ev, i) => {
+    ev.times = ev.times || [];
+    body.push(el("div", { className: "sub" },
+      el("div", { className: "f" }, el("input", { type: "text", value: ev.label || "", maxLength: LIMITS.label, placeholder: "What should Aura say?", "aria-label": "Habit text",
+        oninput: (e) => { ev.label = e.target.value; refresh(); } }),
+        el("label", { className: "in" }, el("input", { type: "checkbox", checked: ev.enabled !== false, onchange: (e) => { ev.enabled = e.target.checked; refresh(); } }), "On"),
+        el("button", { className: "btn sm x", type: "button", "aria-label": "Remove habit", onclick: () => { c.events.splice(i, 1); render(); } }, "Remove")),
+      el("div", { className: "lbl" }, "Times"), timeChips(ev.times, LIMITS.doses, render),
+      el("div", { className: "f" }, el("label", {}, "Days"), daysPicker(ev, "days")),
+      dates(ev),
+      el("div", { className: "f" }, num(ev, "display_ms", 1, 30, "Show for (min)", 60000))));
+  });
+  body.push(el("div", {}, el("button", { className: "btn sm", type: "button", disabled: c.events.length >= LIMITS.custom, onclick: () => {
+    let n = c.events.length + 1; while (c.events.some((e) => e.id === "custom_" + String(n).padStart(3, "0"))) n++;
+    c.events.push({ id: "custom_" + String(n).padStart(3, "0"), label: "New habit", enabled: true, start_date: today(), end_date: inAYear(), display_ms: 60000,
+      days: [], times: [{ h: 17, m: 0 }], text_x: 120, text_y: 100, text_size: 1, text_color: 65535, text_align: 1, text_width: 180 });
+    c.enabled = true; render(); } }, "Add habit")));
+  return card("custom", c.enabled, (v) => c.enabled = v, c.events.length ? c.events.map((e) => e.label || "untitled").join(", ") : "Birthdays, calls, rituals", body);
+}
+
+function meditationCard() {
+  const m = C.reminders.meditation; if (!m.times || !m.times.length) m.times = [{ start: { h: 7, m: 0 }, end: { h: 7, m: 30 } }];
+  const s = m.times[0];
+  const dur = () => ((mins(s.end) - mins(s.start)) + 1440) % 1440 || 30;
+  const start = el("input", { type: "time", value: hm(s.start), "aria-label": "Start", onchange: (e) => { const d = dur(); s.start = toHM(e.target.value); s.end = fromMins(mins(s.start) + d); render(); } });
+  const len = el("input", { type: "number", min: 5, max: 120, value: dur(), "aria-label": "Minutes", onchange: (e) => {
+    const d = Math.min(120, Math.max(5, Math.round(Number(e.target.value)) || 30)); s.end = fromMins(mins(s.start) + d); m.display_ms = d * 60000; render(); } });
+  return card("meditation", m.enabled, (v) => m.enabled = v, `${hm(s.start)}–${hm(s.end)}, ${dayText(m.days)}`, [
+    el("p", { className: "note" }, "Breathe. Aura plays the meditation track for the whole session."),
+    el("div", { className: "f" }, el("label", {}, "Start"), start, el("label", {}, "for"), len, "min"),
+    el("div", { className: "f" }, el("label", {}, "Days"), daysPicker(m, "days")),
+    dates(m), el("div", { className: "f" }, ack(m)),
+  ]);
+}
+
+function bottleCard() {
+  const b = C.reminders.bottle_clean; b.time = b.time || { h: 18, m: 0 };
+  return card("bottle_clean", b.enabled, (v) => b.enabled = v, `Every ${b.interval_days} day${b.interval_days > 1 ? "s" : ""} at ${hm(b.time)}`, [
+    el("div", { className: "f" }, num(b, "interval_days", 1, 30, "Every (days)"),
+      el("label", { className: "in" }, "at", el("input", { type: "time", value: hm(b.time), "aria-label": "Time", onchange: (e) => { b.time = toHM(e.target.value); render(); } }))),
+    dates(b), el("div", { className: "f" }, num(b, "display_ms", 1, 30, "Show for (min)", 60000), ack(b)),
+  ]);
+}
+
+function tracks(obj) {
+  return el("label", { className: "in" }, "Tracks", el("input", { type: "text", value: (obj.tracks || []).join(", "), style: "max-width:120px;flex:none", "aria-label": "Track numbers",
+    onchange: (e) => { obj.tracks = e.target.value.split(/[\s,]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 0); e.target.value = obj.tracks.join(", "); refresh(); } }));
+}
+
+function healingCard() {
+  const a = C.audio; a.healing_schedules = a.healing_schedules || [];
+  const body = [el("p", { className: "note" }, "Calm music while Aura sits on its dock."),
+    el("div", { className: "f" }, tracks(a.healing),
+      el("label", { className: "in" }, el("input", { type: "checkbox", checked: a.healing.require_dock !== false, onchange: (e) => { a.healing.require_dock = e.target.checked; refresh(); } }), "Only when docked"))];
+  a.healing_schedules.forEach((h, i) => body.push(el("div", { className: "sub" },
+    el("div", { className: "f" }, el("label", {}, "From"), el("input", { type: "time", value: h.start_time, onchange: (e) => { h.start_time = e.target.value; render(); } }),
+      el("label", {}, "to"), el("input", { type: "time", value: h.end_time, onchange: (e) => { h.end_time = e.target.value; render(); } }),
+      el("button", { className: "btn sm x", type: "button", onclick: () => { a.healing_schedules.splice(i, 1); render(); } }, "Remove")),
+    el("div", { className: "f" }, el("label", {}, "Days"), daysPicker(h, "days")))));
+  body.push(el("div", {}, el("button", { className: "btn sm", type: "button", onclick: () => {
+    a.healing_schedules.push({ enabled: true, start_time: "16:00", end_time: "17:00", days: [] }); a.healing.enabled = true; render(); } }, "Add session")));
+  const s = a.healing_schedules.map((h) => h.start_time + "–" + h.end_time).join(", ");
+  return card("healing", a.healing.enabled, (v) => { a.healing.enabled = v; a.healing_schedules.forEach((h) => h.enabled = v); }, s || "No sessions yet", body);
+}
+
+function pomodoroCard() {
+  const p = C.pomodoro; p.laps = p.laps || [];
+  const body = [el("div", { className: "f" }, num(p, "focus_min", 5, 60, "Focus (min)"), num(p, "break_min", 5, 30, "Break (min)"))];
+  p.laps.forEach((l, i) => body.push(el("div", { className: "f sub" }, el("label", {}, "Lap " + (i + 1)),
+    el("input", { type: "time", value: hm(l.start), "aria-label": "Lap start", onchange: (e) => { l.start = toHM(e.target.value); render(); } }),
+    num(l, "cycles", 1, 8, "Cycles"),
+    el("button", { className: "btn sm x", type: "button", onclick: () => { p.laps.splice(i, 1); render(); } }, "Remove"))));
+  body.push(el("div", {}, el("button", { className: "btn sm", type: "button", disabled: p.laps.length >= 8, onclick: () => { p.laps.push({ start: { h: 16, m: 0 }, cycles: 1 }); render(); } }, "Add lap")));
+  body.push(el("div", { className: "f" }, el("label", {}, "Days"), daysPicker(p, "days")), dates(p), el("div", { className: "f" }, tracks(C.audio.pomodoro)));
+  return card("pomodoro", p.enabled, (v) => p.enabled = v, p.laps.length ? `${p.focus_min}/${p.break_min} min, laps at ${p.laps.map((l) => hm(l.start)).join(", ")}` : `${p.focus_min}/${p.break_min} min, no laps`, body);
+}
+
+function audioCard() {
+  const a = C.audio;
+  const out = el("output", {}, a.volume);
+  return el("section", { className: "card habit", "aria-label": "Sound" },
+    el("div", { className: "hhead" }, el("span", { className: "dot", style: "background:var(--blue-deep)" }),
+      el("div", { className: "t" }, el("h2", {}, "Sound"), el("small", {}, "Volume and meditation music"))),
+    el("div", { className: "body" },
+      el("div", { className: "f" }, el("label", {}, "Volume"), el("input", { type: "range", min: 0, max: 30, value: a.volume, "aria-label": "Volume",
+        oninput: (e) => { a.volume = Number(e.target.value); out.textContent = a.volume; refresh(); } }), out, el("span", { className: "note" }, "of 30")),
+      el("div", { className: "f" }, el("label", {}, "Meditation"), tracks(a.meditation),
+        el("label", { className: "in" }, el("input", { type: "checkbox", checked: a.meditation.enabled !== false, onchange: (e) => { a.meditation.enabled = e.target.checked; refresh(); } }), "Play")),
+      el("div", { className: "f" }, el("label", {}, "Pomodoro"),
+        el("label", { className: "in" }, el("input", { type: "checkbox", checked: a.pomodoro.enabled !== false, onchange: (e) => { a.pomodoro.enabled = e.target.checked; refresh(); } }), "Play music")),
+      el("p", { className: "note" }, "Tracks are DFPlayer file numbers on the SD card.")));
+}
+
+// ---------------------------------------------------------------- dial, checks, JSON
+const ORDER = ["hydration", "medication", "eye", "stretch", "walk", "meditation", "custom", "bottle_clean", "healing", "pomodoro"];
+function cues() { // [{key, on, marks:[{t, len}]}] minutes from midnight
+  const r = C.reminders, out = [];
+  const std = (k) => ({ key: k, on: r[k].enabled, marks: (r[k].abs.times || []).map((t) => ({ t: mins(t), len: 0 })) });
+  out.push(std("hydration"));
+  out.push({ key: "medication", on: r.medication.enabled, marks: r.medication.medicines.filter((m) => m.enabled !== false).flatMap((m) => m.doses.map((t) => ({ t: mins(t), len: 0 }))) });
+  out.push(std("eye"), std("stretch"), std("walk"));
+  out.push({ key: "meditation", on: r.meditation.enabled, marks: (r.meditation.times || []).map((s) => ({ t: mins(s.start), len: ((mins(s.end) - mins(s.start)) + 1440) % 1440 })) });
+  out.push({ key: "custom", on: r.custom.enabled, marks: r.custom.events.filter((e) => e.enabled !== false).flatMap((e) => (e.times || []).map((t) => ({ t: mins(t), len: 0 }))) });
+  out.push({ key: "bottle_clean", on: r.bottle_clean.enabled, marks: [{ t: mins(r.bottle_clean.time), len: 0 }] });
+  out.push({ key: "healing", on: C.audio.healing.enabled, marks: C.audio.healing_schedules.map((h) => { const a = mins(toHM(h.start_time)); return { t: a, len: ((mins(toHM(h.end_time)) - a) + 1440) % 1440 }; }) });
+  const P = C.pomodoro; out.push({ key: "pomodoro", on: P.enabled, marks: P.laps.map((l) => ({ t: mins(l.start), len: (P.focus_min + P.break_min) * (l.cycles || 1) })) });
+  return out;
+}
+function drawDial() {
+  const svg = $("#dial"), cx = 170, cy = 170, NS = "http://www.w3.org/2000/svg";
+  const s = (tag, a) => { const n = document.createElementNS(NS, tag); for (const k in a) n.setAttribute(k, a[k]); return n; };
+  const pt = (m, r) => { const a = (m / 1440) * 2 * Math.PI - Math.PI / 2; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
+  svg.replaceChildren();
+  svg.append(s("circle", { cx, cy, r: 162, fill: "#06223a", stroke: "#0f3553" }));
+  for (let h = 0; h < 24; h++) {
+    const [x1, y1] = pt(h * 60, 156), [x2, y2] = pt(h * 60, h % 6 ? 151 : 146);
+    svg.append(s("line", { x1, y1, x2, y2, stroke: h % 6 ? "#1d4a6b" : "#3f7aa3", "stroke-width": h % 6 ? 1 : 2 }));
+  }
+  const list = cues();
+  list.forEach((c, i) => {
+    const r = 134 - i * 10.5, col = COLORS[c.key], op = c.on ? 1 : .22;
+    svg.append(s("circle", { cx, cy, r, fill: "none", stroke: "#0f3553", "stroke-width": 1 }));
+    c.marks.forEach((mk) => {
+      if (mk.len > 0) {
+        const [x1, y1] = pt(mk.t, r), [x2, y2] = pt(mk.t + Math.min(mk.len, 1439), r);
+        svg.append(s("path", { d: `M${x1} ${y1} A${r} ${r} 0 ${mk.len > 720 ? 1 : 0} 1 ${x2} ${y2}`, stroke: col, "stroke-width": 5, "stroke-linecap": "round", fill: "none", opacity: op }));
+      } else { const [x, y] = pt(mk.t, r); svg.append(s("circle", { cx: x, cy: y, r: 3.4, fill: col, opacity: op })); }
+    });
+  });
+  const now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
+  const [hx, hy] = pt(nm, 160);
+  svg.append(s("line", { x1: cx, y1: cy, x2: hx, y2: hy, stroke: "#ffffff", "stroke-width": 1.5, opacity: .55 }));
+  svg.append(s("circle", { cx: hx, cy: hy, r: 4, fill: "#fff" }));
+  svg.append(s("circle", { cx, cy, r: 26, fill: "#041828", stroke: "#1d4a6b" }));
+  const total = list.filter((c) => c.on).reduce((a, c) => a + c.marks.length, 0);
+  const t1 = s("text", { x: cx, y: cy - 1, "text-anchor": "middle", "font-size": 15, "font-weight": 700, fill: "#fff" }); t1.textContent = pad(now.getHours()) + ":" + pad(now.getMinutes()); t1.style.fill = "#fff";
+  const t2 = s("text", { x: cx, y: cy + 13, "text-anchor": "middle", "font-size": 8.5 }); t2.textContent = total + " cues";
+  svg.append(t1, t2);
+  $("#legend").replaceChildren(...list.map((c) => el("span", { className: c.on ? "" : "off" }, el("i", { style: "background:" + COLORS[c.key] }), NAMES[c.key] + " " + c.marks.length)));
+}
+
+function wireJSON() { return JSON.stringify(C).replace(/[\u0080-￿]/g, (ch) => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0")); }
+function checks() {
+  const out = [], r = C.reminders, t = today();
+  const size = wireJSON().length;
+  out.push(size > LIMITS.json ? ["e", `${size} bytes; the board takes at most ${LIMITS.json}`] : ["", `${size} of ${LIMITS.json} bytes`]);
+  const range = (name, o, a = "start_date", b = "end_date") => {
+    if (!o[a] || !o[b]) out.push(["e", name + ": pick a start and end date"]);
+    else if (o[b] < o[a]) out.push(["e", name + ": the end date is before the start date"]);
+    else if (o[b] < t) out.push(["w", name + ": ended on " + o[b]]);
+    else if (o[a] > t) out.push(["w", name + ": starts on " + o[a]]);
+  };
+  ["hydration", "eye", "stretch", "walk"].forEach((k) => {
+    const x = r[k]; if (!x.enabled) return;
+    if (!x.abs.times.length) out.push(["w", NAMES[k] + " is on but has no times, so the board turns it off"]);
+    if (x.abs.times.length > LIMITS.times) out.push(["e", `${NAMES[k]}: ${x.abs.times.length} times, the board keeps ${LIMITS.times}`]);
+    range(NAMES[k], x);
+  });
+  if (r.meditation.enabled) range("Meditation", r.meditation);
+  if (r.bottle_clean.enabled) range("Bottle clean", r.bottle_clean);
+  if (C.pomodoro.enabled) range("Pomodoro", C.pomodoro);
+  if (r.medication.enabled) {
+    if (!r.medication.medicines.length) out.push(["w", "Medication is on but has no medicines"]);
+    r.medication.medicines.forEach((m) => { if (!m.doses.length) out.push(["w", (m.label || "A medicine") + " has no doses"]); if (m.enabled !== false) range(m.label || "Medicine", m, "start", "end"); });
+  }
+  if (r.custom.enabled) r.custom.events.forEach((e) => { if (!e.times.length) out.push(["w", (e.label || "A habit") + " has no times"]); if (e.enabled !== false) range(e.label || "Habit", e); });
+  if (C.audio.healing.enabled && !C.audio.healing_schedules.length) out.push(["w", "Healing music is on but has no sessions"]);
+  if (out.length === 1) out.push(["", "Every habit has times and a valid date range"]);
+  return out;
+}
+
+function refresh() {
+  drawDial();
+  const list = checks();
+  $("#checks").replaceChildren(...list.map(([k, m]) => el("li", { className: k }, m)));
+  $("#json").textContent = JSON.stringify(C, null, 2);
+  $("#bSend").disabled = list.some(([k]) => k === "e") || PUSH.busy;
+  dirtySinceSend = true;
+}
+function render() {
+  $("#habits").replaceChildren(standardCard("hydration"), medicationCard(), standardCard("eye"), standardCard("stretch"), standardCard("walk"),
+    meditationCard(), customCard(), bottleCard(), healingCard(), pomodoroCard(), audioCard());
+  refresh();
+}
+
+// ---------------------------------------------------------------- console link
+async function post(name, body) {
+  const r = await fetch("/api/act/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Frost-Token": TOKEN }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({ ok: false, output: "The console did not answer" }));
+  if (!r.ok || j.ok === false) throw new Error(j.output || j.error || r.status);
+  return j;
+}
+const PUSH = { busy: false, timer: null };
+async function poll() {
+  let j;
+  try { j = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json()); } catch { $("#boardState").textContent = "The console is not answering."; return; }
+  const bs = $("#boardState");
+  bs.className = "state" + (j.attached ? " good" : "");
+  bs.innerHTML = "";
+  bs.append(j.attached ? el("span", {}, "Board on ", el("b", {}, j.port || "USB"), ", serial monitor attached.") : "The serial monitor is not attached, so the console cannot talk to the board.");
+  $("#bAttach").hidden = !!j.attached;
+  const p = j.push || {}; PUSH.busy = p.phase === "sending";
+  $("#meter").style.width = p.total ? Math.round(100 * p.sent / p.total) + "%" : "0";
+  const st = $("#pushState");
+  if (p.phase === "sending") { st.className = "state"; st.textContent = `Sending ${p.sent} of ${p.total} bytes…`; }
+  else if (p.phase === "done") { st.className = "state good"; st.textContent = `Aura took the schedule at ${new Date(p.done_at * 1000).toLocaleTimeString()}` + (p.clock ? `, clock set to ${p.clock}.` : "."); }
+  else if (p.phase === "failed") { st.className = "state bad"; st.textContent = p.error; }
+  else st.textContent = "";
+  const sc = $("#sched"); sc.hidden = !(p.schedule && p.schedule.length);
+  if (p.schedule) sc.replaceChildren(...p.schedule.map((x) => el("li", {}, x)));
+  $("#bSend").disabled = PUSH.busy || checks().some(([k]) => k === "e");
+  $("#bSend").textContent = PUSH.busy ? "Syncing…" : "Sync to device";
+  clearTimeout(PUSH.timer); PUSH.timer = setTimeout(poll, PUSH.busy ? 400 : 3000);
+  return j;
+}
+function clockNow() { const d = new Date(); return ymd(d) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); }
+
+$("#bSend").onclick = async () => {
+  try { const j = await post("config_send", { config: C, clock: $("#setClock").checked ? clockNow() : null }); toast(j.output); PUSH.busy = true; poll(); }
+  catch (e) { toast(e.message, true); }
+};
+$("#bAttach").onclick = async () => { try { await post("monitor", { on: true }); setTimeout(poll, 800); } catch (e) { toast(e.message, true); } };
+$("#bOpen").onclick = () => $("#file").click();
+$("#file").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { C = normalize(JSON.parse(await f.text())); render(); toast("Loaded " + f.name); } catch (err) { toast(err.message, true); }
+};
+$("#bDefaults").onclick = () => { C = defaults(); render(); toast("Web app defaults loaded. Nothing is sent until you press Sync to device."); };
+$("#bLast").onclick = async () => {
+  const j = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json());
+  if (!j.config) return toast("Nothing has been sent from this console yet.", true);
+  C = normalize(j.config); render(); toast("Loaded the config last sent " + new Date(j.saved_at * 1000).toLocaleString());
+};
+$("#bDownload").onclick = () => {
+  const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(C, null, 2)], { type: "application/json" })), download: "frost-config.json" });
+  document.body.append(a); a.click(); a.remove();
+};
+
+(async () => {
+  try { const j = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json()); if (j.config) C = normalize(j.config); } catch {}
+  render(); poll(); setInterval(drawDial, 60000);
+})();
+</script>
+</body>
+</html>

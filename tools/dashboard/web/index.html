@@ -123,6 +123,7 @@
     <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
     <button role="tab" data-tab="board">Board</button>
     <button role="tab" data-tab="mirror">Screen mirror</button>
+    <button role="tab" data-tab="reminders">Reminders</button>
     <button role="tab" data-tab="portal">Animation portal</button>
     <button role="tab" data-tab="anim">Animations</button>
     <button role="tab" data-tab="versions">Versions</button>
@@ -223,6 +224,15 @@
       <a class="muted" style="font-size:13px" href="/portal" target="_blank" rel="noopener">Open in its own window ↗</a>
     </div>
     <iframe id="portal-frame" title="Animation building portal" style="width:100%;height:calc(100vh - 190px);min-height:520px;border:1px solid var(--line);border-radius:8px;background:#041828"></iframe>
+  </section>
+
+  <!-- Reminders & habits: builds the same frost-config.json as habit.frostactive.com and sends it over serial -->
+  <section class="panel" id="tab-reminders" hidden>
+    <div class="row" style="justify-content: space-between; margin-bottom: 8px">
+      <span class="muted" style="font-size:13px">Set reminders and habits, then press Sync to device. It uses the same JSON as the web app, sent over USB instead of Bluetooth.</span>
+      <a class="muted" style="font-size:13px" href="/reminders" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="reminders-frame" title="Reminders and habits" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
   </section>
 
   <!-- Animations from the portal -->
@@ -380,6 +390,7 @@ function showTab(name) {
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   if (name === 'prompts') loadPrompts(); if (name === 'json') loadJsonList();
   if (name === 'portal' && !$('#portal-frame').src) $('#portal-frame').src = '/portal';
+  if (name === 'reminders' && !$('#reminders-frame').src) $('#reminders-frame').src = '/reminders';
   if (name === 'anim' && typeof renderAnim === 'function') api('/api/anim').then((r) => { if (r.bundle && r.bundle !== ANIM.bundle && JSON.stringify(r.bundle.expressions) !== JSON.stringify(ANIM.bundle?.expressions)) renderAnim(r); }).catch(() => {});
 }
 
@@ -427,6 +438,7 @@ function renderOta(b) {
   $('#ota-facts').replaceChildren(facts([
     ['Image to send', img.path ? `${img.name}, ${kb(img.size)}, built ${ago(img.built_at)}` : (img.error || '—')],
     ['Board Wi-Fi', w.at ? (w.credentials ? `${w.ssid}${w.connected ? ' (connected)' : ''}` : 'none saved') : 'press Check board Wi-Fi'],
+    ['Last update', o.finished_at ? `${o.phase === 'done' ? 'worked' : 'failed'}, ${ago(o.finished_at)}${o.phase === 'error' ? ': ' + o.message : ''}` : '—'],
     ['Board image (ELF)', o.sha_on_board ? o.sha_on_board + '…' + (img.elf_sha && img.elf_sha.startsWith(o.sha_on_board) ? ' = built image' : '') : 'reset the board to read it'],
   ]));
   const running = ['asking', 'uploading', 'verifying', 'restarting'].includes(o.phase);

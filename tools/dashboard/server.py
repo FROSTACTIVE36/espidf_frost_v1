@@ -32,6 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import anim  # noqa: E402
 import checkpoint  # noqa: E402
+import config_sync  # noqa: E402
 import generate  # noqa: E402
 import mirror  # noqa: E402
 import ota  # noqa: E402
@@ -84,6 +85,7 @@ class Board:
         self.uploader = anim.Uploader(self)
         self.mirror = mirror.Mirror(self)
         self.ota = ota.OtaPush(self, ROOT)
+        self.config = config_sync.ConfigPush(self, os.path.join(HERE, "out"))
         threading.Thread(target=self._loop, daemon=True).start()
 
     def ports(self):
@@ -132,6 +134,8 @@ class Board:
     def _parse(self, line):
         if "FROST_ANIM:" in line:
             self.uploader.on_line(line)
+        if "FROST_BLE:" in line or "JSON configuration" in line or "SCHEDULE " in line:
+            self.config.on_line(line)
         if "OTA" in line or "WIFI:" in line or "app_init:" in line:
             self.ota.on_line(line)
         for key, rx in self.RX.items():
@@ -447,6 +451,11 @@ def act(name, body, board):
             raise ValueError("Unknown demo mode")
         board.send_line(cmd)
         return {"ok": True, "output": f"Sent '{cmd}' to the board"}
+    elif name == "config_send":
+        return {"ok": True, "output": board.config.start(body.get("config"), body.get("clock"))}
+    elif name == "config_save":
+        n = board.config.save(body.get("config"))
+        return {"ok": True, "output": f"Saved ({n} bytes as sent) to tools/dashboard/out/frost-config.json"}
     elif name == "ota_start":
         return {"ok": True, "output": board.ota.start()}
     elif name == "ota_cancel":
@@ -501,6 +510,14 @@ def make_handler(board):
                     inject = '<script>window.FROST_CONSOLE = {token: "%s"};</script>' % TOKEN
                     html = html.replace("<head>", "<head>" + inject, 1)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/reminders":
+                    # Reminder & habit configurator (same frost-config.json the web app makes), wired to this console.
+                    with open(os.path.join(HERE, "web", "reminders.html"), encoding="utf-8") as fh:
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/config":
+                    return self.send(200, {**board.config.saved(), "push": dict(board.config.state),
+                                           "attached": board.ser is not None, "port": board.port})
                 if u.path == "/api/mirror":
                     q = parse_qs(u.query)
                     if q.get("watch", ["0"])[0] == "1":
@@ -537,7 +554,7 @@ def make_handler(board):
                     return self.send(404, {"error": "not found"})
                 name = u.path.rsplit("/", 1)[1]
                 result = act(name, body, board)
-                if not name.startswith(("anim_", "demo", "monitor", "board_", "mirror_", "ota_")):  # board-only actions: skip the slow git refresh
+                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_")):  # board-only actions: skip the slow git refresh
                     _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
                 return self.send(200, result)
             except Exception as exc:
