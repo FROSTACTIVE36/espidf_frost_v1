@@ -546,10 +546,13 @@ bool receive_update()
         set_status("OTA:ERROR:NO_WIFI_CREDENTIALS");
         return false;
     }
-    if (!wifi_manager_connect(45000))
+    if (!wifi_manager_connect(60000))
     {
-        action_log_show_ota_result("WiFi connection failed", 3500);
-        set_status("OTA:ERROR:WIFI");
+        char failed[48] = {};
+        std::snprintf(failed, sizeof(failed), "WiFi failed after %u tries", wifi_manager_last_attempts());
+        action_log_show_ota_result(failed, 5000);
+        std::snprintf(failed, sizeof(failed), "OTA:ERROR:WIFI tries=%u", wifi_manager_last_attempts());
+        set_status(failed);
         wifi_manager_disconnect();
         return false;
     }

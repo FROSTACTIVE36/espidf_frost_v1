@@ -20,6 +20,8 @@ constexpr char NVS_SSID_KEY[] = "ssid";
 constexpr char NVS_PASSWORD_KEY[] = "password";
 constexpr EventBits_t CONNECTED_BIT = BIT0;
 constexpr EventBits_t FAILED_BIT = BIT1;
+constexpr unsigned WIFI_CONNECT_ATTEMPTS = 3;
+unsigned last_attempts = 0;
 
 EventGroupHandle_t event_group = nullptr;
 bool initialized = false;
@@ -48,7 +50,7 @@ void load_credentials()
         ssid[0] != '\0';
 }
 
-void event_handler(void*, esp_event_base_t base, int32_t id, void*)
+void event_handler(void*, esp_event_base_t base, int32_t id, void* data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START)
     {
@@ -56,6 +58,8 @@ void event_handler(void*, esp_event_base_t base, int32_t id, void*)
     }
     else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED)
     {
+        const auto* info = static_cast<const wifi_event_sta_disconnected_t*>(data);
+        ESP_LOGW(TAG, "Wi-Fi disconnected, reason=%d", info != nullptr ? info->reason : -1);
         xEventGroupClearBits(event_group, CONNECTED_BIT);
         xEventGroupSetBits(event_group, FAILED_BIT);
     }
@@ -229,17 +233,49 @@ bool wifi_manager_connect(unsigned timeout_ms)
         return false;
     }
 
-    esp_wifi_connect();
+    /*
+     * A join can drop during the handshake (seen with BLE coexistence), so
+     * try up to WIFI_CONNECT_ATTEMPTS times within the overall timeout.
+     */
+    last_attempts = 0;
+    const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
+    for (unsigned attempt = 1; attempt <= WIFI_CONNECT_ATTEMPTS; ++attempt)
+    {
+        last_attempts = attempt;
+        const TickType_t now = xTaskGetTickCount();
+        if (now >= deadline)
+        {
+            break;
+        }
 
-    const EventBits_t bits = xEventGroupWaitBits(
-        event_group,
-        CONNECTED_BIT,
-        pdFALSE,
-        pdTRUE,
-        pdMS_TO_TICKS(timeout_ms)
-    );
+        xEventGroupClearBits(event_group, FAILED_BIT);
+        ESP_LOGI(TAG, "Wi-Fi connect attempt %u of %u to %s", attempt, WIFI_CONNECT_ATTEMPTS, ssid);
+        esp_wifi_connect();
 
-    return (bits & CONNECTED_BIT) != 0;
+        const EventBits_t bits = xEventGroupWaitBits(
+            event_group,
+            CONNECTED_BIT | FAILED_BIT,
+            pdFALSE,
+            pdFALSE,
+            deadline - now
+        );
+
+        if ((bits & CONNECTED_BIT) != 0)
+        {
+            return true;
+        }
+
+        esp_wifi_disconnect();
+        vTaskDelay(pdMS_TO_TICKS(1500));
+    }
+
+    ESP_LOGE(TAG, "Wi-Fi connect failed after %u attempt(s) to %s", last_attempts, ssid);
+    return false;
+}
+
+unsigned wifi_manager_last_attempts()
+{
+    return last_attempts;
 }
 
 void wifi_manager_disconnect()

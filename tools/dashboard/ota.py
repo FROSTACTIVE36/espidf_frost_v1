@@ -30,7 +30,8 @@ SHA_RX = re.compile(r"ELF file SHA256:\s+([0-9a-f]+)")
 
 ERRORS = {
     "OTA:ERROR:NO_WIFI_CREDENTIALS": "The board has no Wi-Fi saved. Save a 2.4 GHz network below first.",
-    "OTA:ERROR:WIFI": "The board could not join its saved Wi-Fi. Check the network name, password and that it is 2.4 GHz.",
+    "OTA:ERROR:WIFI": "The board tried 3 times and could not join its saved Wi-Fi. Check the router is on, the password, "
+                      "and that the network is 2.4 GHz, then press Update again.",
     "OTA:ERROR:NO_IP": "The board joined Wi-Fi but got no IP address.",
     "OTA:ERROR:SERVER": "The board could not open its update endpoint.",
     "OTA:ERROR:TIMEOUT": "The board waited 3 minutes and no upload arrived.",
