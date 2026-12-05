@@ -41,6 +41,22 @@ idf_component_register(
     EMBED_TXTFILES
         "assets/aura_live.json"
 
+    EMBED_FILES
+        "assets/cards/card_hydration_0.png"
+        "assets/cards/card_hydration_25.png"
+        "assets/cards/card_hydration_50.png"
+        "assets/cards/card_hydration_75.png"
+        "assets/cards/card_hydration_100.png"
+        "assets/cards/card_medication.png"
+        "assets/cards/card_eye.png"
+        "assets/cards/card_stretch.png"
+        "assets/cards/card_walk.png"
+        "assets/cards/card_meditation.png"
+        "assets/cards/card_bottle.png"
+        "assets/cards/card_healing.png"
+        "assets/cards/card_pomodoro.png"
+        "assets/cards/card_custom.png"
+
     REQUIRES
         esp_driver_spi
         esp_driver_uart

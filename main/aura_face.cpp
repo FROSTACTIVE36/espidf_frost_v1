@@ -1187,8 +1187,11 @@ bool aura_draw_live(lgfx::LovyanGFX& g, int index, uint32_t t_ms, bool show_labe
     return d.drawn;
 }
 
-void aura_draw_card(lgfx::LovyanGFX& g, AuraCard card, const AuraCardStats& stats, const char* time_text,
-                    const char* message)
+namespace
+{
+/* Previous card layout (small drawn icon + number + detail). Used only if a card picture fails to decode. */
+void draw_card_classic(lgfx::LovyanGFX& g, AuraCard card, const AuraCardStats& stats, const char* time_text,
+                       const char* message)
 {
     const size_t idx = static_cast<size_t>(card);
     if (idx >= static_cast<size_t>(AuraCard::COUNT)) return;
@@ -1247,5 +1250,76 @@ void aura_draw_card(lgfx::LovyanGFX& g, AuraCard card, const AuraCardStats& stat
         const int n = std::min<int>(10, c.plan);
         const float sp = 11, x = 120 - (n - 1) * sp / 2;
         for (int i = 0; i < n; ++i) circle(g, x + i * sp, 211, 3.2f, i < c.done ? col : over_bg(WHITE, 0.18f));
+    }
+}
+} // namespace
+
+/* ---------------------------------------------------------------- bold cards
+ * Bold reminder cards from the FROST Aura portal: one big flat picture per
+ * reminder (240x240 PNG, exported with the portal's "art only" option), with
+ * the firmware drawing the progress ring, the title and the progress dots on
+ * top, at the positions the portal uses (title baseline y=207, dots y=224,
+ * r=3.8, 12.5 px apart; ring r=113, 5 px). Hydration has five pictures for the
+ * glass's water level. */
+#define CARD_PNG(n) extern const uint8_t card_##n##_start[] asm("_binary_card_" #n "_png_start");                     extern const uint8_t card_##n##_end[] asm("_binary_card_" #n "_png_end");
+CARD_PNG(hydration_0) CARD_PNG(hydration_25) CARD_PNG(hydration_50) CARD_PNG(hydration_75) CARD_PNG(hydration_100)
+CARD_PNG(medication) CARD_PNG(eye) CARD_PNG(stretch) CARD_PNG(walk) CARD_PNG(meditation)
+CARD_PNG(bottle) CARD_PNG(healing) CARD_PNG(pomodoro) CARD_PNG(custom)
+#undef CARD_PNG
+
+namespace
+{
+struct CardPng
+{
+    const uint8_t* start;
+    const uint8_t* end;
+};
+#define CP(n) {card_##n##_start, card_##n##_end}
+const CardPng CARD_ART[] = {
+    CP(hydration_50), CP(medication), CP(eye), CP(stretch), CP(walk),
+    CP(meditation), CP(bottle), CP(healing), CP(pomodoro), CP(custom),
+};
+const CardPng HYDRATION_ART[] = {CP(hydration_0), CP(hydration_25), CP(hydration_50), CP(hydration_75), CP(hydration_100)};
+#undef CP
+static_assert(sizeof(CARD_ART) / sizeof(CARD_ART[0]) == static_cast<size_t>(AuraCard::COUNT), "one picture per card");
+} // namespace
+
+void aura_draw_card(lgfx::LovyanGFX& g, AuraCard card, const AuraCardStats& stats, const char* time_text,
+                    const char* message)
+{
+    const size_t idx = static_cast<size_t>(card);
+    if (idx >= static_cast<size_t>(AuraCard::COUNT)) return;
+    const CardDef& def = CARDS[idx];
+    const CardNumbers c = card_numbers(card, stats);
+    const uint16_t col = c565(def.col);
+
+    CardPng art = CARD_ART[idx];
+    if (card == AuraCard::HYDRATION)
+    {
+        const int step = std::min(4, std::max(0, static_cast<int>((c.level + 12.5f) / 25.0f)));
+        art = HYDRATION_ART[step];
+    }
+
+    g.fillScreen(c565(NAVY));
+    if (!g.drawPng(art.start, static_cast<uint32_t>(art.end - art.start), 0, 0))
+    {
+        draw_card_classic(g, card, stats, time_text, message);
+        return;
+    }
+
+    // Progress ring on top of the picture.
+    ring(g, 120, 120, 113, 5, over_bg(WHITE, 0.08f));
+    if (c.frac > 0.005f) arc_stroke(g, 120, 120, 113, 5, -90, -90 + std::min(1.0f, c.frac) * 360.0f, col);
+
+    // Title: the medicine / custom label when given, else the reminder's line.
+    static const lgfx::IFont* const TITLE_FONTS[] = {&lgfx::fonts::FreeSansBold12pt7b, &lgfx::fonts::FreeSansBold9pt7b, &lgfx::fonts::DejaVu12};
+    fit_text(g, (message && message[0]) ? message : def.msg, 120, 207, 160, TITLE_FONTS, 3, c565(TEXT_MAIN));
+
+    // Dots: one per planned reminder (max 10), filled when done.
+    if (c.plan >= 1)
+    {
+        const int n = std::min<int>(10, c.plan);
+        const float sp = 12.5f, x = 120 - (n - 1) * sp / 2;
+        for (int i = 0; i < n; ++i) circle(g, x + i * sp, 224, 3.8f, i < c.done ? col : over_bg(WHITE, 0.16f));
     }
 }

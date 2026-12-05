@@ -242,7 +242,7 @@ details.req>summary{cursor:pointer}
     <h3>Animation set <span class="hint" id="edCount"></span></h3>
     <div class="edgal" id="edGal"></div>
     <details class="edmore"><summary>Motion style for this edition</summary><div class="fgrid" id="edStyle"></div></details>
-    <h3>Reminders and text</h3>
+    <h3>Reminder images and text</h3>
     <div class="xbtns" id="edPresets"></div>
     <div id="edRem"></div>
     <div class="xbtns" id="edAdd"></div>
@@ -572,15 +572,15 @@ let T1 = 5, T2 = 15, MED_T2 = 30, SNOOZE = 10, FOCUS = 25, PLANNED = 8, GOAL_ML 
    style    how every built-in expression moves for this edition (speed, bounce, gaze, sparkle, eye size, openness, smile, tint)
    events   which expression plays for an event in this edition (falls back to the Events & rules mapping)
    signature  expressions designed only for this edition (pose + keyframe tracks, same format as the built-ins) */
-const MINIMAL = {tag:false, title:true, number:true, detail:false, dots:true};
+const MINIMAL = {tag:false, title:true, number:false, detail:false, dots:true};
 const PROFILES = {
   corporate: {name:'Corporate', tagline:'Crisp, focused, between meetings', missL1:'Next time!',
     habits:['hydration','eye','stretch','walk','pomodoro'],
-    copy:{hydration:{due:['Sip break','Between meetings'], nudge:['Still dry?','Tap when done'], ack:'Refreshed'},
+    copy:{hydration:{due:['Hydrate','Between meetings'], nudge:['Still dry?','Tap when done'], ack:'Refreshed'},
           eye:{due:['Eye break','20 ft · 20 sec'], nudge:['Look away','Just 20 sec'], ack:'Eyes rested'},
-          stretch:{due:['Desk stretch','Neck & shoulders'], nudge:['Quick stretch','30 sec is enough'], ack:'Loosened'},
-          walk:{due:['Stand & walk','Take the stairs'], nudge:['Legs say hi','Short loop?'], ack:'Nice steps'},
-          pomodoro:{due:['Focus block','Tap to start'], nudge:['Focus now?','Tap to start'], ack:'Focus on'}},
+          stretch:{due:['Stretch','Neck & shoulders'], nudge:['Quick stretch','30 sec is enough'], ack:'Loosened'},
+          walk:{due:['Walk','Take the stairs'], nudge:['Legs say hi','Short loop?'], ack:'Nice steps'},
+          pomodoro:{due:['Focus','Tap to start'], nudge:['Focus now?','Tap to start'], ack:'Focus on'}},
     show:{}, cap:{tag:false, title:true, detail:false},
     style:{speed:1, amp:.85, gaze:.9, sparkle:.7, size:1, open:1, smile:0, tint:'#29ABE2', mix:.3, noDrip:false},
     events:{ack:'co_nod', tap_idle:'co_scan', streak:'co_standup', rank_up:'co_standup'},
@@ -597,10 +597,10 @@ const PROFILES = {
        tracks:{dy:[[0,4],[500,-8,'out'],[900,-6,'io'],[1600,0,'io']], sy:[[0,.9],[500,1.12,'out'],[1000,1,'io']], sx:[[0,1.05],[500,.94,'out'],[1000,1,'io']]}}]},
   student: {name:'Student', tagline:'Bright, bouncy, study-mode ready', missL1:'Next time!',
     habits:['pomodoro','hydration','eye','walk','winddown'],
-    copy:{pomodoro:{due:['Study block','Tap for 25:00'], nudge:['Ready?','Tap to start'], ack:'Study mode'},
-          hydration:{due:['Water up','Brain fuel'], nudge:['Sip?','Tap when done'], ack:'Fuelled!'},
-          eye:{due:['Screen rest','20 sec away'], nudge:['Look away','Just 20 sec'], ack:'Fresh eyes'},
-          walk:{due:['Move break','2 min loop'], nudge:['Up you go','Quick loop'], ack:'Nice!'},
+    copy:{pomodoro:{due:['Study','Tap for 25:00'], nudge:['Ready?','Tap to start'], ack:'Study mode'},
+          hydration:{due:['Water','Brain fuel'], nudge:['Sip?','Tap when done'], ack:'Fuelled!'},
+          eye:{due:['Eye break','20 sec away'], nudge:['Look away','Just 20 sec'], ack:'Fresh eyes'},
+          walk:{due:['Move','2 min loop'], nudge:['Up you go','Quick loop'], ack:'Nice!'},
           winddown:{due:['Wind down','Screens off soon'], nudge:['Bed soon?','Rest the mind'], ack:'Good night'}},
     show:{}, cap:{tag:false, title:true, detail:false},
     style:{speed:1.2, amp:1.3, gaze:1.2, sparkle:1.4, size:1, open:1, smile:.05, tint:'#4FC3F7', mix:.65, noDrip:false},
@@ -622,10 +622,10 @@ const PROFILES = {
        tracks:{gx:[[0,0],[300,0,'lin'],[500,.1,'out'],[1200,-.1,'io'],[2000,0,'io']], rot:[[0,0],[600,-3,'io'],[1400,2,'io'],[2000,0,'io']], blink:BL([[1500,200]])}}]},
   spiritual: {name:'Spiritual seeker', tagline:'Slow, soft, breath-paced', missL1:'Tomorrow, gently', noNudge:true, calmMiss:true,
     habits:['meditation','healing','hydration','walk','gratitude'],
-    copy:{meditation:{due:['Sit & breathe','5 calm minutes'], nudge:['When ready','Just 3 breaths'], ack:'Peace'},
+    copy:{meditation:{due:['Breathe','5 calm minutes'], nudge:['When ready','Just 3 breaths'], ack:'Peace'},
           healing:{due:['Healing','Gentle sound'], nudge:['Your moment','Whenever ready'], ack:'Restored'},
-          hydration:{due:['Mindful sip','Slow and calm'], nudge:['A slow sip','Whenever ready'], ack:'Nourished'},
-          walk:{due:['Mindful walk','Feel each step'], nudge:['Step outside','At your pace'], ack:'Grounded'},
+          hydration:{due:['Sip','Slow and calm'], nudge:['A slow sip','Whenever ready'], ack:'Nourished'},
+          walk:{due:['Walk','Feel each step'], nudge:['Step outside','At your pace'], ack:'Grounded'},
           gratitude:{due:['Gratitude','One good thing'], nudge:['Pause & reflect','Whenever ready'], ack:'Grateful'}},
     show:{}, cap:{tag:false, title:true, detail:false},
     style:{speed:.65, amp:.6, gaze:.6, sparkle:.8, size:.96, open:.88, smile:.1, tint:'#B8A9E6', mix:.95, noDrip:true},
@@ -645,9 +645,9 @@ const PROFILES = {
     habits:['medication','hydration','walk','stretch','rest'],
     copy:{medication:{due:['Medicine','As advised'], nudge:['Dose due','Tap when taken'], ack:'Logged'},
           hydration:{due:['Water','As advised'], nudge:['A few sips','Tap when done'], ack:'Well done'},
-          walk:{due:['Gentle walk','At your pace'], nudge:['When you can','Short and easy'], ack:'Well done'},
-          stretch:{due:['Gentle stretch','Slow and easy'], nudge:['When you can','Just a little'], ack:'Well done'},
-          rest:{due:['Rest & breathe','Close your eyes'], nudge:['A quiet minute','When you can'], ack:'Rested'}},
+          walk:{due:['Walk','At your pace'], nudge:['When you can','Short and easy'], ack:'Well done'},
+          stretch:{due:['Stretch','Slow and easy'], nudge:['When you can','Just a little'], ack:'Well done'},
+          rest:{due:['Rest','Close your eyes'], nudge:['A quiet minute','When you can'], ack:'Rested'}},
     show:{}, cap:{tag:false, title:true, detail:false},
     style:{speed:.8, amp:.55, gaze:.7, sparkle:.6, size:1.12, open:1, smile:.06, tint:'#FFB980', mix:.95, noDrip:true},
     events:{reminder_due:'pa_checkin', ack:'pa_welldone', mood_sleepy:'pa_rest', streak:'pa_welldone', rank_up:'pa_welldone'},
@@ -805,14 +805,15 @@ const PLAN = {hydration:8, medication:2, eye:6, stretch:4, walk:3, meditation:2,
 let NAVY = '#041828'; const BODY = '#0f3a4f', MINT = '#5DCAA5';
 function miniEyes(ctx, cx, cy, s, mode, opt){
   opt = opt || {};
-  const w = 13*s, h = 16*s, gap = 6*s, col = opt.col || MINT, gx = opt.gx || 0, gy = opt.gy || 0;
+  const w = 13*s, h = 16*s, gap = 6*s, col = opt.col || MINT, gx = opt.gx || 0, gy = opt.gy || 0, bl = opt.blink == null ? 1 : Math.max(.08, opt.blink);
   [-1, 1].forEach(side => {
     const ex = cx + side*(w/2 + gap/2), ey = cy;
     ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineCap = 'round';
     if (mode === 'happy'){ ctx.lineWidth = 3*s; ctx.beginPath(); ctx.arc(ex, ey + h*0.28, w*0.42, Math.PI*1.15, Math.PI*1.85); ctx.stroke(); return; }
     if (mode === 'calm'){ ctx.lineWidth = 2.6*s; ctx.beginPath(); ctx.arc(ex, ey - h*0.12, w*0.4, Math.PI*0.15, Math.PI*0.85); ctx.stroke(); return; }
-    const hh = mode === 'focus' ? h*0.58 : h, top = mode === 'focus' ? ey - h/2 + h*0.42 : ey - h/2;
+    const hh0 = mode === 'focus' ? h*0.58 : h, hh = hh0*bl, top = (mode === 'focus' ? ey - h/2 + h*0.42 : ey - h/2) + (hh0 - hh)/2;
     rr(ctx, ex - w/2, top, w, hh, Math.min(w, hh)*0.4); ctx.fill();
+    if (bl < .45) return;
     if (opt.dark){ ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.beginPath(); ctx.arc(ex - w*0.16 + gx*w*0.15, top + hh*0.32 + gy*hh*0.1, w*0.17, 0, Math.PI*2); ctx.fill(); return; }
     const pr = w*0.27, px = ex + gx*w*0.2, py = top + hh/2 + gy*hh*0.2;
     ctx.fillStyle = 'rgba(4,24,40,.9)'; ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI*2); ctx.fill();
@@ -827,116 +828,167 @@ function star(ctx, x, y, r, col){
 function plus(ctx, x, y, r, col){ ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r); ctx.stroke(); }
 function body(ctx, x, y, w, h, stroke){ rr(ctx, x, y, w, h, 15); ctx.fillStyle = BODY; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = stroke || MINT; ctx.stroke(); }
 
-const ILL = {
-  hydration(ctx, cx, cy, st, c){
-    const top = cy - 36, bot = cy + 36, lvl = Math.max(0, Math.min(100, c.level));
-    const glass = () => { ctx.beginPath(); ctx.moveTo(cx - 29, top); ctx.lineTo(cx - 22, bot - 7); ctx.quadraticCurveTo(cx - 21, bot, cx - 14, bot); ctx.lineTo(cx + 14, bot); ctx.quadraticCurveTo(cx + 21, bot, cx + 22, bot - 7); ctx.lineTo(cx + 29, top); };
-    ctx.save(); glass(); ctx.closePath(); ctx.clip();
-    ctx.fillStyle = 'rgba(41,171,226,.10)'; ctx.fillRect(cx - 40, top, 80, 80);
-    if (lvl > 0){
-      const wy = bot - 3 - (bot - top - 8)*lvl/100;
-      ctx.fillStyle = 'rgba(41,171,226,.9)'; ctx.beginPath(); ctx.moveTo(cx - 40, wy);
-      for (let x = -40; x <= 40; x += 4) ctx.lineTo(cx + x, wy + Math.sin(x/6)*2);
-      ctx.lineTo(cx + 40, bot + 4); ctx.lineTo(cx - 40, bot + 4); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(cx - 18, wy + 6, 4, Math.max(0, bot - wy - 14));
-    }
+/* ---------- reminder card art: one big flat symbol per reminder, the same in every edition ----------
+   Style: no outlines, the reminder's colour plus one darker shade, light #D7F1FC details and white glints.
+   Drawn in 240x240 screen units around a design box y 30..178, centre (120, 104). ILL[key](ctx, cx, cy, st, c): cx, cy = box centre. */
+const LIGHT = '#D7F1FC', INK = '#041828';
+function shade(hex, t){ const n = parseInt(hex.slice(1), 16), a = [n >> 16, (n >> 8) & 255, n & 255], b = [4, 24, 40];
+  return 'rgb(' + a.map((v, i) => Math.round(v + (b[i] - v)*(t == null ? .32 : t))).join(',') + ')'; }
+const PTH = d => new Path2D(d);
+function fillP(ctx, d, col){ ctx.fillStyle = col; ctx.fill(typeof d === 'string' ? PTH(d) : d); }
+function strokeP(ctx, d, col, w){ ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(typeof d === 'string' ? PTH(d) : d); }
+function dot(ctx, x, y, r, col){ ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.fill(); }
+function twinkle(ctx, x, y, r, col){ ctx.fillStyle = col || '#FFFFFF'; ctx.beginPath();
+  ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r); ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r); ctx.fill(); }
+const SYM = {
+  hydration(ctx, c, col){                                   // water level = today's %
+    const glass = PTH('M66 40 H174 L160 158 Q158 168 148 168 H92 Q82 168 80 158 Z'), L = Math.max(.1, Math.min(1, (c.level || 0)/100)), wy = 168 - (168 - 40 - 14)*L;
+    ctx.fillStyle = '#0E3550'; ctx.fill(glass);
+    ctx.save(); ctx.clip(glass);
+    fillP(ctx, 'M40 ' + wy + ' q17 -9 35 0 t35 0 t35 0 t35 0 t35 0 V200 H40 Z', col);
+    fillP(ctx, 'M40 ' + (wy + 8) + ' q17 -7 35 0 t35 0 t35 0 t35 0 t35 0 V200 H40 Z', shade(col, .18));
+    dot(ctx, 104, wy + 26, 5, '#BFEAFB'); dot(ctx, 132, wy + 44, 3.5, '#BFEAFB'); dot(ctx, 118, wy + 16, 2.5, '#BFEAFB');
     ctx.restore();
-    glass(); ctx.lineWidth = 3; ctx.strokeStyle = '#8FD8F5'; ctx.lineJoin = 'round'; ctx.stroke();
-    miniEyes(ctx, cx, cy - 6, 1.05, 'open', {gy:-0.7});
-    ctx.fillStyle = '#29ABE2'; ctx.beginPath(); ctx.moveTo(cx + 42, top - 6); ctx.quadraticCurveTo(cx + 50, top + 6, cx + 42, top + 10); ctx.quadraticCurveTo(cx + 34, top + 6, cx + 42, top - 6); ctx.fill();
+    strokeP(ctx, glass, LIGHT, 5); strokeP(ctx, 'M82 54 L90 150', 'rgba(255,255,255,.55)', 6);
   },
-  medication(ctx, cx, cy){
-    ctx.save(); ctx.translate(cx - 6, cy + 6); ctx.rotate(-0.5);
-    rr(ctx, -36, -15, 72, 30, 15); ctx.save(); ctx.clip();
-    ctx.fillStyle = '#F2A65A'; ctx.fillRect(-36, -15, 36, 30); ctx.fillStyle = '#FBE7CF'; ctx.fillRect(0, -15, 36, 30);
-    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(-30, -10, 56, 4);
-    ctx.restore(); rr(ctx, -36, -15, 72, 30, 15); ctx.lineWidth = 2.5; ctx.strokeStyle = '#F2A65A'; ctx.stroke();
-    miniEyes(ctx, 17, 1, 0.72, 'open', {col:'#0b2234', dark:true});
+  medication(ctx, c, col){
+    ctx.save(); ctx.translate(114, 96); ctx.rotate(-.62);
+    ctx.save(); rr(ctx, -64, -27, 128, 54, 27); ctx.clip();
+    ctx.fillStyle = col; ctx.fillRect(-64, -27, 64, 54); ctx.fillStyle = '#FBE7CF'; ctx.fillRect(0, -27, 64, 54);
+    ctx.fillStyle = shade(col, .2); ctx.fillRect(-64, 10, 64, 17); ctx.fillStyle = '#E8CFAE'; ctx.fillRect(0, 10, 64, 17);
     ctx.restore();
-    ctx.lineWidth = 2.5; ctx.strokeStyle = '#F2A65A'; ctx.beginPath(); ctx.arc(cx + 32, cy - 26, 11, 0, Math.PI*2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx + 32, cy - 26); ctx.lineTo(cx + 32, cy - 33); ctx.moveTo(cx + 32, cy - 26); ctx.lineTo(cx + 37, cy - 23); ctx.stroke();
-  },
-  eye(ctx, cx, cy){
-    ctx.strokeStyle = 'rgba(93,202,165,.5)'; ctx.lineWidth = 2; ctx.setLineDash([3, 5]);
-    ctx.beginPath(); ctx.moveTo(cx - 2, cy - 6); ctx.quadraticCurveTo(cx + 14, cy - 30, cx + 34, cy - 14); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = '#2f7f6c'; ctx.beginPath(); ctx.moveTo(cx + 18, cy + 20); ctx.lineTo(cx + 36, cy - 8); ctx.lineTo(cx + 54, cy + 20); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = 'rgba(93,202,165,.75)'; ctx.beginPath(); ctx.moveTo(cx + 36, cy + 20); ctx.lineTo(cx + 52, cy); ctx.lineTo(cx + 66, cy + 20); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#F2CF6B'; ctx.beginPath(); ctx.arc(cx + 52, cy - 22, 6, 0, Math.PI*2); ctx.fill();
-    ctx.strokeStyle = 'rgba(93,202,165,.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx + 12, cy + 22); ctx.lineTo(cx + 70, cy + 22); ctx.stroke();
-    miniEyes(ctx, cx - 26, cy + 4, 1.55, 'open', {gx:0.8, gy:-0.5});
-  },
-  stretch(ctx, cx, cy){
-    ctx.strokeStyle = MINT; ctx.lineWidth = 5; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(cx - 18, cy - 4); ctx.lineTo(cx - 34, cy - 32); ctx.moveTo(cx + 18, cy - 4); ctx.lineTo(cx + 34, cy - 32); ctx.stroke();
-    ctx.fillStyle = MINT; ctx.beginPath(); ctx.arc(cx - 35, cy - 34, 5, 0, Math.PI*2); ctx.arc(cx + 35, cy - 34, 5, 0, Math.PI*2); ctx.fill();
-    ctx.strokeStyle = 'rgba(93,202,165,.45)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(cx - 35, cy - 34, 11, Math.PI*0.9, Math.PI*1.4); ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx + 35, cy - 34, 11, Math.PI*1.6, Math.PI*2.1); ctx.stroke();
-    body(ctx, cx - 24, cy - 10, 48, 44);
-    miniEyes(ctx, cx, cy + 10, 1, 'happy');
-    star(ctx, cx, cy - 34, 5, 'rgba(255,255,255,.8)');
-  },
-  walk(ctx, cx, cy){
-    ctx.fillStyle = 'rgba(93,202,165,.3)';
-    [[-54, 32], [-42, 24], [-30, 32]].forEach(([x, y]) => { ctx.beginPath(); ctx.ellipse(cx + x, cy + y, 4, 2.6, 0, 0, Math.PI*2); ctx.fill(); });
-    ctx.strokeStyle = 'rgba(93,202,165,.4)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-    [[-34, -22, 12], [-38, -12, 16], [-34, -2, 10]].forEach(([x, y, l]) => { ctx.beginPath(); ctx.moveTo(cx + x, cy + y); ctx.lineTo(cx + x - l, cy + y); ctx.stroke(); });
-    ctx.strokeStyle = MINT; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(cx - 6, cy + 12); ctx.lineTo(cx - 18, cy + 32); ctx.lineTo(cx - 24, cy + 32); ctx.moveTo(cx + 8, cy + 12); ctx.lineTo(cx + 20, cy + 30); ctx.lineTo(cx + 27, cy + 28); ctx.stroke();
-    ctx.save(); ctx.translate(cx + 2, cy - 8); ctx.rotate(0.08);
-    body(ctx, -22, -22, 44, 40);
-    miniEyes(ctx, 2, -3, 0.95, 'open', {gx:0.8});
+    rr(ctx, -48, -17, 44, 8, 4); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fill();
     ctx.restore();
+    dot(ctx, 160, 150, 19, LIGHT); strokeP(ctx, 'M147 157 L173 143', '#A9C7D3', 4);
   },
-  meditation(ctx, cx, cy){
-    const L = '#B49CF2';
-    ctx.fillStyle = 'rgba(180,156,242,.10)'; ctx.beginPath(); ctx.arc(cx, cy - 4, 40, 0, Math.PI*2); ctx.fill();
-    ctx.strokeStyle = 'rgba(180,156,242,.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy - 4, 40, 0, Math.PI*2); ctx.stroke();
-    ctx.fillStyle = L; ctx.beginPath(); ctx.ellipse(cx, cy + 25, 34, 9, 0, 0, Math.PI*2); ctx.fill();
-    body(ctx, cx - 22, cy - 22, 44, 40, L);
-    ctx.fillStyle = L; ctx.beginPath(); ctx.arc(cx - 28, cy + 16, 4.5, 0, Math.PI*2); ctx.arc(cx + 28, cy + 16, 4.5, 0, Math.PI*2); ctx.fill();
-    miniEyes(ctx, cx, cy - 4, 1, 'calm', {col:'#CBB8FF'});
-    ctx.fillStyle = 'rgba(203,184,255,.6)';
-    [[32, -30, 2], [39, -37, 2.6], [47, -43, 3.2]].forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(cx + x, cy + y, r, 0, Math.PI*2); ctx.fill(); });
+  eye(ctx, c, col){                                          // looking far away: iris to the side
+    const al = PTH('M34 104 Q120 26 206 104 Q120 182 34 104 Z');
+    ctx.fillStyle = LIGHT; ctx.fill(al);
+    ctx.save(); ctx.clip(al);
+    dot(ctx, 92, 102, 36, col); dot(ctx, 92, 102, 36 - 9, shade(col, .25)); dot(ctx, 92, 102, 16, INK); dot(ctx, 82, 90, 7, '#FFFFFF');
+    ctx.fillStyle = 'rgba(4,24,40,.12)'; ctx.fillRect(0, 60, 240, 14);
+    ctx.restore();
+    strokeP(ctx, 'M150 46 L162 30 M120 40 L120 22 M90 46 L78 30', col, 7);
   },
-  bottle(ctx, cx, cy){
-    rr(ctx, cx - 20, cy - 22, 40, 58, 12); ctx.fillStyle = 'rgba(41,171,226,.15)'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#8FD8F5'; ctx.stroke();
-    ctx.fillStyle = 'rgba(41,171,226,.15)'; ctx.fillRect(cx - 9, cy - 32, 18, 10); ctx.strokeRect(cx - 9, cy - 32, 18, 10);
-    rr(ctx, cx - 12, cy - 43, 24, 11, 3); ctx.fillStyle = '#29ABE2'; ctx.fill();
-    miniEyes(ctx, cx, cy + 6, 0.9, 'open', {gy:-0.3});
-    ctx.strokeStyle = '#8FD8F5'; ctx.lineWidth = 2;
-    [[-36, 14, 6], [-42, -6, 4], [34, -14, 5], [40, 10, 3.5], [-30, -26, 3]].forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(cx + x, cy + y, r, 0, Math.PI*2); ctx.stroke(); });
-    star(ctx, cx + 30, cy - 34, 6, '#ffffff');
+  stretch(ctx, c, col){
+    dot(ctx, 120, 50, 17, col);
+    strokeP(ctx, 'M120 84 L120 126 M120 84 L84 40 M120 84 L156 40 M120 126 L98 170 M120 126 L142 170', col, 20);
+    twinkle(ctx, 62, 62, 11); twinkle(ctx, 178, 66, 9); twinkle(ctx, 170, 30, 6, LIGHT);
   },
-  healing(ctx, cx, cy){
-    ctx.fillStyle = '#B49CF2'; ctx.beginPath();
-    ctx.moveTo(cx, cy + 30); ctx.bezierCurveTo(cx - 50, cy, cx - 30, cy - 40, cx, cy - 16); ctx.bezierCurveTo(cx + 30, cy - 40, cx + 50, cy, cx, cy + 30); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.ellipse(cx - 18, cy - 14, 6, 4, -0.6, 0, Math.PI*2); ctx.fill();
-    miniEyes(ctx, cx, cy - 2, 0.95, 'happy', {col:'#2a1f4d'});
-    plus(ctx, cx - 42, cy - 24, 5, '#E6DCFF'); plus(ctx, cx + 44, cy - 28, 4, '#E6DCFF');
-    star(ctx, cx + 38, cy + 18, 5, '#ffffff');
+  walk(ctx, c, col){
+    dot(ctx, 132, 44, 17, col);
+    strokeP(ctx, 'M126 76 L116 122 M124 84 L150 104 M124 84 L98 104 M116 122 L144 166 M116 122 L96 148 L82 168', col, 19);
+    strokeP(ctx, 'M48 86 H70 M40 110 H70 M52 134 H72', 'rgba(215,241,252,.6)', 7);
   },
-  pomodoro(ctx, cx, cy, st, c){
-    const Y = '#F2CF6B';
-    ctx.lineCap = 'round'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(242,207,107,.18)'; ctx.beginPath(); ctx.arc(cx, cy + 4, 40, 0, Math.PI*2); ctx.stroke();
-    ctx.strokeStyle = Y; ctx.beginPath(); ctx.arc(cx, cy + 4, 40, -Math.PI/2, -Math.PI/2 + Math.max(0.04, c.frac)*Math.PI*2); ctx.stroke();
-    ctx.fillStyle = BODY; ctx.beginPath(); ctx.arc(cx, cy + 4, 31, 0, Math.PI*2); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = Y; ctx.stroke();
-    ctx.lineWidth = 2; for (let i = 0; i < 4; i++){ const a = i*Math.PI/2; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a)*25, cy + 4 + Math.sin(a)*25); ctx.lineTo(cx + Math.cos(a)*29, cy + 4 + Math.sin(a)*29); ctx.stroke(); }
-    ctx.fillStyle = MINT; ctx.beginPath(); ctx.ellipse(cx - 6, cy - 30, 7, 3.5, -0.4, 0, Math.PI*2); ctx.ellipse(cx + 6, cy - 30, 7, 3.5, 0.4, 0, Math.PI*2); ctx.fill();
-    rr(ctx, cx - 3, cy - 37, 6, 7, 2); ctx.fill();
-    miniEyes(ctx, cx, cy + 4, 1, 'focus');
+  meditation(ctx, c, col){                                   // lotus
+    const petal = 'M0 0 C-22 -26 -20 -70 0 -96 C20 -70 22 -26 0 0 Z', d = shade(col, .28);
+    [[-1.2, d], [1.2, d], [-.6, col], [.6, col]].forEach(([a, f]) => { ctx.save(); ctx.translate(120, 152); ctx.rotate(a); ctx.scale(.86, .86); fillP(ctx, petal, f); ctx.restore(); });
+    ctx.save(); ctx.translate(120, 152); fillP(ctx, petal, '#CBB8FF'); ctx.restore();
+    strokeP(ctx, 'M66 168 H174', shade(col, .45), 6);
+    dot(ctx, 120, 34, 7, LIGHT);
   },
-  custom(ctx, cx, cy){
-    ctx.strokeStyle = 'rgba(93,202,165,.5)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.arc(cx, cy - 2, 40, Math.PI*1.1, Math.PI*1.3); ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy - 2, 40, Math.PI*1.7, Math.PI*1.9); ctx.stroke();
-    ctx.fillStyle = MINT; ctx.beginPath(); ctx.arc(cx, cy - 34, 4.5, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(cx - 30, cy + 20); ctx.bezierCurveTo(cx - 24, cy + 6, cx - 28, cy - 30, cx, cy - 30); ctx.bezierCurveTo(cx + 28, cy - 30, cx + 24, cy + 6, cx + 30, cy + 20); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.arc(cx, cy + 27, 6, 0, Math.PI*2); ctx.fill();
-    miniEyes(ctx, cx, cy - 4, 0.9, 'open', {col:'#0b2234', dark:true});
+  winddown(ctx, c, col){                                     // crescent moon and stars
+    ctx.save(); ctx.beginPath(); ctx.arc(110, 104, 56, 0, Math.PI*2); ctx.clip();            // crescent = big disc minus an offset disc
+    ctx.beginPath(); ctx.rect(0, 0, 240, 240); ctx.arc(138, 82, 48, 0, Math.PI*2, true); ctx.clip();
+    ctx.fillStyle = '#F2CF6B'; ctx.fillRect(0, 0, 240, 240); dot(ctx, 92, 142, 34, 'rgba(4,24,40,.12)'); ctx.restore();
+    twinkle(ctx, 168, 132, 13); twinkle(ctx, 176, 58, 9, LIGHT); twinkle(ctx, 66, 54, 7, LIGHT);
+  },
+  rest(ctx, c, col){                                         // Z z z
+    const z = (x, y, s, a) => { ctx.globalAlpha = a; strokeP(ctx, 'M' + x + ' ' + y + ' h' + s + ' l' + (-s) + ' ' + s*1.1 + ' h' + s, col, s*.26); ctx.globalAlpha = 1; };
+    z(54, 104, 60, 1); z(124, 72, 32, .8); z(164, 48, 18, .6);
+  },
+  bottle(ctx, c, col){                                       // clean bottle with sparkle
+    rr(ctx, 86, 60, 68, 112, 24); ctx.fillStyle = col; ctx.fill();
+    rr(ctx, 86, 112, 68, 20, 0); ctx.fillStyle = shade(col, .22); ctx.fill();
+    rr(ctx, 98, 32, 44, 32, 10); ctx.fillStyle = LIGHT; ctx.fill();
+    rr(ctx, 110, 22, 20, 14, 5); ctx.fillStyle = '#A9C7D3'; ctx.fill();
+    strokeP(ctx, 'M100 76 L100 150', 'rgba(255,255,255,.55)', 7);
+    twinkle(ctx, 178, 70, 13); twinkle(ctx, 60, 120, 10); twinkle(ctx, 176, 150, 7, LIGHT);
+    ctx.strokeStyle = LIGHT; ctx.lineWidth = 3.5; [[62, 74, 7], [186, 106, 5]].forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.stroke(); });
+  },
+  healing(ctx, c, col){                                      // singing bowl with sound
+    fillP(ctx, 'M56 106 H184 Q180 166 120 166 Q60 166 56 106 Z', col);
+    fillP(ctx, 'M56 106 H184 Q183 120 178 130 H62 Q57 120 56 106 Z', shade(col, .22));
+    ctx.fillStyle = LIGHT; ctx.beginPath(); ctx.ellipse(120, 106, 64, 9, 0, 0, Math.PI*2); ctx.fill();
+    rr(ctx, 100, 164, 40, 9, 4); ctx.fillStyle = shade(col, .35); ctx.fill();
+    strokeP(ctx, 'M92 82 Q120 60 148 82 M76 64 Q120 28 164 64', col, 7);
+  },
+  gratitude(ctx, c, col){
+    fillP(ctx, 'M120 168 C58 126 40 86 66 58 C90 34 114 46 120 68 C126 46 150 34 174 58 C200 86 182 126 120 168 Z', col);
+    fillP(ctx, 'M120 168 C92 149 70 130 58 110 C84 128 104 138 120 140 C136 138 156 128 182 110 C170 130 148 149 120 168 Z', shade(col, .2));
+    ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.beginPath(); ctx.ellipse(84, 78, 13, 8, -.6, 0, Math.PI*2); ctx.fill();
+    twinkle(ctx, 186, 44, 11); twinkle(ctx, 52, 40, 8, LIGHT);
+  },
+  pomodoro(ctx, c, col){                                     // tomato timer; ring = focus progress
+    dot(ctx, 120, 112, 58, '#E5484D');
+    ctx.save(); ctx.beginPath(); ctx.arc(120, 112, 58, 0, Math.PI*2); ctx.clip(); dot(ctx, 104, 140, 52, 'rgba(4,24,40,.14)'); ctx.restore();
+    dot(ctx, 120, 112, 34, 'rgba(255,255,255,.2)');
+    const f = Math.max(.08, Math.min(1, c.frac || 0));
+    ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 9; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(120, 112, 30, -Math.PI/2, -Math.PI/2 + f*Math.PI*2); ctx.stroke();
+    dot(ctx, 120, 112, 6, '#FFFFFF');
+    fillP(ctx, 'M120 58 L106 40 L120 48 L124 30 L130 48 L146 42 L134 58 Z', '#5DCAA5');
+    strokeP(ctx, 'M120 50 L122 34', '#1D9E75', 5);
+  },
+  custom(ctx, c, col){                                       // bell
+    fillP(ctx, 'M120 36 C150 36 162 62 162 96 C162 122 170 134 182 146 H58 C70 134 78 122 78 96 C78 62 90 36 120 36 Z', '#F2CF6B');
+    fillP(ctx, 'M78 112 C76 126 68 136 58 146 H182 C172 136 164 126 162 112 C150 124 90 124 78 112 Z', '#D9AE3E');
+    dot(ctx, 120, 156, 13, '#F2CF6B'); dot(ctx, 120, 30, 8, '#D9AE3E');
+    strokeP(ctx, 'M98 60 Q90 74 90 96', 'rgba(255,255,255,.55)', 7);
+    strokeP(ctx, 'M188 66 Q200 86 192 108 M48 66 Q36 86 44 108', col, 7);
   }
 };
+const ILL = {};
+Object.keys(SYM).forEach(k => { ILL[k] = (ctx, cx, cy, st, c) => { ctx.save(); ctx.translate(cx - 120, cy - 104); SYM[k](ctx, c, (HABITS[k] || {}).col || '#5DCAA5'); ctx.restore(); }; });
+const ILL_DESC = {hydration:'Glass · water level = today’s %', medication:'Capsule and tablet', eye:'Eye looking away', stretch:'Arms-up figure',
+  walk:'Walking figure', meditation:'Lotus', winddown:'Moon and stars', rest:'Z z z', bottle:'Clean bottle with sparkle',
+  healing:'Singing bowl with sound', gratitude:'Heart', pomodoro:'Tomato timer · ring = focus progress', custom:'Bell'};
+
+/* ---------- reminder card animations (version 2: tracks drive the character) ----------
+   Tracks [ms, value, easing]. Shared: bob (px), sway (rad), pulse (scale), blink (1 open, 0 shut).
+   The edition's speed stretches each loop and its bounce scales bob, sway and pulse. */
+const REM_ANIM_VERSION = 2;
+const REM_ANIM = {
+  hydration:{dur:2800, feel:'Lifts the glass, sips with happy eyes, lowers it', tracks:{sip:[[0,0],[500,1,'io'],[1500,1,'lin'],[2000,0,'io'],[2800,0,'lin']],
+    wave:[[0,0],[2800,1,'lin']], bob:[[0,0],[500,-2,'io'],[1500,-2,'lin'],[2000,0,'io']], blink:BL([[2400]])}},
+  medication:{dur:2400, feel:'The capsule hops in the hand while the clock ticks', tracks:{hop:[[0,0],[200,-7,'out'],[400,0,'in'],[560,-3,'out'],[720,0,'in']],
+    wob:[[0,0],[200,-.15,'out'],[500,.12,'io'],[800,0,'io']], hand:[[0,0],[2400,1,'lin']], blink:BL([[1700]])}},
+  eye:{dur:3600, feel:'Looks far away at the hills, back at you, blinks', tracks:{gx:[[0,-.8],[1500,-.8,'lin'],[1800,.5,'out'],[2700,.5,'lin'],[3000,-.8,'out']],
+    sun:[[0,0],[1800,1,'io'],[3600,0,'io']], blink:BL([[2200,240]])}},
+  stretch:{dur:2400, feel:'Arms reach overhead, hold, come down; a sparkle on top', tracks:{arms:[[0,0],[700,1,'out'],[1500,1,'lin'],[2100,0,'io'],[2400,0,'lin']],
+    tw:[[0,0],[700,0,'lin'],[900,1.2,'out'],[1500,0,'io']], bob:[[0,0],[700,-4,'out'],[1500,-4,'lin'],[2100,0,'io']]}},
+  walk:{dur:1000, feel:'Steady steps with arm swing and a small bounce', tracks:{legs:[[0,0],[1000,1,'lin']],
+    bob:[[0,0],[250,-2.5,'out'],[500,0,'in'],[750,-2.5,'out'],[1000,0,'in']], blink:BL([[600]])}},
+  meditation:{dur:6000, feel:'Slow breathing, the aura swells, thoughts drift away', tracks:{pulse:[[0,1],[3000,1.04,'io'],[6000,1,'io']],
+    aura:[[0,0],[3000,1,'io'],[6000,0,'io']], rise:[[0,0],[6000,1,'lin']]}},
+  winddown:{dur:5000, feel:'Sleepy eyes under the moon, stars twinkle', tracks:{pulse:[[0,1],[2500,1.03,'io'],[5000,1,'io']],
+    tw:[[0,.3],[1200,1,'io'],[2500,.3,'io'],[3700,1,'io'],[5000,.3,'io']], blink:BL([[1500,700]])}},
+  rest:{dur:5000, feel:'Eyes closed, slow breaths, z z z drifting up', tracks:{pulse:[[0,1],[2500,1.04,'io'],[5000,1,'io']], rise:[[0,0],[5000,1,'lin']]}},
+  bottle:{dur:2400, feel:'Scrubs the bottle, bubbles float up, a clean sparkle', tracks:{scrub:[[0,0],[300,1,'io'],[600,0,'io'],[900,1,'io'],[1200,0,'io'],[2400,0,'lin']],
+    rise:[[0,0],[2400,1,'lin']], tw:[[0,.3],[1300,1.2,'out'],[1900,.3,'io'],[2400,.3,'lin']], blink:BL([[1800]])}},
+  healing:{dur:1600, feel:'The heart beats softly, sound waves shimmer', tracks:{beat:[[0,1],[150,1.18,'out'],[300,1,'in'],[450,1.1,'out'],[650,1,'in'],[1600,1,'lin']],
+    tw:[[0,1],[800,.3,'io'],[1600,1,'io']]}},
+  gratitude:{dur:2400, feel:'A heart floats up and glows', tracks:{beat:[[0,1],[1200,1.12,'io'],[2400,1,'io']], float:[[0,0],[1200,-6,'io'],[2400,0,'io']],
+    tw:[[0,.3],[1200,1.2,'io'],[2400,.3,'io']]}},
+  pomodoro:{dur:3000, feel:'The timer ring fills, the timer ticks, focused eyes', tracks:{sweep:[[0,0],[1500,1,'out'],[3000,1,'lin']],
+    tick:[[0,0],[1600,0,'lin'],[1700,.1,'out'],[1800,-.1,'io'],[1900,.06,'io'],[2000,0,'io']], blink:BL([[2500]])}},
+  custom:{dur:1800, feel:'Rings the bell; sound rings go out', tracks:{swing:[[0,0],[120,.35,'out'],[300,-.3,'io'],[480,.2,'io'],[660,-.1,'io'],[860,0,'io'],[1800,0,'lin']],
+    ring:[[0,0],[120,1,'out'],[900,0,'io']]}}
+};
+const REM_ANIM_DEFAULT = JSON.parse(JSON.stringify(REM_ANIM));
+const REDUCED_MOTION = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e){ return false; } })();
+function remAnimKey(key){ return REM_ANIM[key] ? key : ((HABITS[key] || {}).ill && REM_ANIM[HABITS[key].ill] ? HABITS[key].ill : null); }
+/* Motion state of a reminder card at time tms (ms), or null for the still card. */
+const CARDS_STILL = true;                   // reminder cards are still images (the device shows fixed artwork)
+function remMotion(key, tms){
+  const k = remAnimKey(key); if (CARDS_STILL || !k || REDUCED_MOTION) return null;
+  const Q = PROFILES[PROFILE]; if (Q && Q.cardAnim === false) return null;
+  const A = REM_ANIM[k], st = typeof edStyle === 'function' ? edStyle() : {speed:1, amp:1};
+  const t = ((tms*st.speed) % A.dur + A.dur) % A.dur, m = {};
+  for (const p in A.tracks) m[p] = evalTrack(A.tracks[p], t);
+  if (m.bob != null) m.bob *= st.amp; if (m.sway != null) m.sway *= st.amp; if (m.pulse != null) m.pulse = 1 + (m.pulse - 1)*st.amp;
+  return m;
+}
 Object.keys(HABITS).forEach(k => { if (!ILL[k] && HABITS[k].ill) ILL[k] = ILL[HABITS[k].ill]; });
-const ILL_DESC = {hydration:"Glass with the eyes; water level = today's %", medication:'Capsule with the eyes and a clock', eye:'Eyes gazing at far mountains (20-20-20 rule)', stretch:'Aura stretching, arms up, happy eyes', walk:'Aura mid-stride with footprints', meditation:'Seated Aura, calm closed eyes, halo, rising breaths', bottle:'Bottle with the eyes and bubbles', healing:'Heart with content eyes and sparkles', pomodoro:'Timer dial with focused eyes; ring = focus progress', custom:'Bell with the eyes'};
 
 function tplVars(key, st){
   const plan = st.plan, done = Math.min(st.done, plan), next = Math.min(plan, done + 1), pct = Math.min(100, Math.round(st.ml/st.goal*100));
@@ -950,41 +1002,47 @@ function cardStats(key, st){                     // card text comes from the sch
   return {big:fmtTpl(c.big, v), unit:fmtTpl(c.unit, v), line2:fmtTpl(c.line2, v), done:v.done, plan:v.plan, frac, level:v.pct};
 }
 Object.keys(HABITS).forEach(k => { if (!ILL_DESC[k] && HABITS[k].ill) ILL_DESC[k] = ILL_DESC[HABITS[k].ill] + ' (shared art)'; });
-function drawIll(ctx, key, st){ ILL[key](ctx, 120, 92, st, cardStats(key, st)); }
-function drawCard(ctx, key, st, msg, tstr, show){
-  const hb = HABITS[key], c = cardStats(key, st), sh = show || showFor(key);
+function drawIll(ctx, key, st){ ILL[key](ctx, 120, 104, st, cardStats(key, st)); }
+function drawCard(ctx, key, st, msg, tstr, show, opt){
+  const hb = HABITS[key], c = cardStats(key, st), sh = show || showFor(key), art = !!(opt && opt.artOnly);   // artOnly: picture only, for firmware images
   ctx.save();
   ctx.beginPath(); ctx.arc(120, 120, 120, 0, Math.PI*2); ctx.clip();
   ctx.fillStyle = NAVY; ctx.fillRect(0, 0, 240, 240);
-  ctx.lineCap = 'round'; ctx.lineWidth = 5;
-  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.arc(120, 120, 113, 0, Math.PI*2); ctx.stroke();
-  if (c.frac > 0.005){ ctx.strokeStyle = hb.col; ctx.beginPath(); ctx.arc(120, 120, 113, -Math.PI/2, -Math.PI/2 + Math.min(1, c.frac)*Math.PI*2); ctx.stroke(); }
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   const tag = hb.tag + (tstr ? '  ' + tstr : '');      // same as firmware: "HABIT  hh:mm"
   ctx.font = '700 10px "DM Sans", sans-serif';
   if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px';
   if (ctx.measureText(tag).width > 140){ if ('letterSpacing' in ctx) ctx.letterSpacing = '0.5px'; if (ctx.measureText(tag).width > 140) ctx.font = '700 9px "DM Sans", sans-serif'; }
-  if (sh.tag){ ctx.fillStyle = hb.col; ctx.fillText(tag, 120, 36); }
+  if (sh.tag && !art){ ctx.fillStyle = hb.col; ctx.fillText(tag, 120, 30); }
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-  const textless = !sh.title && !sh.number && !sh.detail;          // no text: the illustration moves to the centre
-  if (textless){ ctx.save(); ctx.translate(0, 28); }
-  ILL[key](ctx, 120, 92, st, c);
-  if (textless) ctx.restore();
+  /* Layout, bottom up: progress dots, then the text lines; the portrait fills everything above. Its shoulders fade into the background. */
+  const dotsOn = !art && sh.dots && c.plan >= 1, lines = [];
+  if (!art && sh.title && msg) lines.push('title');
+  if (!art && sh.number && c.big) lines.push('number');
+  if (!art && sh.detail && c.line2) lines.push('detail');
+  const LH = {title:21, number:23, detail:15}, H = lines.reduce((a, l) => a + LH[l], 0);
+  const lay = art ? ['title'] : lines, layDots = art || dotsOn, LHt = lay.reduce((a, l) => a + LH[l], 0);   // art-only keeps the room the firmware writes into
+  const base = dotsOn ? 209 : 215, artTop = (!art && sh.tag) ? 38 : 14, artBot = lay.length ? (layDots ? 209 : 215) - LHt + 2 : (dotsOn ? 214 : 232);
+  const k = Math.min(lay.length ? 1 : 1.12, (artBot - artTop - 4)/150), cy = (artTop + artBot)/2;
+  const gl = ctx.createRadialGradient(120, cy, 0, 120, cy, 110*k); gl.addColorStop(0, hb.col + '38'); gl.addColorStop(1, hb.col + '00');
+  ctx.fillStyle = gl; ctx.fillRect(0, 0, 240, 240);
+  ctx.save(); ctx.translate(120, cy); ctx.scale(k, k); ctx.translate(-120, -104);
+  ILL[key](ctx, 120, 104, st, c);
+  ctx.restore();
+  if (!art && !(opt && opt.noRing)){                // progress ring on top of the picture
+    ctx.lineCap = 'round'; ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.arc(120, 120, 113, 0, Math.PI*2); ctx.stroke();
+    if (c.frac > 0.005){ ctx.strokeStyle = hb.col; ctx.beginPath(); ctx.arc(120, 120, 113, -Math.PI/2, -Math.PI/2 + Math.min(1, c.frac)*Math.PI*2); ctx.stroke(); } }
   ctx.textAlign = 'center';
-  if (sh.title && msg) fitText(ctx, msg, 120, 152, 180, 17, '700', '#EAF7F3');
-  if (sh.number){
-  ctx.font = '700 21px "DM Sans", sans-serif'; const w1 = ctx.measureText(c.big).width;
-  ctx.font = '500 12px "DM Sans", sans-serif'; const w2 = ctx.measureText(c.unit).width;
-  const x0 = 120 - (w1 + 6 + w2)/2;
-  ctx.textAlign = 'left';
-  ctx.font = '700 21px "DM Sans", sans-serif'; ctx.fillStyle = hb.col; ctx.fillText(c.big, x0, 178);
-  ctx.font = '500 12px "DM Sans", sans-serif'; ctx.fillStyle = '#8FB0B8'; ctx.fillText(c.unit, x0 + w1 + 6, 178);
-  }
-  ctx.textAlign = 'center';
-  if (sh.detail && c.line2) fitText(ctx, c.line2, 120, 196, 168, 11, '500', '#6F8F98');
-  if (sh.dots && c.plan > 1){
-    const n = Math.min(10, c.plan), sp = 11, x = 120 - (n - 1)*sp/2;
-    for (let i = 0; i < n; i++){ ctx.fillStyle = i < c.done ? hb.col : 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.arc(x + i*sp, 211, 3.2, 0, Math.PI*2); ctx.fill(); }
+  let y = base - H;
+  lines.forEach(l => { y += LH[l];
+    if (l === 'title') fitText(ctx, msg, 120, y - 2, 160, 19, '800', '#F2FBF8');
+    if (l === 'number') fitText(ctx, c.big, 120, y - 2, 140, 21, '800', hb.col);
+    if (l === 'detail') fitText(ctx, c.line2, 120, y - 3, 150, 12, '500', '#8FB0B8'); });
+  if (dotsOn){
+    const n = Math.min(10, c.plan), sp = 12.5, x = 120 - (n - 1)*sp/2;
+    for (let i = 0; i < n; i++){ ctx.beginPath(); ctx.arc(x + i*sp, 224, 3.8, 0, Math.PI*2);
+      if (i < c.done){ ctx.fillStyle = hb.col; ctx.fill(); } else { ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.fill(); } }
   }
   ctx.restore();
 }
@@ -1342,7 +1400,8 @@ function drawGallery(ts){
   });
 }
 let galLast = 0;
-function galLoop(ts){ if (ts - galLast > 1000/DISP.fps - 1){ galLast = ts; drawGallery(ts); if (typeof drawEdGallery === 'function') drawEdGallery(ts); } requestAnimationFrame(galLoop); }
+function galLoop(ts){ if (ts - galLast > 1000/DISP.fps - 1){ galLast = ts; drawGallery(ts); if (typeof drawEdGallery === 'function') drawEdGallery(ts);
+  if (window.__edReady && !CARDS_STILL && PROFILES[PROFILE].cardAnim !== false && !REDUCED_MOTION) ED_PAINTS.forEach(f => f()); } requestAnimationFrame(galLoop); }
 
 const tb = document.querySelector('#copyTable tbody');
 if (tb) Object.keys(HABITS).forEach(k => {
@@ -1591,7 +1650,9 @@ function buildSchema(){
     profiles:Object.keys(PROFILES).map(k => { const p = PROFILES[k]; return {id:k, name:p.name, tagline:p.tagline, no_nudge:!!p.noNudge, calm_miss:!!p.calmMiss,
       med_no_snooze:!!p.medNoSnooze, miss_line:p.missL1, overrides:Object.keys(p.copy).map(h => Object.assign({habit:h}, JSON.parse(JSON.stringify(p.copy[h])))),
       habits:p.habits.slice(), show:JSON.parse(JSON.stringify(p.show)), caption:Object.assign({}, p.cap), style:Object.assign({}, p.style),
-      events:Object.assign({}, p.events), signature:JSON.parse(JSON.stringify(p.signature || []))}; })
+      events:Object.assign({}, p.events), signature:JSON.parse(JSON.stringify(p.signature || [])), card_animation:p.cardAnim !== false}; }),
+    text_version:2, reminder_animations_version:REM_ANIM_VERSION,
+    reminder_animations:JSON.parse(JSON.stringify(REM_ANIM))
   };
 }
 function applySchema(sc){
@@ -1634,17 +1695,25 @@ function applySchema(sc){
     const Q = PROFILES[p.id]; if (!Q){ err.push('Unknown profile ' + p.id + '.'); return; }
     if (p.name) Q.name = p.name; Q.noNudge = !!p.no_nudge; Q.calmMiss = !!p.calm_miss; Q.medNoSnooze = !!p.med_no_snooze;
     if (p.miss_line != null) Q.missL1 = p.miss_line;
-    if (Array.isArray(p.overrides)){ Q.copy = {}; p.overrides.forEach(o => { if (!HABITS[o.habit]) return; const c = {};
+    const txtOk = sc.text_version === 2;       // older saves predate the simpler titles: keep the new defaults
+    if (txtOk && Array.isArray(p.overrides)){ Q.copy = {}; p.overrides.forEach(o => { if (!HABITS[o.habit]) return; const c = {};
       ['due','nudge','ack'].forEach(f => { if (o[f] != null) c[f] = o[f]; }); Q.copy[o.habit] = c; }); }
     if (p.tagline) Q.tagline = p.tagline;
+    if (typeof p.card_animation === 'boolean') Q.cardAnim = p.card_animation;
     if (Array.isArray(p.habits)) Q.habits = p.habits.filter(h => HABITS[h]);
-    if (p.show) Q.show = JSON.parse(JSON.stringify(p.show));
+    if (txtOk && p.show) Q.show = JSON.parse(JSON.stringify(p.show));
     Q.habits.forEach(h => { Q.show[h] = Object.assign({}, MINIMAL, Q.show[h] || {}); });
     if (p.caption) Q.cap = Object.assign({tag:false, title:true, detail:false}, p.caption);
     if (p.style) Q.style = Object.assign({}, STYLE_DEFAULT, p.style);
     if (p.events){ Q.events = {}; Object.keys(p.events).forEach(ev => { const v = p.events[ev];
       if (EV_DEFAULT[ev] && POSES[pkey(v)]) Q.events[ev] = v; else err.push('Edition ' + p.id + ': event ' + ev + ' → "' + v + '" ignored.'); }); }
   });
+  if (sc.reminder_animations && typeof sc.reminder_animations === 'object' && sc.reminder_animations_version === REM_ANIM_VERSION){
+    Object.keys(REM_ANIM).forEach(k => { const A = sc.reminder_animations[k];
+      if (A && A.dur > 0 && A.tracks && Object.values(A.tracks).every(t => Array.isArray(t) && t.length && t.every(x => Array.isArray(x) && x.length >= 2)))
+        REM_ANIM[k] = {dur:+A.dur, feel:A.feel || REM_ANIM_DEFAULT[k].feel, tracks:A.tracks};
+      else if (A) err.push('Reminder animation ' + k + ' ignored (needs dur and tracks).'); });
+  }
   applyEdition(PROFILES[sc.edition] ? sc.edition : PROFILE);
   applyRuntime();
   return err;
@@ -1955,7 +2024,12 @@ function consoleBundle(){
     return {id:e.id, label:(e.label || LABEL[k] || e.id).slice(0, 23), kind:e.kind || 'reaction', loop:!!A.loop, dur:A.dur,
             seconds:+(SECS[k] != null ? SECS[k] : A.dur/1000), builtin:!!e.builtin, pose, tracks};
   }).filter(Boolean);
+  const st = edStyle(), remA = {};
+  Object.keys(REM_ANIM).forEach(k => { const A = REM_ANIM[k]; remA[k] = {dur:Math.round(A.dur/st.speed), loop:true, feel:A.feel,
+    tracks:Object.fromEntries(Object.entries(A.tracks).map(([p, tr]) => [p, tr.map(x => { let v = x[1]; if (p === 'bob' || p === 'sway') v *= st.amp; else if (p === 'pulse') v = 1 + (v - 1)*st.amp;
+      const o = [Math.round(x[0]/st.speed), +v.toFixed(4)]; if (x[2]) o.push(x[2]); return o; })]))}; });
   return {schema:'frost.aura.anim', version:1, generator:'FROST Aura portal', created:new Date().toISOString(), edition:PROFILE,
+    card_animation:false, reminder_animations:remA, reminder_art:Object.fromEntries(Object.keys(HABITS).map(k => [k, remAnimKey(k)])),
           fps:DISP.fps, background:DISP.background, expressions, display_schema:buildSchema()};
 }
 try { window.__frostConsoleBundle = () => consoleBundle(); } catch (e){}
@@ -2084,7 +2158,8 @@ const sampleStats = k => ({done:CARD_SAMPLE[k], plan:PLAN[k], ml:1200, goal:GOAL
 const ED_PAINTS = [], ED_GAL = [];
 const TXT_MAX = 14;
 const SLOT_LABEL = {title:'Title', number:'Number', detail:'Detail', tag:'Tag', dots:'Dots'};
-const PRESETS = {minimal:['Minimal', {tag:false, title:true, number:true, detail:false, dots:true}, {tag:false, title:true, detail:false}],
+const PRESETS = {minimal:['Minimal', {tag:false, title:true, number:false, detail:false, dots:true}, {tag:false, title:true, detail:false}],
+  withnum:['Title + number', {tag:false, title:true, number:true, detail:false, dots:true}, {tag:false, title:true, detail:false}],
   title:['Title only', {tag:false, title:true, number:false, detail:false, dots:false}, {tag:false, title:true, detail:false}],
   numbers:['Numbers only', {tag:false, title:false, number:true, detail:false, dots:true}, {tag:false, title:true, detail:false}],
   none:['No text', {tag:false, title:false, number:false, detail:false, dots:false}, {tag:false, title:false, detail:false}],
@@ -2133,8 +2208,12 @@ function buildEditions(){
   sty.appendChild(mk('div', {class:'xbtns'}, mk('button', {onclick:() => { Q.style = Object.assign({}, EDITION_DEFAULTS[PROFILE].style); restyle(); buildEditions(); }}, 'Reset motion style')));
   /* text presets */
   const pr = $('edPresets'); pr.textContent = '';
+  const imgMsg = mk('span', {class:'hint', style:'margin:0 0 0 6px'});
   pr.append(mk('span', {class:'hint', style:'margin:0 4px 0 0'}, 'Text on every reminder:'), ...Object.keys(PRESETS).map(p => mk('button', {class:'tgl', onclick:() => {
     Q.habits.forEach(h => { Q.show[h] = Object.assign({}, PRESETS[p][1]); }); Q.cap = Object.assign({}, PRESETS[p][2]); changed(buildEditions); }}, PRESETS[p][0])));
+  pr.append(mk('button', {class:'primary', style:'margin-left:auto', title:'The 13 reminder pictures as 240x240 PNGs, plus each edition\u2019s cards as previewed',
+    onclick:() => downloadReminderImages(imgMsg)}, '⇩ Reminder images (.zip)'),
+    mk('button', {class:'primary', title:'RGB565 .h files for espidf_frost_v1/main/images, with this edition\u2019s titles: copy them in and rebuild', onclick:() => downloadFirmwareImages(imgMsg)}, '⇩ Firmware images (.h)'), imgMsg);
   /* reminders */
   const rem = $('edRem'); rem.textContent = ''; ED_PAINTS.length = 0;
   Q.habits.forEach((h, idx) => {
@@ -2156,6 +2235,7 @@ function buildEditions(){
     rem.appendChild(mk('div', {class:'edrow'}, cv, mk('div', {},
       mk('div', {class:'edhead'}, mk('b', {}, H.name), mk('span', {class:'pill pc'}, H.fw ? 'firmware: custom reminder' : 'firmware: ' + h),
         mk('span', {class:'hint', style:'margin:0'}, 'Number: ' + ex.big + ' ' + ex.unit),
+        ILL_DESC[h] ? mk('span', {class:'hint', style:'margin:0', title:'Picture'}, ILL_DESC[h]) : null,
         mk('button', {class:'tgl', title:'Move up', disabled:idx === 0, onclick:() => { Q.habits.splice(idx - 1, 0, Q.habits.splice(idx, 1)[0]); changed(buildEditions); fillHabitSelect(); }}, '↑'),
         mk('button', {class:'tgl', title:'Remove this reminder from the edition', onclick:() => { Q.habits.splice(idx, 1); changed(buildEditions); fillHabitSelect(); }}, '✕ Remove')),
       tgls,
@@ -2511,6 +2591,99 @@ function bleChunks(text){
 
 /* Save a text file: through the artifact viewer's downloads capability, or a plain link when opened as a local file. */
 let DL = null;
+/* Minimal ZIP (stored, no compression): enough to hand the firmware a folder of PNGs. */
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++){ let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b){ let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipStore(files){
+  const enc = new TextEncoder(), parts = [], dir = []; let off = 0;
+  files.forEach(f => { const name = enc.encode(f.name), d = f.data, crc = crc32(d);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint32(14, crc, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(h.buffer), name, d);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint32(16, crc, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    dir.push(new Uint8Array(c.buffer), name); off += 30 + name.length + d.length; });
+  const size = dir.reduce((a, x) => a + x.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...dir, new Uint8Array(e.buffer)], {type:'application/zip'});
+}
+/* Every reminder picture for every edition, 240x240 PNG: art/ = picture only (the firmware draws title and dots), card/ = the full card as previewed. */
+async function reminderImageFiles(){
+  const keep = PROFILE, files = [], cv = document.createElement('canvas'); cv.width = cv.height = 240; const ctx = cv.getContext('2d');
+  const png = () => new Promise(r => cv.toBlob(b => b.arrayBuffer().then(a => r(new Uint8Array(a))), 'image/png'));
+  const keys = Object.keys(HABITS), lines = ['FROST Aura reminder images, 240 x 240 PNG, round screen (corners outside the circle are background).',
+    'art/<reminder>.png  picture only (the same in every edition), no text, ring or dots: the firmware draws those on top (title centred, baseline y=207, 19 px bold; dots centred at y=224, r=3.8, 12.5 px apart; ring r=113, 5 px).', 'card/<edition>/<reminder>.png  the full card as previewed in that edition (title + dots).', ''];
+  for (const h of keys){ ctx.clearRect(0, 0, 240, 240); drawCard(ctx, h, sampleStats(h), '', '', null, {artOnly:true}); files.push({name:'art/' + h + '.png', data:await png()}); }
+  for (const ed of Object.keys(PROFILES)){ applyEdition(ed); const Q = PROFILES[ed];
+    lines.push(PROFILES[ed].name + ': ' + Q.habits.join(', '));
+    for (const h of Q.habits){
+      ctx.clearRect(0, 0, 240, 240); drawCard(ctx, h, sampleStats(h), copyFor(h).due[0], CARD_TIME[h] || '10:00', Q.show[h]); files.push({name:'card/' + ed + '/' + h + '.png', data:await png()}); } }
+  applyEdition(keep);
+  files.push({name:'README.txt', data:new TextEncoder().encode(lines.join('\n') + '\n')});
+  return files;
+}
+/* ---------- firmware images: RGB565 headers that replace the reminder screens in espidf_frost_v1/main/images ----------
+   Same file and array names as the firmware, so display.cpp needs no change. Screens the firmware draws text on
+   (medication) keep that area clear; the others get the title baked in. Corners outside the circle are black. */
+const FW_IMAGES = [
+  {key:'hydration',  file:'drinkwater1.h',                    sym:'drinkwater1_data',                fn:'display_show_hydration_reminder()'},
+  {key:'stretch',    file:'image_time_to_stretch_inverted.h', sym:'image_time_to_stretch_data',      fn:'display_show_stretch_reminder()'},
+  {key:'eye',        file:'rule.h',                           sym:'rule_data',                       fn:'display_show_eye_reminder()'},
+  {key:'walk',       file:'short_walk.h',                     sym:'short_walk_data',                 fn:'display_show_walk_reminder()'},
+  {key:'bottle',     file:'bottle_clean.h',                   sym:'bottle_clean_data',               fn:'display_show_bottle_clean_reminder()'},
+  {key:'meditation', file:'meditation.h',                     sym:'meditation_data',                 fn:'meditation screen'},
+  {key:'medication', file:'medication_background.h',          sym:'medication_background_data',      fn:'display_show_medication_reminder() (label drawn by firmware at y=160)', label:true}
+];
+function drawFwImage(ctx, F){
+  ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, 240, 240);
+  const h = F.key, st = sampleStats(h);
+  if (!F.label){ drawCard(ctx, h, st, copyFor(h).due[0], '', {tag:false, title:true, number:false, detail:false, dots:false}, {noRing:true}); return; }
+  const hb = HABITS[h];                                   // symbol in the upper half; firmware writes the medicine name below
+  ctx.save(); ctx.beginPath(); ctx.arc(120, 120, 120, 0, Math.PI*2); ctx.clip(); ctx.fillStyle = NAVY; ctx.fillRect(0, 0, 240, 240);
+  const g = ctx.createRadialGradient(120, 82, 0, 120, 82, 90); g.addColorStop(0, hb.col + '38'); g.addColorStop(1, hb.col + '00'); ctx.fillStyle = g; ctx.fillRect(0, 0, 240, 240);
+  ctx.translate(120, 82); ctx.scale(.74, .74); ctx.translate(-120, -104); ILL[h](ctx, 120, 104, st, cardStats(h, st)); ctx.restore();
+}
+function rgb565Header(F, data){
+  const L = ['// FROST Aura reminder screen: ' + HABITS[F.key].name + ' (' + PROFILES[PROFILE].name + ' edition)', '// Generated by the FROST Aura portal. 240x240 RGB565, used by ' + F.fn + ' with setSwapBytes(true).',
+    '#pragma once', '#include <stdint.h>', '#ifndef PROGMEM', '#define PROGMEM', '#endif', '', 'const uint16_t ' + F.sym + '[240 * 240] PROGMEM = {'];
+  let row = [];
+  for (let i = 0; i < data.length; i += 4){
+    const v = ((data[i] >> 3) << 11) | ((data[i + 1] >> 2) << 5) | (data[i + 2] >> 3);
+    row.push('0x' + v.toString(16).toUpperCase().padStart(4, '0'));
+    if (row.length === 12){ L.push('  ' + row.join(', ') + ','); row = []; }
+  }
+  if (row.length) L.push('  ' + row.join(', ') + ',');
+  L.push('};', '');
+  return L.join('\n');
+}
+async function firmwareImageFiles(){
+  const cv = document.createElement('canvas'); cv.width = cv.height = 240; const ctx = cv.getContext('2d'), enc = new TextEncoder(), files = [];
+  const png = () => new Promise(r => cv.toBlob(b => b.arrayBuffer().then(a => r(new Uint8Array(a))), 'image/png'));
+  for (const F of FW_IMAGES){ drawFwImage(ctx, F);
+    files.push({name:'main/images/' + F.file, data:enc.encode(rgb565Header(F, ctx.getImageData(0, 0, 240, 240).data))});
+    files.push({name:'preview/' + F.file.replace('.h', '.png'), data:await png()}); }
+  files.push({name:'README.txt', data:enc.encode(['FROST Aura reminder screens for espidf_frost_v1, ' + PROFILES[PROFILE].name + ' edition titles.', '',
+    'Copy main/images/*.h over the files of the same name in espidf_frost_v1/main/images, then: idf.py build flash monitor', 'Array names are unchanged, so no code change is needed. preview/ shows each screen as a PNG.', '',
+    ...FW_IMAGES.map(F => F.file + '  ->  ' + HABITS[F.key].name + (F.label ? ' (no title: the firmware draws the medicine name at y=160)' : ' · title "' + copyFor(F.key).due[0] + '"')), '',
+    'Not replaced: clock_bg.h (home clock and custom reminder), pomodoro_*_bg.h, hydration_consumption.h. Healing, wind down, gratitude and rest have no screen in the firmware yet.', ''].join('\n'))});
+  return files;
+}
+async function downloadFirmwareImages(msgEl){
+  const say = t => { if (msgEl) msgEl.textContent = t; };
+  say('Converting to RGB565…');
+  try { const files = await firmwareImageFiles(), blob = zipStore(files), name = 'frost-firmware-images-' + PROFILE + '.zip';
+    if (DL){ await DL.save({filename:name, data:blob}); say('Saved ' + name + '. Copy main/images/*.h into the firmware and rebuild.'); return files.length; }
+    if (window.claude){ say('Download not available here.'); return 0; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); say('Saved ' + name + '. Copy main/images/*.h into the firmware and rebuild.'); return files.length;
+  } catch (e){ say('Not saved (' + (e && (e.code || e.message) || 'declined') + ').'); return 0; }
+}
+async function downloadReminderImages(msgEl){
+  const say = t => { if (msgEl) msgEl.textContent = t; };
+  say('Drawing images…');
+  try { const files = await reminderImageFiles(), blob = zipStore(files), name = 'frost-reminder-images.zip';
+    if (DL){ await DL.save({filename:name, data:blob}); say('Saved ' + name + ' (' + files.length + ' files).'); return files.length; }
+    if (window.claude){ say('Download not available here.'); return 0; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); say('Saved ' + name + ' (' + files.length + ' files).'); return files.length;
+  } catch (e){ say('Not saved (' + (e && (e.code || e.message) || 'declined') + ').'); return 0; }
+}
 try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { DL = d; }, () => {}); } catch (e){}
 async function saveText(filename, text, msgEl){
   try {
@@ -2838,7 +3011,7 @@ resetDay();
 requestAnimationFrame(frame);
 requestAnimationFrame(galLoop);
 window.addEventListener('resize', () => { sctx = setupCanvas(screen, 272); galCtx.forEach(e => { e[0] = setupCanvas(e[0].canvas, 120); }); });
-window.__aura = {drawCard, drawIll, cardStats, sampleStats, HABITS, PLAN, ANIMS, animAt, cHeader, jsonOut, S: () => S, fire, tap, sip, snooze, ff, setQuiet, roughDay, idle2h, drawFace, POSES};
+window.__aura = {drawCard, drawIll, cardStats, sampleStats, HABITS, PLAN, ANIMS, animAt, cHeader, jsonOut, S: () => S, fire, tap, sip, snooze, ff, setQuiet, roughDay, idle2h, drawFace, POSES, applyEdition, PROFILES, REM_ANIM, edition:() => PROFILE};
 })();
 </script>
 </body>
