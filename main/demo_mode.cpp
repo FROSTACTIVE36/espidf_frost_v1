@@ -169,7 +169,7 @@ void start_step(uint8_t s)
         ESP_LOGI(TAG, "Demo expression: %s (%s, %u ms)", aura_expr_label(e), aura_expr_kind(e),
                  static_cast<unsigned>(step_duration_ms(s)));
     }
-    display_show_aura_face(e, 0, true, true);
+    display_show_aura_face(e, 0, true, false);
     last_face_frame_ms = now_ms();
 }
 
@@ -315,8 +315,8 @@ uint32_t journey_duration_ms(const JourneyStep& j)
 
 void journey_draw_face(const JourneyStep& j, uint32_t t, bool first)
 {
-    if (j.live >= 0 && display_show_aura_live(j.live, t, first, true)) return;
-    display_show_aura_face(j.expr, t, first, true);
+    if (j.live >= 0 && display_show_aura_live(j.live, t, first, false)) return;
+    display_show_aura_face(j.expr, t, first, false);
 }
 
 void journey_start_step(uint8_t s)
@@ -538,7 +538,7 @@ void demo_mode_update()
         {
             t %= live_show_ms + LIVE_HOLD_MS;   // replay the reaction
         }
-        if (!display_show_aura_live(live_index, t, false, true))
+        if (!display_show_aura_live(live_index, t, false, false))
         {
             ESP_LOGW(TAG, "Live expression %d is gone (new upload?)", live_index);
             demo_mode_stop();
@@ -588,7 +588,7 @@ void demo_mode_update()
     if (!step_is_card(step) && current_ms - last_face_frame_ms >= FACE_FRAME_MS)
     {
         last_face_frame_ms = current_ms;
-        display_show_aura_face(step_expr(step), static_cast<uint32_t>(elapsed), false, true);
+        display_show_aura_face(step_expr(step), static_cast<uint32_t>(elapsed), false, false);
     }
 }
 
@@ -667,7 +667,7 @@ void demo_mode_play_live()
     last_face_frame_ms = step_started_ms;
     ESP_LOGI(TAG, "Live expression: %s (%s, %u ms)", label, live_loop ? "loop" : "reaction",
              static_cast<unsigned>(live_show_ms));
-    display_show_aura_live(live_index, 0, true, true);
+    display_show_aura_live(live_index, 0, true, false);
 }
 
 void demo_mode_start_console_listener()
