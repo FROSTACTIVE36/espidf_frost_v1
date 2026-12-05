@@ -4,6 +4,7 @@
 #include <ctime>
 #include "pomodoro.hpp"
 #include "aura_types.hpp"
+#include "reminder_types.hpp"
 
 bool display_init();
 
@@ -45,6 +46,26 @@ void display_show_custom_reminder(
 void display_show_home_clock(
     time_t current_time
 );
+
+/*
+ * Home screen (portal "Home screen"): time, water today as dots and ring,
+ * next reminder pill, DND moon. display_show_home_clock() fills this from the
+ * live clock, consumption tracker and reminder engine; the demo journey
+ * passes sample states.
+ */
+struct HomeScreenState
+{
+    time_t now = 0;
+    uint32_t ml = 0;
+    uint32_t goal_ml = 0;
+    bool almost_empty = false;
+    bool dnd = false;
+    bool has_next = false;
+    ReminderType next_type = ReminderType::HYDRATION;
+    time_t next_due = 0;
+    char next_label[REMINDER_LABEL_LENGTH] = {};
+};
+void display_show_home(const HomeScreenState& state);
 void display_show_pomodoro_focus(
     uint32_t remaining_seconds,
     uint32_t total_seconds,

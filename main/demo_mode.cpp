@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <initializer_list>
 #include <vector>
 
@@ -178,6 +179,8 @@ void start_step(uint8_t s)
  *   1. every bold reminder card, hydration at 0/25/50/75/100 % water,
  *   2. four reminders start to finish (alert, card, nudge, done / snoozed /
  *      missed), with the same faces the product uses,
+ *   0. the home screen in five sample states (water, next reminder,
+ *      medicine label, Do Not Disturb, all clear),
  *   3. every eye expression; the live (portal) version when loaded,
  *      then any extra live expressions (patient edition).
  * Logs "Journey i/N: <chapter>: <name>" for each screen.
@@ -203,6 +206,7 @@ struct JourneyStep
     int live;              // live expression index, -1 = built-in
     const char* chapter;
     char name[32];
+    int home;              // home screen sample index (drawn like a still card), -1 = not home
 };
 
 std::vector<JourneyStep> journey;
@@ -221,7 +225,63 @@ JourneyStep jcard(const char* chapter, AuraCard card, uint16_t done, uint16_t pl
     j.message = message;
     j.live = -1;
     j.chapter = chapter;
+    j.home = -1;
     snprintf(j.name, sizeof(j.name), "%s", name ? name : aura_card_name(card));
+    return j;
+}
+
+/* Home screen samples on Sat 5 Dec 2026 (fixed, so the journey looks the same every run). */
+struct HomeSample
+{
+    const char* name;
+    int hour, minute;
+    uint32_t ml;
+    bool almost_empty, dnd;
+    bool has_next;
+    ReminderType type;
+    int day_offset, due_hour, due_minute;
+    const char* label;
+};
+const HomeSample HOME_SAMPLES[] = {
+    {"Morning, nothing drunk yet", 8, 5, 0, false, false, true, ReminderType::HYDRATION, 0, 8, 30, nullptr},
+    {"Afternoon, medicine next", 17, 16, 1200, false, false, true, ReminderType::MEDICATION, 0, 18, 0, "Vitamin D"},
+    {"Evening, goal reached", 19, 40, 2500, false, false, true, ReminderType::STRETCH, 0, 21, 0, nullptr},
+    {"Night, Do Not Disturb", 23, 40, 2600, false, true, true, ReminderType::MEDICATION, 1, 8, 0, "Metformin 500 mg"},
+    {"All clear, bottle almost empty", 21, 30, 1800, true, false, false, ReminderType::HYDRATION, 0, 0, 0, nullptr},
+};
+
+time_t home_sample_time(int day_offset, int hour, int minute)
+{
+    std::tm t = {};
+    t.tm_year = 2026 - 1900;
+    t.tm_mon = 11;
+    t.tm_mday = 5 + day_offset;
+    t.tm_hour = hour;
+    t.tm_min = minute;
+    t.tm_isdst = -1;
+    return std::mktime(&t);
+}
+
+void show_home_sample(int i)
+{
+    const HomeSample& h = HOME_SAMPLES[i];
+    HomeScreenState s;
+    s.now = home_sample_time(0, h.hour, h.minute);
+    s.ml = h.ml;
+    s.goal_ml = 2500;
+    s.almost_empty = h.almost_empty;
+    s.dnd = h.dnd;
+    s.has_next = h.has_next;
+    s.next_type = h.type;
+    s.next_due = home_sample_time(h.day_offset, h.due_hour, h.due_minute);
+    snprintf(s.next_label, sizeof(s.next_label), "%s", h.label ? h.label : "");
+    display_show_home(s);
+}
+
+JourneyStep jhome(int i)
+{
+    JourneyStep j = jcard("Home screen", AuraCard::HYDRATION, 0, 0, 0, "", nullptr, HOME_SAMPLES[i].name);
+    j.home = i;
     return j;
 }
 
@@ -232,6 +292,7 @@ JourneyStep jface(const char* chapter, const char* id, AuraExpr fallback)
     j.expr = fallback;
     j.live = aura_live_find(id);
     j.chapter = chapter;
+    j.home = -1;
     char label[24] = "";
     if (j.live >= 0 && aura_live_info(j.live, label, sizeof(label), nullptr, nullptr))
         snprintf(j.name, sizeof(j.name), "%s", label);
@@ -249,7 +310,9 @@ void journey_live_id(const AuraLiveExpr* e, void* ctx)
 void build_journey()
 {
     journey.clear();
-    journey.reserve(64);
+    journey.reserve(72);
+    for (int i = 0; i < static_cast<int>(sizeof(HOME_SAMPLES) / sizeof(HOME_SAMPLES[0])); ++i)
+        journey.push_back(jhome(i));
     static const char* const CARDS_CH = "Reminder cards";
     journey.push_back(jcard(CARDS_CH, AuraCard::HYDRATION, 0, 8, 0, "08:00", nullptr, "Hydration, empty glass"));
     journey.push_back(jcard(CARDS_CH, AuraCard::HYDRATION, 2, 8, 625, "10:00", nullptr, "Hydration 25%"));
@@ -327,6 +390,11 @@ void journey_start_step(uint8_t s)
     const JourneyStep& j = journey[s];
     ESP_LOGI(TAG, "Journey %u/%u: %s: %s", static_cast<unsigned>(s + 1U), static_cast<unsigned>(journey.size()),
              j.chapter, j.name);
+    if (j.home >= 0)
+    {
+        show_home_sample(j.home);
+        return;
+    }
     if (j.is_card)
     {
         AuraCardStats st{};

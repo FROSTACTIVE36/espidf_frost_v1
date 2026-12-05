@@ -44,3 +44,17 @@ std::size_t reminder_engine_get_queue_count();
 bool reminder_engine_is_ack_preview_active();
 void reminder_engine_snooze_active();
 void reminder_engine_cancel_active();
+
+/*
+ * Next scheduled reminder after now (home screen pill). Searches the rest of
+ * today, then tomorrow, with the same rules the engine fires by (days, date
+ * range, every-N-days; DND skips all but medication). label is the medicine
+ * or custom-event name, empty for the other types.
+ */
+struct NextReminder
+{
+    ReminderType type = ReminderType::HYDRATION;
+    std::time_t due = 0;
+    char label[REMINDER_LABEL_LENGTH] = {};
+};
+bool reminder_engine_next(std::time_t now, NextReminder& out);

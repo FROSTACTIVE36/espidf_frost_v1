@@ -1,6 +1,7 @@
 #include "display.hpp"
 #include "reminder_types.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -15,6 +16,11 @@
 
 #include "images/frost_logo.h"
 #include "images/clock_bg.h"
+#include "images/home_bg.h"
+#include "images/home_icons.h"
+#include "images/home_font_time.h"
+#include "images/home_font_pill.h"
+#include "reminder_engine.hpp"
 #include "images/font.h"
 #include "images/font_regular.h"
 #include "images/font_small.h"
@@ -1756,7 +1762,7 @@ static void draw_ota_full_screen_progress_arc()
     }
 }
 
-static void draw_dnd_indicator()
+[[maybe_unused]] static void draw_dnd_indicator()   // old home crescent; the new home draws its own moon
 {
     if (!dnd_indicator_enabled)
     {
@@ -1780,126 +1786,194 @@ void display_set_dnd_indicator(bool enabled)
 }
 
 /* =========================================================
- * Home clock screen
+ * Home screen (FROST Aura portal "Home screen")
+ *
+ * Same layout as the portal's drawHome(): navy background with glow and
+ * ring track (home_bg.h), water ring r 113, time y 86 (DM Sans Bold 68),
+ * water drop + dots y 136 (one dot ~250 ml, 4 to 10 dots), next-reminder
+ * pill 35,156 170x44 with a 30x30 icon (home_icons.h) and two lines of
+ * DM Sans Bold 18, DND moon y 30.
  * ========================================================= */
-void display_show_home_clock(time_t current_time)
+namespace
+{
+constexpr int HOME_TIME_BASELINE = 86 + 3 + 23;   // canvas "middle" at 89, font (ascent - descent) / 2 = 23
+constexpr int HOME_WATER_Y = 136;
+constexpr int HOME_PILL_X = 35, HOME_PILL_Y = 156, HOME_PILL_W = 170, HOME_PILL_H = 44;
+constexpr int HOME_TEXT_X = HOME_PILL_X + 50;
+constexpr int HOME_TEXT_W = HOME_PILL_X + HOME_PILL_W - 12 - HOME_TEXT_X;
+constexpr int HOME_LINE1_BASELINE = HOME_PILL_Y + 12 + 6;   // canvas "middle" + 6
+constexpr int HOME_LINE2_BASELINE = HOME_PILL_Y + 32 + 6;
+constexpr int HOME_RING_R = 113, HOME_RING_HALF = 2;   // 5 px stroke
+
+uint16_t home_rgb(uint32_t hex)
+{
+    return lgfx::color565((hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF);
+}
+
+const char* home_type_name(ReminderType t)
+{
+    switch (t)
+    {
+    case ReminderType::HYDRATION: return "Hydrate";
+    case ReminderType::STRETCH: return "Stretch";
+    case ReminderType::EYE: return "Eye break";
+    case ReminderType::WALK: return "Walk";
+    case ReminderType::MEDITATION: return "Meditate";
+    case ReminderType::MEDICATION: return "Medicine";
+    case ReminderType::CUSTOM: return "Reminder";
+    case ReminderType::BOTTLE_CLEAN: return "Rinse bottle";
+    default: return "Reminder";
+    }
+}
+
+uint32_t home_accent(ReminderType t)
+{
+    switch (t)
+    {
+    case ReminderType::HYDRATION:
+    case ReminderType::BOTTLE_CLEAN: return 0x29ABE2;
+    case ReminderType::MEDITATION: return 0xB49CF2;
+    case ReminderType::MEDICATION: return 0xF2A65A;
+    default: return 0x5DCAA5;
+    }
+}
+
+/* Draw text left-aligned on a baseline, cut with ".." to fit max_w (portal homeFit). */
+void home_fit_text(const char* text, int x, int y, int max_w, uint16_t color)
+{
+    char buf[REMINDER_LABEL_LENGTH + 4];
+    std::snprintf(buf, sizeof(buf), "%s", text);
+    if (screen.textWidth(buf) > max_w)
+    {
+        size_t n = std::strlen(buf);
+        while (n > 0)
+        {
+            buf[--n] = '\0';
+            char probe[sizeof(buf) + 4];
+            std::snprintf(probe, sizeof(probe), "%s..", buf);
+            if (screen.textWidth(probe) <= max_w) break;
+        }
+        std::strncat(buf, "..", sizeof(buf) - std::strlen(buf) - 1);
+    }
+    screen.setTextColor(color);
+    screen.drawString(buf, x, y);
+}
+
+/* "in 44 min" / "at 18:30" / "Tue 09:00" (portal homeWhen). */
+void home_when_text(time_t now, time_t due, char* out, size_t len)
+{
+    const double secs = std::difftime(due, now);
+    const long wait = secs <= 0 ? 0 : static_cast<long>((secs + 59) / 60);
+    std::tm n = {}, d = {};
+    localtime_r(&now, &n);
+    localtime_r(&due, &d);
+    const bool same_day = n.tm_year == d.tm_year && n.tm_yday == d.tm_yday;
+    static const char* const DAYS[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    if (wait <= 0) std::snprintf(out, len, "Now");
+    else if (same_day && wait < 60) std::snprintf(out, len, "in %ld min", wait);
+    else if (same_day) std::snprintf(out, len, "at %02d:%02d", d.tm_hour, d.tm_min);
+    else std::snprintf(out, len, "%s %02d:%02d", DAYS[d.tm_wday % 7], d.tm_hour, d.tm_min);
+}
+}  // namespace
+
+void display_show_home(const HomeScreenState& s)
 {
     if (!display_ready || !sprite_ready)
     {
         return;
     }
 
-    struct tm time_info = {};
-
-    localtime_r(
-        &current_time,
-        &time_info
-    );
-
-    // Draw background wallpaper
     screen.setSwapBytes(true);
+    screen.pushImage(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, home_bg_data);
 
-    screen.pushImage(
-        0,
-        0,
-        DISPLAY_WIDTH,
-        DISPLAY_HEIGHT,
-        clock_bg_data
-    );
-
-    // Blink ":" every second
-    char time_text[6];
-
-    if ((time_info.tm_sec % 2) == 0)
+    // Water ring: from 12 o'clock, clockwise, share of today's goal.
+    const uint32_t goal = s.goal_ml;
+    if (s.ml > 0 && goal > 0)
     {
-        snprintf(
-            time_text,
-            sizeof(time_text),
-            "%02d:%02d",
-            time_info.tm_hour,
-            time_info.tm_min
-        );
+        const float frac = std::min(1.0f, static_cast<float>(s.ml) / static_cast<float>(goal));
+        screen.fillArc(120, 120, HOME_RING_R - HOME_RING_HALF, HOME_RING_R + HOME_RING_HALF,
+                       270.0f, 270.0f + frac * 360.0f, home_rgb(0x29ABE2));
+    }
+
+    // Water today: a drop, then one dot per ~250 ml of the goal.
+    {
+        static constexpr int DOT_ML = 250, DOTS_MIN = 4, DOTS_MAX = 10;
+        static constexpr int DW = 14, GAP = 10, PITCH = 15, R = 5;
+        int n = DOTS_MIN * 2;
+        int filled = 0;
+        if (goal > 0)
+        {
+            n = std::max(DOTS_MIN, std::min(DOTS_MAX, static_cast<int>((goal + DOT_ML / 2) / DOT_ML)));
+            filled = std::min(n, static_cast<int>((static_cast<uint64_t>(s.ml) * n) / goal));
+        }
+        const int x0 = 120 - (DW + GAP + (n - 1) * PITCH + 2 * R) / 2;
+        const int y = HOME_WATER_Y;
+        const uint16_t drop = home_rgb(s.almost_empty ? 0xF2A65A : 0x29ABE2);
+        screen.fillSmoothCircle(x0 + DW / 2, y + 3, DW / 2, drop);
+        screen.fillTriangle(x0, y + 2, x0 + DW - 1, y + 2, x0 + DW / 2, y - 11, drop);
+        for (int i = 0; i < n; ++i)
+        {
+            screen.fillSmoothCircle(x0 + DW + GAP + R + i * PITCH, y + 1, R,
+                                    home_rgb(i < filled ? 0x29ABE2 : 0x1E3E54));
+        }
+    }
+
+    // Time, the colon blinks to a dot every other second.
+    {
+        std::tm t = {};
+        localtime_r(&s.now, &t);
+        char text[8];
+        std::snprintf(text, sizeof(text), (t.tm_sec % 2) ? "%02d.%02d" : "%02d:%02d", t.tm_hour, t.tm_min);
+        screen.loadFont(home_font_time);
+        screen.setTextSize(1);
+        screen.setTextDatum(lgfx::textdatum_t::baseline_center);
+        screen.setTextColor(TFT_WHITE);
+        screen.drawString(text, 120, HOME_TIME_BASELINE);
+        screen.unloadFont();
+    }
+
+    // Next reminder pill.
+    screen.fillSmoothRoundRect(HOME_PILL_X, HOME_PILL_Y, HOME_PILL_W, HOME_PILL_H, HOME_PILL_H / 2, home_rgb(0x0C2B40));
+    screen.loadFont(home_font_pill);
+    screen.setTextSize(1);
+    screen.setTextDatum(lgfx::textdatum_t::baseline_left);
+    if (!s.has_next)
+    {
+        const int cx = HOME_PILL_X + 25, cy = HOME_PILL_Y + HOME_PILL_H / 2;
+        const uint16_t green = home_rgb(0x5DCAA5);
+        screen.drawWideLine(cx - 7, cy, cx - 2, cy + 5, 1.5f, green);
+        screen.drawWideLine(cx - 2, cy + 5, cx + 8, cy - 6, 1.5f, green);
+        // Fixed words: drawn whole ("No reminders" runs ~5 px into the pill's right padding in DM Sans).
+        screen.setTextColor(TFT_WHITE);
+        screen.drawString("All clear", HOME_TEXT_X, HOME_LINE1_BASELINE);
+        screen.setTextColor(home_rgb(0x8FB0B8));
+        screen.drawString("No reminders", HOME_TEXT_X, HOME_LINE2_BASELINE);
     }
     else
     {
-        snprintf(
-            time_text,
-            sizeof(time_text),
-            "%02d.%02d",
-            time_info.tm_hour,
-            time_info.tm_min
-        );
+        const int icon = static_cast<int>(s.next_type);
+        if (icon >= 0 && icon < HOME_ICON_COUNT)
+        {
+            screen.pushImage(HOME_PILL_X + 10, HOME_PILL_Y + (HOME_PILL_H - HOME_ICON_SIZE) / 2,
+                             HOME_ICON_SIZE, HOME_ICON_SIZE, home_icon_data[icon]);
+        }
+        const bool use_label = (s.next_type == ReminderType::MEDICATION || s.next_type == ReminderType::CUSTOM) &&
+                               s.next_label[0];
+        home_fit_text(use_label ? s.next_label : home_type_name(s.next_type), HOME_TEXT_X, HOME_LINE1_BASELINE,
+                      HOME_TEXT_W, TFT_WHITE);
+        char when[24];
+        home_when_text(s.now, s.next_due, when, sizeof(when));
+        home_fit_text(when, HOME_TEXT_X, HOME_LINE2_BASELINE, HOME_TEXT_W, home_rgb(home_accent(s.next_type)));
     }
-
-    static const char* WEEKDAYS[] =
-    {
-        "SUN", "MON", "TUE", "WED",
-        "THU", "FRI", "SAT"
-    };
-
-    char date_text[16] = {};
-    std::snprintf(
-        date_text,
-        sizeof(date_text),
-        "%s %02d/%02d",
-        WEEKDAYS[time_info.tm_wday],
-        time_info.tm_mday,
-        time_info.tm_mon + 1
-    );
-
-    screen.loadFont(font);
-
-    screen.setTextDatum(
-        lgfx::textdatum_t::middle_center
-    );
-
-    screen.setTextColor(TFT_WHITE);
-    screen.setTextSize(1);
-
-    screen.drawString(
-        time_text,
-        CLOCK_CENTER_X,
-        CLOCK_CENTER_Y - 40
-    );
-
     screen.unloadFont();
 
-    /*
-     * Dynamic Home heading. The clock background remains unchanged;
-     * FROST is rendered at runtime using font_regular.
-     */
-   // screen.loadFont(font_regular);
-    //screen.setTextDatum(lgfx::textdatum_t::middle_center);
-    //screen.setTextColor(TFT_WHITE);
-    //screen.setTextSize(1);
-    //screen.drawString("FROST", CLOCK_CENTER_X, 45);
-    //screen.unloadFont();
-
-    screen.loadFont(font_small);
-    screen.setTextDatum(lgfx::textdatum_t::middle_center);
-    screen.setTextColor(TFT_WHITE);
-    screen.setTextSize(1);
-    screen.drawString(date_text, CLOCK_CENTER_X, CLOCK_CENTER_Y-5 );
-
-    char hydration_text[32] = {};
-    if (consumption_tracker_bottle_almost_empty())
+    // Do Not Disturb moon.
+    if (s.dnd)
     {
-        std::snprintf(hydration_text, sizeof(hydration_text), "Almost empty");
+        screen.fillSmoothCircle(120, 30, 8, TFT_WHITE);
+        screen.fillSmoothCircle(125, 27, 8, home_rgb(0x041828));
     }
-    else
-    {
-        std::snprintf(
-            hydration_text,
-            sizeof(hydration_text),
-            "%.3g/%.3g L",
-            static_cast<double>(consumption_tracker_daily_consumed_ml()) / 1000.0,
-            static_cast<double>(consumption_tracker_daily_goal_ml()) / 1000.0
-        );
-    }
-    screen.drawString(hydration_text, CLOCK_CENTER_X, CLOCK_CENTER_Y + 15);
-    screen.unloadFont();
 
-    draw_dnd_indicator();
     draw_ota_full_screen_progress_arc();
     draw_action_log_overlay();
 
@@ -1916,6 +1990,43 @@ void display_show_home_clock(time_t current_time)
 
     normal_reminder_visible = false;
     boot_transition_pending = false;
+}
+
+void display_show_home_clock(time_t current_time)
+{
+    HomeScreenState s;
+    s.now = current_time;
+    s.ml = consumption_tracker_daily_consumed_ml();
+    s.goal_ml = consumption_tracker_daily_goal_ml();
+    s.almost_empty = consumption_tracker_bottle_almost_empty();
+    s.dnd = dnd_indicator_enabled;
+    NextReminder next;
+    if (reminder_engine_next(current_time, next))
+    {
+        s.has_next = true;
+        s.next_type = next.type;
+        s.next_due = next.due;
+        std::snprintf(s.next_label, sizeof(s.next_label), "%s", next.label);
+    }
+
+    // Log the pill's reminder when it changes, so the schedule can be checked from the serial log.
+    static time_t logged_due = -1;
+    static int logged_type = -1;
+    const int type_now = s.has_next ? static_cast<int>(s.next_type) : -2;
+    if (s.next_due != logged_due || type_now != logged_type)
+    {
+        logged_due = s.next_due;
+        logged_type = type_now;
+        std::tm d = {};
+        localtime_r(&s.next_due, &d);
+        if (s.has_next)
+            ESP_LOGI(TAG, "HOME next: %s %s%s%s %04d-%02d-%02d %02d:%02d", home_type_name(s.next_type),
+                     s.next_label[0] ? "(" : "", s.next_label, s.next_label[0] ? ")" : "",
+                     d.tm_year + 1900, d.tm_mon + 1, d.tm_mday, d.tm_hour, d.tm_min);
+        else
+            ESP_LOGI(TAG, "HOME next: none (all clear)");
+    }
+    display_show_home(s);
 }
 
 /* =========================================================

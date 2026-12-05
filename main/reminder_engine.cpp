@@ -1,6 +1,7 @@
 #include "reminder_engine.hpp"
 
 #include <array>
+#include <cstdio>
 #include <cstring>
 
 #include "esp_log.h"
@@ -990,6 +991,126 @@ static void update_custom(const std::tm& time_info)
             break;
         }
     }
+}
+
+/* ---------- Next reminder for the home screen ----------
+ * Same rules as the update_* functions above; earliest time wins, ties go to
+ * the first type checked (hydration, stretch, eye, walk, meditation,
+ * medication, custom, bottle), as in the portal's home preview. */
+namespace
+{
+struct NextSearch
+{
+    std::tm day = {};
+    int from_minute = 0;
+    int best_minute = 24 * 60;
+    bool found = false;
+    NextReminder* out = nullptr;
+};
+
+void next_consider(NextSearch& s, ReminderType type, int hour, int minute, const char* label)
+{
+    const int m = minutes_from_midnight(hour, minute);
+    if (m < s.from_minute || m >= s.best_minute) return;
+    if (dnd_enabled && type != ReminderType::MEDICATION) return;
+    s.best_minute = m;
+    s.found = true;
+    s.out->type = type;
+    std::tm t = s.day;
+    t.tm_hour = hour;
+    t.tm_min = minute;
+    t.tm_sec = 0;
+    t.tm_isdst = -1;
+    s.out->due = std::mktime(&t);
+    std::snprintf(s.out->label, sizeof(s.out->label), "%s", label ? label : "");
+}
+
+void next_search_day(NextSearch& s)
+{
+    const std::tm& d = s.day;
+    static const ReminderType STANDARD[] = {
+        ReminderType::HYDRATION, ReminderType::STRETCH, ReminderType::EYE, ReminderType::WALK};
+    for (ReminderType type : STANDARD)
+    {
+        const int index = standard_type_to_index(type);
+        if (index < 0) continue;
+        const ReminderConfig& c = standard_configs[index];
+        if (!c.enabled || !day_allowed(c.day_mask, d.tm_wday) || !valid_date(c.start_date) ||
+            !valid_date(c.end_date) || !date_inside_range(d, c.start_date, c.end_date))
+            continue;
+        for (std::size_t i = 0; i < c.absolute_time_count; ++i)
+            next_consider(s, type, c.absolute_times[i].hour, c.absolute_times[i].minute, nullptr);
+    }
+
+    const MeditationConfig& me = meditation_config;
+    if (me.enabled && day_allowed(me.day_mask, d.tm_wday) && valid_date(me.start_date) &&
+        valid_date(me.end_date) && date_inside_range(d, me.start_date, me.end_date))
+    {
+        for (std::size_t i = 0; i < me.time_count; ++i)
+            next_consider(s, ReminderType::MEDITATION, me.times[i].start.hour, me.times[i].start.minute, nullptr);
+    }
+
+    if (medication_config.enabled)
+    {
+        for (std::size_t mi = 0; mi < medication_config.medicine_count; ++mi)
+        {
+            const MedicationItem& x = medication_config.medicines[mi];
+            if (!x.enabled || !date_inside_range(d, x.start_date, x.end_date) || !day_allowed(x.day_mask, d.tm_wday))
+                continue;
+            for (std::size_t k = 0; k < x.dose_count; ++k)
+                next_consider(s, ReminderType::MEDICATION, x.doses[k].hour, x.doses[k].minute, x.label);
+        }
+    }
+
+    if (custom_config.enabled)
+    {
+        for (std::size_t ei = 0; ei < custom_config.event_count; ++ei)
+        {
+            const CustomEvent& e = custom_config.events[ei];
+            if (!day_allowed(e.day_mask, d.tm_wday) || !valid_date(e.start_date) || !valid_date(e.end_date) ||
+                !date_inside_range(d, e.start_date, e.end_date))
+                continue;
+            for (std::size_t i = 0; i < e.time_count; ++i)
+                next_consider(s, ReminderType::CUSTOM, e.times[i].hour, e.times[i].minute, e.label);
+        }
+    }
+
+    const BottleCleanConfig& b = bottle_clean_config;
+    if (b.enabled && b.interval_days > 0 && valid_date(b.start_date) && valid_date(b.end_date) &&
+        date_inside_range(d, b.start_date, b.end_date))
+    {
+        const int64_t elapsed =
+            calendar_day_number(d.tm_year + 1900, static_cast<unsigned>(d.tm_mon + 1),
+                                static_cast<unsigned>(d.tm_mday)) -
+            calendar_day_number(b.start_date.year, b.start_date.month, b.start_date.day);
+        if (elapsed >= 0 && elapsed % b.interval_days == 0)
+            next_consider(s, ReminderType::BOTTLE_CLEAN, b.time.hour, b.time.minute, nullptr);
+    }
+}
+}  // namespace
+
+bool reminder_engine_next(std::time_t now, NextReminder& out)
+{
+    NextSearch s;
+    s.out = &out;
+    localtime_r(&now, &s.day);
+    s.from_minute = minutes_from_midnight(s.day.tm_hour, s.day.tm_min) + 1;
+    next_search_day(s);
+    if (s.found) return true;
+
+    // Nothing left today: tomorrow from midnight (noon keeps mktime clear of DST edges).
+    std::tm tomorrow = s.day;
+    tomorrow.tm_mday += 1;
+    tomorrow.tm_hour = 12;
+    tomorrow.tm_min = 0;
+    tomorrow.tm_sec = 0;
+    tomorrow.tm_isdst = -1;
+    const std::time_t t = std::mktime(&tomorrow);
+    localtime_r(&t, &s.day);
+    s.from_minute = 0;
+    s.best_minute = 24 * 60;
+    next_search_day(s);
+    return s.found;
 }
 
 void reminder_engine_init()

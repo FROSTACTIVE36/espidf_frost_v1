@@ -234,6 +234,25 @@ details.req>summary{cursor:pointer}
     </div>
   </section>
 
+  <h2>Home screen</h2>
+  <p class="lede">What Aura shows between reminders: the time, water today as dots (filled = drunk, dim = still to drink) and the next reminder from the device schedule.</p>
+  <section class="sim" aria-label="Home screen">
+    <div class="screen-wrap">
+      <div class="bezel"><canvas id="homeCv" width="272" height="272" style="width:272px;height:272px" aria-label="Home screen preview: time, water today and next reminder"></canvas></div>
+    </div>
+    <div class="controls">
+      <div class="fgrid">
+        <label class="fld chk"><input type="checkbox" id="homeLive" checked> <span>Live clock</span></label>
+        <label class="fld chk"><input type="checkbox" id="homeDnd"> <span>Do Not Disturb</span></label>
+        <label class="fld"><span>Date</span><input type="date" id="homeDate"></label>
+        <label class="fld"><span>Time</span><input type="time" id="homeTime"></label>
+        <label class="fld wide"><span>Water today <b id="homeWaterV"></b></span><input type="range" id="homeWater" min="0" max="3000" step="50" value="1200"></label>
+      </div>
+      <p class="hint" id="homeNext" aria-live="polite"></p>
+      <p class="hint">The next reminder is worked out from the device schedule in <i>Firmware traceability → Device config</i>, using the firmware's rules (days, date range, every-N-days, Do Not Disturb). One dot is about 250 ml (4 to 10 dots). The device uses the same DM Sans Bold, built in as fonts.</p>
+    </div>
+  </section>
+
   <h2>Editions</h2>
   <p class="lede">One complete animation set and reminder list per edition. Switch text lines on or off per reminder.</p>
   <section class="editor edsec" aria-label="Editions">
@@ -2660,9 +2679,12 @@ async function firmwareImageFiles(){
   for (const F of FW_IMAGES){ drawFwImage(ctx, F);
     files.push({name:'main/images/' + F.file, data:enc.encode(rgb565Header(F, ctx.getImageData(0, 0, 240, 240).data))});
     files.push({name:'preview/' + F.file.replace('.h', '.png'), data:await png()}); }
+  homeFirmwareHeaders().forEach(f => files.push({name:f.name, data:enc.encode(f.text)}));
+  { drawHome(ctx, new Date(2026, 11, 5, 17, 16, 0), {ml:1200, goal:GOAL_ML}); files.push({name:'preview/home.png', data:await png()}); }
   files.push({name:'README.txt', data:enc.encode(['FROST Aura reminder screens for espidf_frost_v1, ' + PROFILES[PROFILE].name + ' edition titles.', '',
     'Copy main/images/*.h over the files of the same name in espidf_frost_v1/main/images, then: idf.py build flash monitor', 'Array names are unchanged, so no code change is needed. preview/ shows each screen as a PNG.', '',
     ...FW_IMAGES.map(F => F.file + '  ->  ' + HABITS[F.key].name + (F.label ? ' (no title: the firmware draws the medicine name at y=160)' : ' · title "' + copyFor(F.key).due[0] + '"')), '',
+    'home_bg.h + home_icons.h  ->  Home screen (new files): needs the firmware branch feature/home-screen-v2 (display.cpp, reminder_engine.*).', '',
     'Not replaced: clock_bg.h (home clock and custom reminder), pomodoro_*_bg.h, hydration_consumption.h. Healing, wind down, gratitude and rest have no screen in the firmware yet.', ''].join('\n'))});
   return files;
 }
@@ -3009,6 +3031,147 @@ trOverview();
 
 resetDay();
 requestAnimationFrame(frame);
+/* ---------- Home screen: time, day, water today and the next reminder ----------
+   Same layout as display_show_home_clock() in the firmware (feature/home-screen-v2):
+   DND moon y 30 · time y 86 (DM Sans Bold 68) · water drop + dots y 136 · next-reminder pill y 156-200 (DM Sans Bold 18) · water ring r 113.
+   The next reminder comes from the device schedule (Firmware traceability → device config), with the firmware's rules. */
+const HOME = {timeY:86, waterY:136, pill:[35, 156, 170, 44], dotMl:250, dotsMin:4, dotsMax:10, ring:113, pillCol:'#0C2B40', glow:'#1D9E75'};
+const HOME_ICON_ORDER = ['hydration', 'stretch', 'eye', 'walk', 'meditation', 'medication', 'custom', 'bottle'];   // = firmware ReminderType order
+const HOME_NAME = {hydration:'Hydrate', stretch:'Stretch', eye:'Eye break', walk:'Walk', meditation:'Meditate', medication:'Medicine', custom:'Reminder', bottle:'Rinse bottle'};
+const HOME_ACCENT = {hydration:'#29ABE2', bottle:'#29ABE2', meditation:'#B49CF2', medication:'#F2A65A'};
+function homeUpcoming(now, dnd){
+  cfgLoad();
+  let R = {};
+  try { const a = fwApply(CFG); R = (a && a.applied && a.applied.reminders) || {}; } catch (e){ R = {}; }
+  const dayOk = (days, d) => !days || days === 'every day' || days.split(',').includes(DAYN[d.getDay()]);
+  const num = s => s ? +String(s).replace(/-/g, '') : null;
+  const inRange = (from, to, d) => { const k = d.getFullYear()*10000 + (d.getMonth() + 1)*100 + d.getDate(), a = num(from), b = num(to); return (a == null || k >= a) && (b == null || k <= b); };
+  let best = null, bestMin = 1440;
+  const consider = (d, fromMin, type, hhmm, label) => {
+    const [h, m] = String(hhmm).split(':').map(Number), mm = h*60 + m;
+    if (!(mm >= fromMin) || mm >= bestMin || (dnd && type !== 'medication')) return;
+    bestMin = mm; best = {type, due:new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m), label:label || ''};
+  };
+  const searchDay = (d, fromMin) => {
+    STD.forEach(n => { const c = R[n]; if (c && c.enabled && dayOk(c.days, d) && inRange(c.from, c.to, d)) c.times.forEach(t => consider(d, fromMin, n, t)); });
+    const me = R.meditation; if (me && me.enabled && dayOk(me.days, d)) (me.windows || []).forEach(w => consider(d, fromMin, 'meditation', w.split('-')[0]));
+    const md = R.medication; if (md && md.enabled) (md.medicines || []).forEach(x => { if (x.enabled && inRange(x.from, x.to, d) && dayOk(x.days, d)) x.doses.forEach(t => consider(d, fromMin, 'medication', t, x.label)); });
+    const cu = R.custom; if (cu && cu.enabled) (cu.events || []).forEach(e => { if (dayOk(e.days, d)) e.times.forEach(t => consider(d, fromMin, 'custom', t, e.label)); });
+    const b = R.bottle_clean; if (b && b.enabled && b.from && inRange(b.from, b.to, d)){
+      const [y, mo, dd] = b.from.split('-').map(Number), el = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(y, mo - 1, dd))/864e5);
+      if (el >= 0 && el % b.every_days === 0) consider(d, fromMin, 'bottle', b.time); }
+  };
+  searchDay(now, now.getHours()*60 + now.getMinutes() + 1);
+  if (!best){ bestMin = 1440; searchDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12), 0); }
+  return best;
+}
+function homeWhen(next, now){
+  const wait = Math.ceil((next.due - now)/60000), same = next.due.toDateString() === now.toDateString(), hm = t2s(next.due);
+  return wait <= 0 ? 'Now' : same && wait < 60 ? 'in ' + wait + ' min' : same ? 'at ' + hm : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][next.due.getDay()] + ' ' + hm;
+}
+const t2s = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+function drawHomeBg(ctx){                      // = images/home_bg.h
+  ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, 240, 240);
+  ctx.save(); ctx.beginPath(); ctx.arc(120, 120, 120, 0, Math.PI*2); ctx.clip();
+  ctx.fillStyle = '#041828'; ctx.fillRect(0, 0, 240, 240);
+  const g = ctx.createRadialGradient(120, 104, 0, 120, 104, 112); g.addColorStop(0, HOME.glow + '33'); g.addColorStop(1, HOME.glow + '00');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 240, 240);
+  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(120, 120, HOME.ring, 0, Math.PI*2); ctx.stroke();
+  ctx.restore();
+}
+function drawHomeIcon(ctx, key, x, y, s){      // one 30 x 30 icon of images/home_icons.h, on the pill colour
+  ctx.save(); ctx.fillStyle = HOME.pillCol; ctx.fillRect(x, y, s, s);
+  ctx.beginPath(); ctx.rect(x, y, s, s); ctx.clip();
+  const k = s/176; ctx.translate(x + s/2, y + s/2); ctx.scale(k, k); ctx.translate(-120, -100);
+  ILL[key](ctx, 120, 104, null, cardStats(key, sampleStats(key)));
+  ctx.restore();
+}
+function homeFit(ctx, text, max){
+  if (ctx.measureText(text).width <= max) return text;
+  let t = text; while (t.length && ctx.measureText(t + '..').width > max) t = t.slice(0, -1);
+  return t + '..';
+}
+function drawHome(ctx, now, o){
+  o = o || {};
+  drawHomeBg(ctx);
+  const goal = o.goal || GOAL_ML, ml = Math.max(0, o.ml || 0);
+  if (ml > 0){ ctx.strokeStyle = '#29ABE2'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(120, 120, HOME.ring, -Math.PI/2, -Math.PI/2 + Math.min(1, ml/goal)*Math.PI*2); ctx.stroke(); }
+  ctx.textBaseline = 'middle';
+  { // water today: a drop, then one dot per part of the goal (filled = drunk, dim = still to drink)
+    const n = goal > 0 ? Math.max(HOME.dotsMin, Math.min(HOME.dotsMax, Math.floor((goal + HOME.dotMl/2)/HOME.dotMl))) : HOME.dotsMin*2;
+    const filled = goal > 0 ? Math.min(n, Math.floor(ml*n/goal)) : 0, DW = 14, GAP = 10, PITCH = 15, R = 5;
+    const x0 = 120 - Math.floor((DW + GAP + (n - 1)*PITCH + 2*R)/2), y = HOME.waterY;
+    ctx.fillStyle = o.almostEmpty ? '#F2A65A' : '#29ABE2';
+    ctx.beginPath(); ctx.arc(x0 + DW/2, y + 3, DW/2, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x0, y + 2); ctx.lineTo(x0 + DW - 1, y + 2); ctx.lineTo(x0 + DW/2, y - 11); ctx.fill();
+    for (let i = 0; i < n; i++){ ctx.fillStyle = i < filled ? '#29ABE2' : '#1E3E54'; ctx.beginPath(); ctx.arc(x0 + DW + GAP + R + i*PITCH, y + 1, R, 0, Math.PI*2); ctx.fill(); }
+  }
+  ctx.textAlign = 'center'; ctx.font = '700 68px "DM Sans", sans-serif'; ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(t2s(now).replace(':', now.getSeconds() % 2 ? '.' : ':'), 120, HOME.timeY + 3);
+  const [px, py, pw, ph] = HOME.pill, tx = px + 50, tw = px + pw - 12 - tx;
+  rr(ctx, px, py, pw, ph, ph/2); ctx.fillStyle = HOME.pillCol; ctx.fill();
+  const next = homeUpcoming(now, o.dnd);
+  ctx.textAlign = 'left'; ctx.font = '700 18px "DM Sans", sans-serif';
+  if (!next){
+    const cx = px + 25, cy = py + ph/2; ctx.strokeStyle = '#5DCAA5'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(cx - 7, cy); ctx.lineTo(cx - 2, cy + 5); ctx.lineTo(cx + 8, cy - 6); ctx.stroke();
+    ctx.fillStyle = '#FFFFFF'; ctx.fillText('All clear', tx, py + 12); ctx.fillStyle = '#8FB0B8'; ctx.fillText('No reminders', tx, py + 32);
+  } else {
+    drawHomeIcon(ctx, next.type, px + 10, py + (ph - 30)/2, 30);
+    const name = (next.type === 'medication' || next.type === 'custom') && next.label ? next.label : HOME_NAME[next.type];
+    ctx.fillStyle = '#FFFFFF'; ctx.fillText(homeFit(ctx, name, tw), tx, py + 12);
+    ctx.fillStyle = HOME_ACCENT[next.type] || '#5DCAA5'; ctx.fillText(homeFit(ctx, homeWhen(next, now), tw), tx, py + 32);
+  }
+  if (o.dnd){ ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(120, 30, 8, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = '#041828'; ctx.beginPath(); ctx.arc(125, 27, 8, 0, Math.PI*2); ctx.fill(); }
+  ctx.textBaseline = 'alphabetic';
+  return next;
+}
+/* Firmware files: images/home_bg.h and images/home_icons.h */
+function rgb565Rows(data, L){
+  let row = [];
+  for (let i = 0; i < data.length; i += 4){
+    row.push('0x' + (((data[i] >> 3) << 11) | ((data[i + 1] >> 2) << 5) | (data[i + 2] >> 3)).toString(16).toUpperCase().padStart(4, '0'));
+    if (row.length === 12){ L.push('  ' + row.join(', ') + ','); row = []; }
+  }
+  if (row.length) L.push('  ' + row.join(', ') + ',');
+}
+function homeFirmwareHeaders(){
+  const out = [], head = (what, use) => ['// FROST Aura Home screen: ' + what, '// Generated by the FROST Aura portal. RGB565, drawn by ' + use + ' with setSwapBytes(true).', '#pragma once', '#include <stdint.h>', '#ifndef PROGMEM', '#define PROGMEM', '#endif', ''];
+  const cv = document.createElement('canvas'); cv.width = cv.height = 240; const ctx = cv.getContext('2d');
+  drawHomeBg(ctx);
+  { const L = head('background (navy, glow, ring track)', 'display_show_home_clock()'); L.push('const uint16_t home_bg_data[240 * 240] PROGMEM = {'); rgb565Rows(ctx.getImageData(0, 0, 240, 240).data, L); L.push('};', '');
+    out.push({name:'main/images/home_bg.h', text:L.join('\n')}); }
+  { const L = head('next-reminder icons, 30 x 30 on the pill colour, in ReminderType order', 'draw_home_next_reminder()');
+    L.push('#define HOME_ICON_SIZE 30', 'static constexpr int HOME_ICON_COUNT = ' + HOME_ICON_ORDER.length + ';', '', 'const uint16_t home_icon_data[HOME_ICON_COUNT][HOME_ICON_SIZE * HOME_ICON_SIZE] PROGMEM = {');
+    const big = document.createElement('canvas'); big.width = big.height = 120; const bx = big.getContext('2d');
+    const sm = document.createElement('canvas'); sm.width = sm.height = 30; const sx = sm.getContext('2d'); sx.imageSmoothingEnabled = true; sx.imageSmoothingQuality = 'high';
+    HOME_ICON_ORDER.forEach(k => { bx.clearRect(0, 0, 120, 120); drawHomeIcon(bx, k, 0, 0, 120); sx.clearRect(0, 0, 30, 30); sx.drawImage(big, 0, 0, 30, 30);
+      L.push('  { // ' + k); rgb565Rows(sx.getImageData(0, 0, 30, 30).data, L); L.push('  },'); });
+    L.push('};', ''); out.push({name:'main/images/home_icons.h', text:L.join('\n')}); }
+  return out;
+}
+/* Preview section */
+function initHome(){
+  const cv = document.getElementById('homeCv'); if (!cv) return;
+  const ctx = setupCanvas(cv, 272), $h = id => document.getElementById(id);
+  const live = $h('homeLive'), tm = $h('homeTime'), dt = $h('homeDate'), water = $h('homeWater'), dnd = $h('homeDnd'), out = $h('homeNext'), wv = $h('homeWaterV');
+  const pad = n => String(n).padStart(2, '0');
+  const setInputs = d => { tm.value = pad(d.getHours()) + ':' + pad(d.getMinutes()); dt.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+  const when = () => { if (live.checked) return new Date(); const [y, mo, d] = (dt.value || '').split('-').map(Number), [h, m] = (tm.value || '09:00').split(':').map(Number);
+    return y ? new Date(y, mo - 1, d, h, m, 0) : new Date(); };
+  const paint = () => { const now = when(); if (live.checked) setInputs(now);
+    const ml = +water.value; wv.textContent = (ml/1000).toFixed(2) + ' L of ' + (GOAL_ML/1000).toFixed(1) + ' L';
+    const next = drawHome(ctx, now, {ml, goal:GOAL_ML, dnd:dnd.checked, almostEmpty:false});
+    out.textContent = next ? 'Next on the device: ' + ((next.type === 'medication' || next.type === 'custom') && next.label ? next.label : HOME_NAME[next.type]) + ' · ' + homeWhen(next, now) + ' (' + next.due.toDateString().slice(0, 10) + ' ' + t2s(next.due) + ')'
+                           : 'No reminder today or tomorrow in the device schedule' + (dnd.checked ? ' (Do Not Disturb hides all but medication)' : '') + '.'; };
+  live.onchange = () => { tm.disabled = dt.disabled = live.checked; paint(); };
+  [tm, dt, water, dnd].forEach(el => el.addEventListener('input', paint));
+  setInputs(new Date()); tm.disabled = dt.disabled = true; paint();
+  setInterval(() => { if (live.checked) paint(); }, 1000);
+  window.__homePaint = paint;
+}
+initHome();
+
 requestAnimationFrame(galLoop);
 window.addEventListener('resize', () => { sctx = setupCanvas(screen, 272); galCtx.forEach(e => { e[0] = setupCanvas(e[0].canvas, 120); }); });
 window.__aura = {drawCard, drawIll, cardStats, sampleStats, HABITS, PLAN, ANIMS, animAt, cHeader, jsonOut, S: () => S, fire, tap, sip, snooze, ff, setQuiet, roughDay, idle2h, drawFace, POSES, applyEdition, PROFILES, REM_ANIM, edition:() => PROFILE};
