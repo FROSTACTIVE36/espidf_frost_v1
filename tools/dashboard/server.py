@@ -70,7 +70,7 @@ class Board:
         "service": re.compile(r"Service error: E\d+ -> E(\d+)|service error.*E(\d\d)", re.I),
         "reset": re.compile(r"rst:0x[0-9a-f]+ \(([^)]+)\)"),
         "crash": re.compile(r"Guru Meditation|abort\(\) was called|Backtrace:|panic'ed|Stack canary", re.I),
-        "gallery": re.compile(r"FROST_DEMO: (Gallery (\d+)/(\d+): .*|Gallery finished|Demo mode stopped|Demo request ignored.*|Console listener ready.*)"),
+        "gallery": re.compile(r"FROST_DEMO: ((?:Gallery|Journey) (\d+)/(\d+): .*|Gallery finished|Journey finished|Demo mode stopped|Demo request ignored.*|Console listener ready.*)"),
     }
 
     def __init__(self, forced_port=None):
@@ -446,7 +446,7 @@ def act(name, body, board):
         board.set_monitor(body.get("on"))
         return {"ok": True, "output": "Monitor attached" if body.get("on") else "Port released"}
     elif name == "demo":
-        cmd = {"gallery": "FROST DEMO GALLERY", "reminders": "FROST DEMO START", "stop": "FROST DEMO STOP"}.get(body.get("mode"))
+        cmd = {"gallery": "FROST DEMO GALLERY", "journey": "FROST DEMO JOURNEY", "reminders": "FROST DEMO START", "stop": "FROST DEMO STOP"}.get(body.get("mode"))
         if not cmd:
             raise ValueError("Unknown demo mode")
         board.send_line(cmd)

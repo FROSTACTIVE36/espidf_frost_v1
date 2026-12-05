@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
+#include <vector>
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -171,6 +173,177 @@ void start_step(uint8_t s)
     last_face_frame_ms = now_ms();
 }
 
+/* ---- Full journey (FROST DEMO JOURNEY) --------------------------------
+ * Smoke test of everything the screen shows, once, without audio:
+ *   1. every bold reminder card, hydration at 0/25/50/75/100 % water,
+ *   2. four reminders start to finish (alert, card, nudge, done / snoozed /
+ *      missed), with the same faces the product uses,
+ *   3. every eye expression; the live (portal) version when loaded,
+ *      then any extra live expressions (patient edition).
+ * Logs "Journey i/N: <chapter>: <name>" for each screen.
+ */
+static constexpr uint32_t JOURNEY_CARD_MS = 3500;
+static constexpr uint32_t JOURNEY_FACE_MAX_MS = 8000;
+
+/* Built-in expression ids, same order as EXPR_ORDER (portal / aura_ui ids). */
+const char* const EXPR_IDS[EXPR_COUNT] = {
+    "settled", "refrosted", "sleepy", "slushy", "asleep", "alert", "ask", "nudge", "joy", "wink", "droop",
+    "gulp", "lookup", "focus", "peek", "curious", "wake"};
+
+struct JourneyStep
+{
+    bool is_card;
+    AuraCard card;
+    uint16_t done;
+    uint16_t plan;
+    uint32_t ml;
+    const char* time;
+    const char* message;   // card title override (medicine / custom label)
+    AuraExpr expr;         // built-in face, used when no live expression has the id
+    int live;              // live expression index, -1 = built-in
+    const char* chapter;
+    char name[32];
+};
+
+std::vector<JourneyStep> journey;
+bool journey_on = false;
+
+JourneyStep jcard(const char* chapter, AuraCard card, uint16_t done, uint16_t plan, uint32_t ml,
+                  const char* time, const char* message, const char* name)
+{
+    JourneyStep j{};
+    j.is_card = true;
+    j.card = card;
+    j.done = done;
+    j.plan = plan;
+    j.ml = ml;
+    j.time = time;
+    j.message = message;
+    j.live = -1;
+    j.chapter = chapter;
+    snprintf(j.name, sizeof(j.name), "%s", name ? name : aura_card_name(card));
+    return j;
+}
+
+JourneyStep jface(const char* chapter, const char* id, AuraExpr fallback)
+{
+    JourneyStep j{};
+    j.is_card = false;
+    j.expr = fallback;
+    j.live = aura_live_find(id);
+    j.chapter = chapter;
+    char label[24] = "";
+    if (j.live >= 0 && aura_live_info(j.live, label, sizeof(label), nullptr, nullptr))
+        snprintf(j.name, sizeof(j.name), "%s", label);
+    else
+        snprintf(j.name, sizeof(j.name), "%s", aura_expr_label(fallback));
+    return j;
+}
+
+/* Runs under the live-set lock: only copy the id, look it up afterwards. */
+void journey_live_id(const AuraLiveExpr* e, void* ctx)
+{
+    if (e) snprintf(static_cast<char*>(ctx), sizeof(e->id), "%s", e->id);
+}
+
+void build_journey()
+{
+    journey.clear();
+    journey.reserve(64);
+    static const char* const CARDS_CH = "Reminder cards";
+    journey.push_back(jcard(CARDS_CH, AuraCard::HYDRATION, 0, 8, 0, "08:00", nullptr, "Hydration, empty glass"));
+    journey.push_back(jcard(CARDS_CH, AuraCard::HYDRATION, 2, 8, 625, "10:00", nullptr, "Hydration 25%"));
+    journey.push_back(jcard(CARDS_CH, AuraCard::HYDRATION, 4, 8, 1250, "13:00", nullptr, "Hydration 50%"));
+    journey.push_back(jcard(CARDS_CH, AuraCard::HYDRATION, 6, 8, 1875, "16:00", nullptr, "Hydration 75%"));
+    journey.push_back(jcard(CARDS_CH, AuraCard::HYDRATION, 8, 8, 2500, "19:00", nullptr, "Hydration, full glass"));
+    journey.push_back(jcard(CARDS_CH, AuraCard::MEDICATION, 1, 2, 0, "13:00", nullptr, nullptr));
+    journey.push_back(jcard(CARDS_CH, AuraCard::MEDICATION, 0, 1, 0, "09:00", "Vitamin D", "Medication, with medicine name"));
+    for (AuraCard c : {AuraCard::EYE, AuraCard::STRETCH, AuraCard::WALK, AuraCard::MEDITATION, AuraCard::BOTTLE,
+                       AuraCard::HEALING, AuraCard::POMODORO, AuraCard::CUSTOM})
+    {
+        const DemoCard& d = CARDS[static_cast<size_t>(c)];
+        journey.push_back(jcard(CARDS_CH, c, d.done, d.plan, 1200, d.time, nullptr, nullptr));
+    }
+    journey.push_back(jcard(CARDS_CH, AuraCard::CUSTOM, 1, 3, 0, "17:00", "Call mom", "Custom, with your label"));
+
+    static const char* const DRINK = "Water reminder, drunk";
+    journey.push_back(jface(DRINK, "alert", AuraExpr::ALERT));
+    journey.push_back(jcard(DRINK, AuraCard::HYDRATION, 3, 8, 1250, "11:00", nullptr, "Card"));
+    journey.push_back(jface(DRINK, "nudge", AuraExpr::NUDGE));
+    journey.push_back(jface(DRINK, "gulp", AuraExpr::GULP));
+    static const char* const MED = "Medicine reminder, taken";
+    journey.push_back(jface(MED, "alert", AuraExpr::ALERT));
+    journey.push_back(jcard(MED, AuraCard::MEDICATION, 0, 2, 0, "09:00", "Vitamin D", "Card"));
+    journey.push_back(jface(MED, "pa_welldone", AuraExpr::JOY));
+    static const char* const SNOOZE = "Stretch reminder, snoozed";
+    journey.push_back(jface(SNOOZE, "alert", AuraExpr::ALERT));
+    journey.push_back(jcard(SNOOZE, AuraCard::STRETCH, 1, 4, 0, "11:45", nullptr, "Card"));
+    journey.push_back(jface(SNOOZE, "wink", AuraExpr::WINK));
+    static const char* const MISSED = "Walk reminder, missed";
+    journey.push_back(jface(MISSED, "alert", AuraExpr::ALERT));
+    journey.push_back(jcard(MISSED, AuraCard::WALK, 1, 3, 0, "12:15", nullptr, "Card"));
+    journey.push_back(jface(MISSED, "nudge", AuraExpr::NUDGE));
+    journey.push_back(jface(MISSED, "droop", AuraExpr::DROOP));
+
+    for (uint8_t i = 0; i < EXPR_COUNT; ++i) journey.push_back(jface("Expressions", EXPR_IDS[i], EXPR_ORDER[i]));
+    // Then live expressions without a built-in twin (e.g. pa_checkin, pa_rest).
+    for (size_t i = 0; i < aura_live_count(); ++i)
+    {
+        char id[sizeof(AuraLiveExpr::id)] = "";
+        aura_live_with(static_cast<int>(i), journey_live_id, id);
+        bool twin = !id[0];
+        for (const char* b : EXPR_IDS) twin = twin || strcmp(b, id) == 0;
+        if (!twin) journey.push_back(jface("Expressions", id, AuraExpr::SETTLED));
+    }
+}
+
+uint32_t journey_duration_ms(const JourneyStep& j)
+{
+    if (j.is_card) return JOURNEY_CARD_MS;
+    uint32_t show = 0;
+    bool loop = true;
+    if (j.live >= 0 && aura_live_info(j.live, nullptr, 0, &show, &loop))
+    {
+        show += loop ? 0U : LIVE_HOLD_MS;
+    }
+    else
+    {
+        show = aura_expr_duration_ms(j.expr) + (aura_expr_loops(j.expr) ? 0U : LIVE_HOLD_MS);
+    }
+    return std::min(JOURNEY_FACE_MAX_MS, std::max(EXPRESSION_MIN_MS, show));
+}
+
+void journey_draw_face(const JourneyStep& j, uint32_t t, bool first)
+{
+    if (j.live >= 0 && display_show_aura_live(j.live, t, first, true)) return;
+    display_show_aura_face(j.expr, t, first, true);
+}
+
+void journey_start_step(uint8_t s)
+{
+    step = s;
+    step_started_ms = now_ms();
+    last_face_frame_ms = step_started_ms;
+    const JourneyStep& j = journey[s];
+    ESP_LOGI(TAG, "Journey %u/%u: %s: %s", static_cast<unsigned>(s + 1U), static_cast<unsigned>(journey.size()),
+             j.chapter, j.name);
+    if (j.is_card)
+    {
+        AuraCardStats st{};
+        st.done = j.done;
+        st.plan = j.plan;
+        st.ml = j.ml;
+        st.goal_ml = 2500;
+        st.streak = 5;
+        st.week_min = 35;
+        st.focus_min = 50;
+        st.rinse_days = 2;
+        display_show_aura_card(j.card, st, j.time, j.message);
+        return;
+    }
+    journey_draw_face(j, 0, true);
+}
+
 /* ---- Requests from other tasks (serial console, BLE) ----------------- */
 
 std::atomic<uint8_t> pending_request{0};
@@ -234,6 +407,10 @@ void handle_console_line(const char* line)
     if (strcmp(line, "FROST DEMO GALLERY") == 0)
     {
         demo_mode_request(DemoRequest::START_GALLERY);
+    }
+    else if (strcmp(line, "FROST DEMO JOURNEY") == 0)
+    {
+        demo_mode_request(DemoRequest::START_JOURNEY);
     }
     else if (strcmp(line, "FROST DEMO START") == 0)
     {
@@ -321,6 +498,7 @@ void demo_mode_start()
 
     active = true;
     gallery = false;
+    journey_on = false;
     ESP_LOGI(TAG, "Demo mode started: %u reminder cards, then %u expressions", CARD_COUNT, EXPR_COUNT);
     start_step(0);
 }
@@ -334,6 +512,7 @@ void demo_mode_stop()
 
     active = false;
     gallery = false;
+    journey_on = false;
     live_index = -1;
     step_started_ms = 0;
 
@@ -363,6 +542,33 @@ void demo_mode_update()
         {
             ESP_LOGW(TAG, "Live expression %d is gone (new upload?)", live_index);
             demo_mode_stop();
+        }
+        return;
+    }
+
+    if (journey_on)
+    {
+        if (step >= journey.size())
+        {
+            demo_mode_stop();
+            return;
+        }
+        const JourneyStep& j = journey[step];
+        if (elapsed >= journey_duration_ms(j))
+        {
+            if (step + 1U >= journey.size())
+            {
+                ESP_LOGI(TAG, "Journey finished");
+                demo_mode_stop();
+                return;
+            }
+            journey_start_step(static_cast<uint8_t>(step + 1U));
+            return;
+        }
+        if (!j.is_card && current_ms - last_face_frame_ms >= FACE_FRAME_MS)
+        {
+            last_face_frame_ms = current_ms;
+            journey_draw_face(j, static_cast<uint32_t>(elapsed), false);
         }
         return;
     }
@@ -399,8 +605,24 @@ void demo_mode_start_gallery()
     }
     active = true;
     gallery = true;
+    journey_on = false;
     ESP_LOGI(TAG, "Gallery started: %u cards + %u expressions, no audio", CARD_COUNT, EXPR_COUNT);
     start_step(0);
+}
+
+void demo_mode_start_journey()
+{
+    if (active)
+    {
+        demo_mode_stop();
+    }
+    build_journey();
+    active = true;
+    gallery = false;
+    journey_on = true;
+    ESP_LOGI(TAG, "Journey started: %u screens (%u live expressions loaded), no audio",
+             static_cast<unsigned>(journey.size()), static_cast<unsigned>(aura_live_count()));
+    journey_start_step(0);
 }
 
 bool demo_mode_gallery_active()
@@ -439,6 +661,7 @@ void demo_mode_play_live()
     }
     active = true;
     gallery = false;
+    journey_on = false;
     live_index = index;
     step_started_ms = now_ms();
     last_face_frame_ms = step_started_ms;
@@ -472,5 +695,5 @@ void demo_mode_start_console_listener()
     return;
 #endif
     xTaskCreate(console_task, "frost_console", 3072, nullptr, 2, nullptr);
-    ESP_LOGI(TAG, "Console listener ready: FROST DEMO GALLERY | START | STOP, FROST ANIM ..., FROST MIRROR ...");
+    ESP_LOGI(TAG, "Console listener ready: FROST DEMO GALLERY | JOURNEY | START | STOP, FROST ANIM ..., FROST MIRROR ...");
 }

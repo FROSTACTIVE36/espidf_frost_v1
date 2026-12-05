@@ -1682,6 +1682,10 @@ static void apply_demo_request()
     {
         demo_mode_start_gallery();
     }
+    else if (request == DemoRequest::START_JOURNEY)
+    {
+        demo_mode_start_journey();
+    }
     else if (request == DemoRequest::PLAY_LIVE)
     {
         demo_mode_play_live();

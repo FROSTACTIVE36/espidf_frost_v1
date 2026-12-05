@@ -157,11 +157,12 @@
         </div>
         <h3>Graphics demo</h3>
         <div class="row">
-          <button class="btn primary" id="btn-gallery">Play graphics demo</button>
+          <button class="btn primary" id="btn-journey">Play full journey</button>
+          <button class="btn" id="btn-gallery">Play graphics demo</button>
           <button class="btn" id="btn-demo-rem">Reminder demo (with audio)</button>
           <button class="btn danger" id="btn-demo-stop">Stop demo</button>
         </div>
-        <div id="demo-status" class="muted" style="font-size:13px">Shows every screen the display can draw, 3 seconds each, one after the other. Needs the serial monitor attached and firmware with the demo console (FROST_DEMO "Console listener ready" in the boot log).</div>
+        <div id="demo-status" class="muted" style="font-size:13px">Full journey: every reminder card (hydration at each water level), four reminders from alert to done, snoozed and missed, then every eye expression, about 3 minutes, no audio. Graphics demo: the quick tour of cards and built-in faces. Needs the serial monitor attached and firmware with the demo console (FROST_DEMO "Console listener ready" in the boot log).</div>
         <p class="muted" style="margin:0;font-size:12px">Release the port before running idf.py flash or monitor; only one program can hold a COM port.</p>
       </div>
       <div class="card" id="ota-card">
@@ -210,8 +211,10 @@
         <div class="row">
           <button class="btn" id="btn-mirror-snap">Refresh now</button>
           <button class="btn" id="btn-mirror-save">Save as PNG</button>
-          <button class="btn primary" id="btn-mirror-gallery">Play graphics demo</button>
+          <button class="btn primary" id="btn-mirror-journey">Play full journey</button>
+          <button class="btn" id="btn-mirror-gallery">Play graphics demo</button>
         </div>
+        <div id="mirror-demo" class="muted" style="font-size:13px;min-height:1.2em"></div>
         <p class="muted" style="margin:0;font-size:12px">The board copies its screen over the same USB serial line as the log, so the mirror runs a few frames a second and can lag fast animations slightly. Lower detail gives more frames. It stops by itself about 30 seconds after you leave this tab. Needs firmware with FROST MIRROR (look for it in the boot log's "Console listener ready" line).</p>
       </div>
     </div>
@@ -421,11 +424,12 @@ function renderBoard(b) {
   ]));
   const mb = $('#btn-monitor'); mb.textContent = b.monitor ? 'Release port' : 'Attach serial monitor'; mb.className = 'btn ' + (b.monitor ? '' : 'primary'); mb.disabled = !b.pyserial;
   $('#btn-reset').disabled = !b.attached;
-  ['#btn-gallery', '#btn-demo-rem', '#btn-demo-stop'].forEach((id) => $(id).disabled = !b.attached);
+  ['#btn-journey', '#btn-gallery', '#btn-demo-rem', '#btn-demo-stop', '#btn-mirror-journey'].forEach((id) => $(id).disabled = !b.attached);
   const d = b.demo, ds = $('#demo-status');
   if (d && d.running) ds.replaceChildren(el('b', {}, `Showing ${d.step} of ${d.of}: `), d.screen);
   else if (d && d.note) ds.textContent = d.note;
   else if (b.attached && b.demo_supported === null) ds.textContent = 'Attached. If nothing happens when you press Play, the board needs the firmware with the demo console (reset the board to check its boot log).';
+  $('#mirror-demo').textContent = d && d.running ? `Showing ${d.step} of ${d.of}: ${d.screen}` : (d && d.note) || '';
   const log = $('#serial-log');
   log.replaceChildren(...b.lines.map((l) => { const c = /^E \(|Guru|abort|panic/.test(l.line) ? 'e' : /^W \(/.test(l.line) ? 'w' : /STATE:/.test(l.line) ? 's' : ''; return el('div', { class: c }, l.line); }));
   if (!b.lines.length) log.textContent = b.monitor ? 'Waiting for output…' : 'Attach the serial monitor to stream the board log here.';
@@ -460,6 +464,7 @@ $('#btn-ota-wifi').addEventListener('click', async (e) => {
   if (r && r.ok) $('#ota-pass').value = '';
 });
 $('#btn-monitor').addEventListener('click', (e) => act('monitor', { on: !LIVE?.board.monitor }, e.target));
+$('#btn-journey').addEventListener('click', (e) => act('demo', { mode: 'journey' }, e.target));
 $('#btn-gallery').addEventListener('click', (e) => act('demo', { mode: 'gallery' }, e.target));
 $('#btn-demo-rem').addEventListener('click', (e) => act('demo', { mode: 'reminders' }, e.target));
 $('#btn-demo-stop').addEventListener('click', (e) => act('demo', { mode: 'stop' }, e.target));
@@ -743,6 +748,7 @@ async function mirTick() {
 }
 setInterval(mirTick, 150);
 $('#btn-mirror-snap').addEventListener('click', (e) => act('mirror_snap', {}, e.target));
+$('#btn-mirror-journey').addEventListener('click', (e) => act('demo', { mode: 'journey' }, e.target));
 $('#btn-mirror-gallery').addEventListener('click', (e) => act('demo', { mode: 'gallery' }, e.target));
 $('#btn-mirror-save').addEventListener('click', () => { if (!MIR.seq) return toast('No frame yet', true);
   const a = document.createElement('a'); a.download = `frost-screen-${new Date().toISOString().replace(/[:.]/g, '-')}.png`; a.href = $('#mirror-face').toDataURL('image/png'); a.click(); });
