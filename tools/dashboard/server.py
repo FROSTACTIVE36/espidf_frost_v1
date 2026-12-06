@@ -33,6 +33,7 @@ sys.path.insert(0, HERE)
 import anim  # noqa: E402
 import checkpoint  # noqa: E402
 import config_sync  # noqa: E402
+import eol  # noqa: E402
 import generate  # noqa: E402
 import mirror  # noqa: E402
 import ota  # noqa: E402
@@ -88,6 +89,7 @@ class Board:
         self.ota = ota.OtaPush(self, ROOT)
         self.config = config_sync.ConfigPush(self, os.path.join(HERE, "out"))
         self.voices = voices.Voices(self, HERE)
+        self.eol = eol.Eol(self, os.path.join(HERE, "out"))
         threading.Thread(target=self._loop, daemon=True).start()
 
     def ports(self):
@@ -142,6 +144,8 @@ class Board:
             self.ota.on_line(line)
         if "FROST_VOICE:" in line:
             self.voices.on_line(line)
+        if "FROST_EOL:" in line or "FROST_BLE:" in line or "Demo request ignored" in line:
+            self.eol.on_line(line)
         for key, rx in self.RX.items():
             m = rx.search(line)
             if not m:
@@ -496,6 +500,16 @@ def act(name, body, board):
     elif name == "voice_board_get":
         board.voices.board_line("VOICE:GET")
         return {"ok": True, "output": "Asked the board which voice it uses"}
+    elif name == "eol_info":
+        return board.eol.info()
+    elif name == "eol_name":
+        return board.eol.set_name(body.get("name"), body.get("bt_mac"))
+    elif name == "eol_cmd":
+        return board.eol.cmd(body.get("cmd"))
+    elif name == "eol_finish":
+        return board.eol.finish(body)
+    elif name == "eol_station":
+        return {"ok": True, "station": board.eol.save_station(body), "output": "Station settings saved"}
     elif name == "board_reset":
         board.reset()
         return {"ok": True, "output": "Reset pulse sent"}
@@ -549,6 +563,24 @@ def make_handler(board):
                     with open(os.path.join(HERE, "web", "voices.html"), encoding="utf-8") as fh:
                         html = fh.read().replace("__FROST_TOKEN__", TOKEN)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/eol":
+                    # End-of-line production test station (one board at a time over USB serial).
+                    with open(os.path.join(HERE, "web", "eol.html"), encoding="utf-8") as fh:
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/eol":
+                    return self.send(200, board.eol.status())
+                if u.path == "/api/eol/report":
+                    return self.send(200, board.eol.report(parse_qs(u.query).get("name", [""])[0]))
+                if u.path == "/api/eol/devices.csv":
+                    data = open(board.eol.csv_path, "rb").read() if os.path.exists(board.eol.csv_path) else b""
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/csv; charset=utf-8")
+                    self.send_header("Content-Disposition", 'attachment; filename="frost-eol-devices.csv"')
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 if u.path == "/api/voices":
                     return self.send(200, board.voices.status())
                 if u.path == "/api/voices/zip":
@@ -601,7 +633,7 @@ def make_handler(board):
                     return self.send(404, {"error": "not found"})
                 name = u.path.rsplit("/", 1)[1]
                 result = act(name, body, board)
-                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_")):  # board-only actions: skip the slow git refresh
+                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_")):  # board-only actions: skip the slow git refresh
                     _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
                 return self.send(200, result)
             except Exception as exc:

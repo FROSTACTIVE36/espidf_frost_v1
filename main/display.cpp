@@ -504,6 +504,47 @@ void display_show_service_error(uint8_t error_number)
 }
 
 /* =========================================================
+ * EOL station test patterns
+ * 0 red, 1 green, 2 blue, 3 white, 4 black,
+ * 5 grid + edge ring + label (alignment / dead pixels / round mask)
+ * ========================================================= */
+
+void display_show_test_pattern(uint8_t pattern)
+{
+    if (!display_ready || !sprite_ready) return;
+
+    static const uint16_t solid[] = {TFT_RED, TFT_GREEN, TFT_BLUE, TFT_WHITE, TFT_BLACK};
+    if (pattern < sizeof(solid) / sizeof(solid[0]))
+    {
+        screen.fillSprite(solid[pattern]);
+        present_screen_frame(false);
+        return;
+    }
+
+    screen.fillSprite(TFT_BLACK);
+    for (int x = 0; x < DISPLAY_WIDTH; x += 20)
+    {
+        screen.drawFastVLine(x, 0, DISPLAY_HEIGHT, TFT_DARKGREY);
+    }
+    for (int y = 0; y < DISPLAY_HEIGHT; y += 20)
+    {
+        screen.drawFastHLine(0, y, DISPLAY_WIDTH, TFT_DARKGREY);
+    }
+    screen.drawFastVLine(DISPLAY_WIDTH / 2, 0, DISPLAY_HEIGHT, TFT_WHITE);
+    screen.drawFastHLine(0, DISPLAY_HEIGHT / 2, DISPLAY_WIDTH, TFT_WHITE);
+    screen.drawCircle(DISPLAY_WIDTH / 2, DISPLAY_HEIGHT / 2, DISPLAY_WIDTH / 2 - 1, TFT_RED);
+    screen.drawCircle(DISPLAY_WIDTH / 2, DISPLAY_HEIGHT / 2, DISPLAY_WIDTH / 2 - 4, TFT_GREEN);
+    screen.drawCircle(DISPLAY_WIDTH / 2, DISPLAY_HEIGHT / 2, DISPLAY_WIDTH / 2 - 7, TFT_BLUE);
+    screen.setTextDatum(lgfx::textdatum_t::middle_center);
+    screen.setTextColor(TFT_WHITE, TFT_BLACK);
+    screen.setTextSize(1);
+    screen.loadFont(font_small);
+    screen.drawString("EOL TEST", DISPLAY_WIDTH / 2, DISPLAY_HEIGHT / 2 - 30);
+    screen.unloadFont();
+    present_screen_frame(false);
+}
+
+/* =========================================================
  * Boot logo
  * ========================================================= */
 

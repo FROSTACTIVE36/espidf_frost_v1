@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura &middot; EOL test</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<style>
+  /* Same FROST web style as the Reminders and Voices tabs. */
+  :root{
+    --blue:#3A9ED7; --blue-deep:#2A80B5; --blue-dark:#1E6FA0; --blue-tint:#EAF5FC; --blue-pale:#F5FAFE;
+    --ink:#12222B; --char:#3A4750; --mut:#6C7A85; --line:#E8EEF2; --bad:#C0392B; --warn:#A86400;
+    --navy:#041828; --teal:#1D9E75; --mint:#5DCAA5; --sky:#29ABE2;
+    --d:'Syne',sans-serif; --b:'DM Sans',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;font:14.5px/1.6 var(--b);color:var(--char);background:var(--blue-pale);min-height:100vh}
+  .wrap{max-width:1260px;margin:0 auto;padding:22px 24px 60px}
+  .kicker{font:700 12px var(--d);letter-spacing:.34em;text-transform:uppercase;color:var(--blue-deep);margin:0}
+  h1{font:800 clamp(28px,3.6vw,40px)/1.06 var(--d);color:var(--ink);margin:6px 0 4px;letter-spacing:-.015em}
+  h1 span{color:var(--blue)}
+  .lede{color:var(--mut);margin:0 0 18px;max-width:760px}
+  .layout{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:20px;align-items:start}
+  .side{position:sticky;top:16px;display:grid;gap:16px}
+  .main{display:grid;gap:14px;min-width:0}
+  .card{background:rgba(255,255,255,.85);border:1px solid rgba(58,158,215,.14);border-radius:20px;padding:18px;box-shadow:0 14px 40px rgba(6,30,46,.07);min-width:0;display:grid;gap:10px;align-content:start}
+  .card h2{font:800 17px var(--d);color:var(--ink);margin:0;display:flex;align-items:center;gap:10px}
+  .card h2 .n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--blue-tint);color:var(--blue-dark);font:800 13px var(--d)}
+  .card.pass{border-color:rgba(29,158,117,.45)} .card.pass h2 .n{background:var(--teal);color:#fff}
+  .card.fail{border-color:rgba(192,57,43,.45)} .card.fail h2 .n{background:var(--bad);color:#fff}
+  .badge{margin-left:auto;font:700 11px var(--b);letter-spacing:.06em;text-transform:uppercase;padding:3px 10px;border-radius:999px;background:var(--line);color:var(--mut)}
+  .badge.pass{background:#E3F6EF;color:var(--teal)} .badge.fail{background:#FBE9E7;color:var(--bad)} .badge.run{background:var(--blue-tint);color:var(--blue-dark)}
+  .btn{font:700 12px var(--b);letter-spacing:.06em;text-transform:uppercase;padding:9px 16px;border-radius:999px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;white-space:nowrap}
+  .btn:hover{border-color:var(--blue);color:var(--blue-deep)}
+  .btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.blue:hover{background:var(--blue-deep);border-color:var(--blue-deep);color:#fff}
+  .btn.good{background:var(--teal);border-color:var(--teal);color:#fff}
+  .btn.bad{border-color:var(--bad);color:var(--bad)}
+  .btn.sm{padding:5px 11px;font-size:11px;border-width:1px}
+  .btn:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .lbl{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
+  input[type=text],input[type=number]{font:inherit;font-size:13px;padding:6px 11px;border-radius:999px;border:1.5px solid var(--line);background:#fff;color:var(--ink);min-width:0}
+  input:focus{border-color:var(--blue);outline:none}
+  input[type=number]{width:90px}
+  .note{font-size:12.5px;color:var(--mut);margin:0}
+  .state{font-size:13px}
+  .state b{color:var(--ink)}
+  .state.bad{color:var(--bad)} .state.good{color:var(--teal)} .state.warn{color:var(--warn)}
+  dl.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0;font-size:13px}
+  dl.kv dt{color:var(--mut)} dl.kv dd{margin:0;color:var(--ink);font-variant-numeric:tabular-nums;word-break:break-all}
+  .mono{font:12px ui-monospace,Consolas,monospace;background:var(--blue-tint);color:var(--blue-dark);padding:1px 5px;border-radius:6px}
+  .swatches{display:flex;gap:6px;flex-wrap:wrap}
+  .sw{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font:700 10px var(--b);color:var(--mut)}
+  .sw.on{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-tint)}
+  .sw.ok{border-color:var(--teal)}
+  .lamp{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--line);vertical-align:middle;margin-right:6px}
+  .lamp.on{background:var(--teal)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{font:700 11px var(--b);letter-spacing:.06em;text-transform:uppercase;color:var(--mut);text-align:left;padding:6px;border-bottom:1px solid var(--line)}
+  td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle;font-variant-numeric:tabular-nums}
+  td .pass{color:var(--teal);font-weight:700} td .fail{color:var(--bad);font-weight:700}
+  .tablewrap{overflow-x:auto;max-height:420px;overflow-y:auto}
+  .result{font:800 30px var(--d);margin:0}
+  .result.pass{color:var(--teal)} .result.fail{color:var(--bad)}
+  pre.log{margin:0;max-height:180px;overflow:auto;background:var(--navy);color:#cfe3ee;font:11.5px/1.5 ui-monospace,Consolas,monospace;padding:12px;border-radius:14px;white-space:pre-wrap;word-break:break-word}
+  .toast{position:fixed;right:16px;bottom:16px;z-index:5;max-width:min(480px,calc(100vw - 32px));background:#fff;border-radius:16px;border-left:4px solid var(--blue);padding:10px 14px;box-shadow:0 14px 40px rgba(6,30,46,.18);font-size:13.5px}
+  .toast.bad{border-left-color:var(--bad)}
+  @media (max-width:980px){.layout{grid-template-columns:1fr}.side{position:static}}
+  @media print{.side,.toolbar,.btn,#recordsCard{display:none!important}body{background:#fff}.card{box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="kicker">FROST Aura &middot; Production</p>
+  <h1>End-of-line <span>test.</span></h1>
+  <p class="lede">One board at a time on USB. Read it, give it its unique name, then go through the checks top to bottom. Save the result at the end: it goes into the device list (name &harr; MAC), a report file for this unit, and the board's own memory.</p>
+
+  <div class="layout">
+    <aside class="side">
+      <div class="card">
+        <h2>Station</h2>
+        <div class="state" id="linkState" role="status">Checking&hellip;</div>
+        <div class="toolbar"><span class="lbl">Operator</span><input type="text" id="operator" maxlength="40" placeholder="Your name"></div>
+        <div class="toolbar"><span class="lbl">Name prefix</span><input type="text" id="prefix" maxlength="16" style="width:140px"></div>
+        <div class="toolbar"><span class="lbl">Test weight</span><input type="number" id="weight" min="10" max="5000" step="1"> g</div>
+        <div class="toolbar"><span class="lbl">Tolerance</span><input type="number" id="tol" min="0.2" max="20" step="0.1"> %
+          <span class="lbl" style="margin-left:6px">Noise max</span><input type="number" id="noise" min="0.5" max="50" step="0.5"> g</div>
+        <div class="toolbar"><button class="btn sm" id="saveStation">Save settings</button></div>
+        <p class="note">Next new name: <b id="nextName">&hellip;</b>. Tested so far: <b id="counts">&hellip;</b>.</p>
+      </div>
+      <div class="card">
+        <h2>Board log (EOL)</h2>
+        <pre class="log" id="log" aria-live="polite"></pre>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- 1 Identity -->
+      <section class="card" id="c-identity">
+        <h2><span class="n">1</span>Read board and assign name<span class="badge" id="b-identity">to do</span></h2>
+        <div class="toolbar"><button class="btn blue" id="readBoard">Read board</button></div>
+        <dl class="kv" id="devInfo" hidden></dl>
+        <div class="toolbar" id="nameRow" hidden>
+          <span class="lbl">Device name</span><input type="text" id="devName" maxlength="24" style="width:200px">
+          <button class="btn blue" id="assignName">Assign name</button>
+        </div>
+        <p class="note" id="nameNote"></p>
+      </section>
+
+      <!-- 2 Health -->
+      <section class="card" id="c-health">
+        <h2><span class="n">2</span>Self check (scale chip, clock, Bluetooth)<span class="badge" id="b-health">to do</span></h2>
+        <div class="toolbar"><button class="btn" id="runHealth">Run check</button></div>
+        <dl class="kv" id="healthInfo" hidden></dl>
+      </section>
+
+      <!-- 3 Display -->
+      <section class="card" id="c-display">
+        <h2><span class="n">3</span>Display<span class="badge" id="b-display">to do</span></h2>
+        <p class="note">The screen shows red, green, blue, white, black, then a grid with three rings at the edge. Look for dead or stuck pixels, wrong colours and a centred, unclipped grid.</p>
+        <div class="swatches" id="swatches"></div>
+        <div class="toolbar">
+          <button class="btn" id="dispStart">Start</button>
+          <button class="btn good" id="dispOk" disabled>Looks right</button>
+          <button class="btn bad" id="dispFail" disabled>Fault</button>
+        </div>
+        <p class="note" id="dispNote"></p>
+      </section>
+
+      <!-- 4 Speaker -->
+      <section class="card" id="c-audio">
+        <h2><span class="n">4</span>Speaker<span class="badge" id="b-audio">to do</span></h2>
+        <p class="note">Plays the welcome tone from the microSD card. Needs the card in the unit.</p>
+        <div class="toolbar">
+          <button class="btn" id="audPlay">Play tone</button>
+          <button class="btn good" id="audOk" disabled>Heard it</button>
+          <button class="btn bad" id="audFail" disabled>No sound</button>
+        </div>
+      </section>
+
+      <!-- 5 IR -->
+      <section class="card" id="c-ir">
+        <h2><span class="n">5</span>Dock / IR sensor<span class="badge" id="b-ir">to do</span></h2>
+        <p class="note">Press Start, then cover the sensor (or dock a bottle) and uncover it again within 20 seconds.</p>
+        <div class="toolbar">
+          <button class="btn" id="irStart">Start</button>
+          <span><span class="lamp" id="irLamp"></span><span id="irText">&ndash;</span></span>
+        </div>
+        <p class="note" id="irNote"></p>
+      </section>
+
+      <!-- 6 Scale -->
+      <section class="card" id="c-scale">
+        <h2><span class="n">6</span>Scale calibration<span class="badge" id="b-scale">to do</span></h2>
+        <ol class="note" style="margin:0;padding-left:18px">
+          <li>Empty dock, nothing touching it: <b>Tare</b> (also checks the noise).</li>
+          <li>Put the <b id="wLabel">500 g</b> test weight in the middle of the dock: <b>Calibrate</b>. The factor is saved in the board.</li>
+          <li>Lift the weight off, put it back: <b>Verify</b>. Must read within the tolerance.</li>
+        </ol>
+        <div class="toolbar">
+          <button class="btn" id="scTare">Tare</button>
+          <button class="btn" id="scCal" disabled>Calibrate</button>
+          <button class="btn" id="scVerify" disabled>Verify</button>
+        </div>
+        <dl class="kv" id="scaleInfo" hidden></dl>
+      </section>
+
+      <!-- 7 Finish -->
+      <section class="card" id="c-finish">
+        <h2><span class="n">7</span>Save result</h2>
+        <div class="toolbar"><span class="lbl">Notes</span><input type="text" id="notes" maxlength="200" style="flex:1;min-width:200px" placeholder="Optional"></div>
+        <div class="toolbar">
+          <button class="btn blue" id="finish">Save result</button>
+          <button class="btn" id="printBtn" hidden>Print report</button>
+          <button class="btn" id="nextUnit">Next unit</button>
+        </div>
+        <p class="result" id="resultText" hidden></p>
+        <p class="note" id="finishNote"></p>
+      </section>
+
+      <section class="card" id="recordsCard">
+        <h2>Tested devices<span class="badge" id="recCount">0</span></h2>
+        <div class="toolbar"><a class="btn sm" href="/api/eol/devices.csv" download>Download CSV</a><span class="note" id="folder"></span></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Time</th><th>Name</th><th>Bluetooth MAC</th><th>Result</th><th>Firmware</th><th>Operator</th><th>Report</th></tr></thead>
+          <tbody id="records"></tbody>
+        </table></div>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+const TOKEN = "__FROST_TOKEN__";
+const $ = (s) => document.querySelector(s);
+const STEPS = ["identity", "health", "display", "audio", "ir", "scale"];
+const PATTERNS = [["Red", "#e53935"], ["Green", "#43a047"], ["Blue", "#1e88e5"], ["White", "#ffffff"], ["Black", "#000000"], ["Grid", "#5b6b75"]];
+let S = null;          // /api/eol status
+let unit = null;       // the board under test
+let results = {};      // step -> {status, ...details}
+
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function toast(msg, bad) { const t = $("#toast"); t.textContent = msg; t.className = "toast" + (bad ? " bad" : ""); t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), 5000); }
+function log(msg) { const l = $("#log"); l.textContent += new Date().toLocaleTimeString() + "  " + msg + "\n"; l.scrollTop = l.scrollHeight; }
+
+async function act(name, body, button) {
+  if (button) button.disabled = true;
+  try {
+    const r = await fetch("/api/act/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Frost-Token": TOKEN }, body: JSON.stringify(body || {}) });
+    const j = await r.json();
+    if (j.reply) log(j.reply);
+    if (!r.ok) throw new Error(j.output || j.error || r.statusText);
+    return j;
+  } finally { if (button) button.disabled = false; }
+}
+async function eol(cmd, button) {
+  const j = await act("eol_cmd", { cmd }, button);
+  if (!j.ok) throw new Error(j.reply || j.output || "Board said no");
+  return j;
+}
+
+function mark(step, status, details) {
+  results[step] = Object.assign({ status }, details || {});
+  const card = $("#c-" + step), badge = $("#b-" + step);
+  card.classList.toggle("pass", status === "pass");
+  card.classList.toggle("fail", status === "fail");
+  badge.className = "badge " + (status === "pass" ? "pass" : status === "fail" ? "fail" : status === "run" ? "run" : "");
+  badge.textContent = status === "pass" ? "pass" : status === "fail" ? "fail" : status === "run" ? "running" : "to do";
+  if (status === "run") delete results[step];
+}
+function kv(el, rows) { el.innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join(""); el.hidden = false; }
+function guard() { if (!unit) { toast("Read the board first (step 1)", true); return false; } return true; }
+
+/* ---- 1 identity ---- */
+$("#readBoard").onclick = async (e) => {
+  try {
+    const j = await act("eol_info", {}, e.target);
+    unit = j.device; unit.suggested = j.suggested_name;
+    kv($("#devInfo"), [["Bluetooth MAC", unit.bt_mac], ["Wi-Fi MAC", unit.wifi_mac], ["Name now", unit.name], ["Firmware", `${unit.fw} (${unit.elf})`],
+      ["Chip", `ESP32-S3 rev ${unit.chip_rev}, ${unit.cores} cores, ${unit.flash_mb} MB flash, ${unit.psram_mb} MB PSRAM`],
+      ["Scale factor", `${unit.scale_gpu} g/unit ${unit.factory_cal === "1" ? "(factory calibrated)" : "(design default)"}`], ["Last EOL on board", unit.eol]]);
+    $("#nameRow").hidden = false;
+    $("#devName").value = unit.name === j.suggested_name ? unit.name : j.suggested_name;
+    $("#nameNote").textContent = j.seen_before ? `This board was tested before as ${j.suggested_name} (${j.last_record.result}, ${j.last_record.time}); it keeps its name.` : "New board: suggested the next free name.";
+    if (unit.name === $("#devName").value) mark("identity", "pass", { name: unit.name, bt_mac: unit.bt_mac, note: "name already on board" });
+    else mark("identity", "run");
+    log(`Board ${unit.bt_mac} (${unit.name})`);
+  } catch (err) { toast(err.message, true); }
+};
+$("#assignName").onclick = async (e) => {
+  if (!guard()) return;
+  try {
+    const j = await act("eol_name", { name: $("#devName").value.trim(), bt_mac: unit.bt_mac }, e.target);
+    unit.name = j.name;
+    mark("identity", "pass", { name: j.name, bt_mac: unit.bt_mac });
+    toast(j.output); log(j.output);
+  } catch (err) { mark("identity", "fail", { error: err.message }); toast(err.message, true); }
+};
+
+/* ---- 2 health ---- */
+$("#runHealth").onclick = async (e) => {
+  if (!guard()) return;
+  try {
+    const h = (await eol("HEALTH", e.target)).data, r = (await eol("RTC", e.target)).data;
+    let raw = {};
+    try { raw = (await eol("SCALE RAW", e.target)).data; } catch (err) { raw = { stuck: "1", error: err.message }; }
+    const year = parseInt((r.rtc || "").slice(0, 4), 10);
+    const ok = h.scale === "1" && raw.stuck === "0" && h.rtc === "1" && h.ble === "1" && r.ok === "1" && year >= 2025;
+    kv($("#healthInfo"), [["Scale chip (HX711)", h.scale !== "1" ? "no answer" : raw.stuck === "0" ? `OK (raw ${raw.mean}, noise ${raw.spread_g} g)` : `reads flat ${raw.mean ?? ""}: HX711 or load cell not connected`],
+      ["Clock chip (DS3231)", h.rtc === "1" ? "OK" : "no answer"],
+      ["Bluetooth", h.ble === "1" ? "OK" : "not started"], ["RTC time", r.rtc + (year >= 2025 ? "" : "  (not set)")], ["System time", r.sys]]);
+    mark("health", ok ? "pass" : "fail", { scale: h.scale, scale_raw: raw.mean, scale_stuck: raw.stuck, rtc: h.rtc, ble: h.ble, rtc_time: r.rtc });
+  } catch (err) { mark("health", "fail", { error: err.message }); toast(err.message, true); }
+};
+
+/* ---- 3 display ---- */
+let pat = -1;
+function drawSwatches() { $("#swatches").innerHTML = PATTERNS.map(([n, c], i) => `<span class="sw ${i === pat ? "on" : i < pat ? "ok" : ""}" title="${n}" style="background:${c};color:${i === 3 ? "#333" : "#fff"}">${i < 5 ? "" : "#"}</span>`).join(""); }
+async function showPattern(i) {
+  pat = i; drawSwatches();
+  $("#dispNote").textContent = `Showing ${PATTERNS[i][0]} (${i + 1} of ${PATTERNS.length}).`;
+  await eol("DISPLAY " + i);
+}
+$("#dispStart").onclick = async (e) => {
+  if (!guard()) return;
+  try { mark("display", "run"); await showPattern(0); $("#dispOk").disabled = $("#dispFail").disabled = false; }
+  catch (err) { toast(err.message, true); }
+};
+$("#dispOk").onclick = async () => {
+  try {
+    if (pat + 1 < PATTERNS.length) return await showPattern(pat + 1);
+    $("#dispOk").disabled = $("#dispFail").disabled = true; pat = PATTERNS.length; drawSwatches();
+    await eol("DISPLAY OFF"); mark("display", "pass", { patterns: PATTERNS.length }); $("#dispNote").textContent = "All patterns OK.";
+  } catch (err) { toast(err.message, true); }
+};
+$("#dispFail").onclick = async () => {
+  $("#dispOk").disabled = $("#dispFail").disabled = true;
+  mark("display", "fail", { failed_on: PATTERNS[pat] ? PATTERNS[pat][0] : "?" });
+  $("#dispNote").textContent = `Fault on ${PATTERNS[pat] ? PATTERNS[pat][0] : "?"}.`;
+  try { await eol("DISPLAY OFF"); } catch (err) { /* ignore */ }
+};
+
+/* ---- 4 audio ---- */
+$("#audPlay").onclick = async (e) => {
+  if (!guard()) return;
+  try { await eol("AUDIO", e.target); mark("audio", "run"); $("#audOk").disabled = $("#audFail").disabled = false; }
+  catch (err) { toast(err.message, true); }
+};
+$("#audOk").onclick = () => { mark("audio", "pass", { heard: true }); $("#audOk").disabled = $("#audFail").disabled = true; };
+$("#audFail").onclick = () => { mark("audio", "fail", { heard: false }); $("#audOk").disabled = $("#audFail").disabled = true; };
+
+/* ---- 5 IR ---- */
+let irTimer = null;
+$("#irStart").onclick = async (e) => {
+  if (!guard()) return;
+  clearTimeout(irTimer);
+  const seen = new Set(), t0 = Date.now(); let first = null, changes = 0, last = null;
+  mark("ir", "run"); e.target.disabled = true;
+  const poll = async () => {
+    try {
+      const d = (await eol("IR")).data, b = d.blocked;
+      $("#irLamp").classList.toggle("on", b === "1"); $("#irText").textContent = b === "1" ? "Covered / docked" : "Clear";
+      if (first === null) first = b;
+      if (last !== null && b !== last) changes++;
+      last = b; seen.add(b);
+      if (changes >= 2 && b === first) { e.target.disabled = false; mark("ir", "pass", { changes }); $("#irNote").textContent = "Sensor saw cover and uncover."; return; }
+      $("#irNote").textContent = changes === 0 ? "Now cover the sensor…" : "Now uncover it…";
+    } catch (err) { $("#irNote").textContent = err.message; }
+    if (Date.now() - t0 > 20000) { e.target.disabled = false; mark("ir", "fail", { changes, seen: [...seen] }); $("#irNote").textContent = `No full cover/uncover seen in 20 s (changes: ${changes}).`; return; }
+    irTimer = setTimeout(poll, 300);
+  };
+  poll();
+};
+
+/* ---- 6 scale ---- */
+let scale = {};
+function scaleShow() {
+  const rows = [];
+  if (scale.tare) rows.push(["Tare (raw)", `${scale.tare.raw}, noise ${scale.tare.spread_g} g`]);
+  if (scale.cal) rows.push(["Factor", `${scale.cal.gpu} g/unit (${scale.cal.known_g} g)`]);
+  if (scale.verify) rows.push(["Verify", `${scale.verify.grams} g, error ${scale.verify.err_pct.toFixed(2)} %`]);
+  kv($("#scaleInfo"), rows);
+}
+$("#scTare").onclick = async (e) => {
+  if (!guard()) return;
+  try {
+    scale = {}; mark("scale", "run");
+    const d = (await eol("SCALE TARE", e.target)).data;
+    scale.tare = d; scaleShow();
+    if (parseFloat(d.spread_g) > S.station.max_noise_g) { mark("scale", "fail", { stage: "tare", noise_g: d.spread_g }); toast(`Too noisy: ${d.spread_g} g spread (max ${S.station.max_noise_g} g). Check the load cell wiring.`, true); return; }
+    $("#scCal").disabled = false;
+  } catch (err) { mark("scale", "fail", { stage: "tare", error: err.message }); toast(err.message, true); }
+};
+$("#scCal").onclick = async (e) => {
+  try {
+    const r = await eol("SCALE CAL " + S.station.known_weight_g, e.target);
+    if (!r.ok) throw new Error(r.reply);
+    scale.cal = r.data; scaleShow(); $("#scVerify").disabled = false;
+  } catch (err) { mark("scale", "fail", { stage: "cal", error: err.message }); toast(err.message, true); }
+};
+$("#scVerify").onclick = async (e) => {
+  try {
+    const d = (await eol("SCALE READ", e.target)).data, w = S.station.known_weight_g;
+    const g = parseFloat(d.grams), errPct = Math.abs(g - w) / w * 100;
+    scale.verify = { grams: d.grams, err_pct: errPct }; scaleShow();
+    const ok = errPct <= S.station.tolerance_pct;
+    mark("scale", ok ? "pass" : "fail", { gpu: scale.cal.gpu, tare_raw: scale.tare.raw, noise_g: scale.tare.spread_g, known_g: w, verify_g: d.grams, err_pct: +errPct.toFixed(2) });
+    if (!ok) toast(`Read ${d.grams} g for ${w} g (${errPct.toFixed(1)} % > ${S.station.tolerance_pct} %). Re-tare and calibrate again.`, true);
+  } catch (err) { mark("scale", "fail", { stage: "verify", error: err.message }); toast(err.message, true); }
+};
+
+/* ---- 7 finish ---- */
+$("#finish").onclick = async (e) => {
+  if (!guard()) return;
+  const missing = STEPS.filter((s) => !results[s]);
+  if (missing.length && !confirm(`Not done: ${missing.join(", ")}. They count as failed. Save anyway?`)) return;
+  const steps = {}; STEPS.forEach((s) => (steps[s] = results[s] || { status: "not run" }));
+  try {
+    const j = await act("eol_finish", { device: unit, name: unit.name, steps, operator: $("#operator").value.trim(), notes: $("#notes").value.trim() }, e.target);
+    const rt = $("#resultText"); rt.hidden = false; rt.className = "result " + j.result.toLowerCase();
+    rt.textContent = `${unit.name}: ${j.result}`;
+    $("#finishNote").innerHTML = `${j.failed.length ? "Failed: " + esc(j.failed.join(", ")) + ". " : ""}Report <span class="mono">${esc(j.report)}</span>. Board: ${esc(j.board_ack)}`;
+    $("#printBtn").hidden = false; log(j.output); refresh();
+  } catch (err) { toast(err.message, true); }
+};
+$("#printBtn").onclick = () => window.print();
+$("#nextUnit").onclick = async () => {
+  clearTimeout(irTimer);
+  try { if (pat >= 0 && pat < PATTERNS.length) await eol("DISPLAY OFF"); } catch (err) { /* ignore */ }
+  unit = null; results = {}; scale = {}; pat = -1; drawSwatches();
+  STEPS.forEach((s) => mark(s, "run")); STEPS.forEach((s) => { const b = $("#b-" + s); b.className = "badge"; b.textContent = "to do"; });
+  ["#devInfo", "#nameRow", "#healthInfo", "#scaleInfo", "#resultText", "#printBtn"].forEach((s) => ($(s).hidden = true));
+  ["#dispOk", "#dispFail", "#audOk", "#audFail", "#scCal", "#scVerify"].forEach((s) => ($(s).disabled = true));
+  ["#nameNote", "#dispNote", "#irNote", "#finishNote"].forEach((s) => ($(s).textContent = ""));
+  $("#notes").value = ""; window.scrollTo(0, 0);
+};
+
+/* ---- station ---- */
+$("#saveStation").onclick = async (e) => {
+  try {
+    await act("eol_station", { prefix: $("#prefix").value.trim(), known_weight_g: $("#weight").value, tolerance_pct: $("#tol").value, max_noise_g: $("#noise").value, operator: $("#operator").value.trim() }, e.target);
+    toast("Station settings saved"); refresh(true);
+  } catch (err) { toast(err.message, true); }
+};
+
+async function refresh(fill) {
+  try { S = await fetch("/api/eol", { cache: "no-store" }).then((r) => r.json()); } catch (err) { $("#linkState").textContent = "Console not reachable"; return; }
+  const st = S.station;
+  if (fill || !refresh.done) {
+    $("#prefix").value = st.prefix; $("#weight").value = st.known_weight_g; $("#tol").value = st.tolerance_pct; $("#noise").value = st.max_noise_g;
+    if (st.operator && !$("#operator").value) $("#operator").value = st.operator;
+    refresh.done = true;
+  }
+  $("#wLabel").textContent = st.known_weight_g + " g";
+  const ls = $("#linkState");
+  ls.className = "state " + (S.attached ? "good" : "bad");
+  ls.innerHTML = S.attached ? `Board attached on <b>${esc(S.port)}</b>.` : `Serial monitor not attached. Attach it on the <b>Board</b> page first.`;
+  $("#nextName").textContent = S.next_name;
+  $("#counts").textContent = `${S.count} (${S.passed} passed)`;
+  $("#recCount").textContent = S.count;
+  $("#folder").textContent = "Saved in " + S.folder;
+  $("#records").innerHTML = S.records.slice().reverse().map((r) => `<tr><td>${esc(r.time.replace("T", " "))}</td><td>${esc(r.name)}</td><td class="mono">${esc(r.bt_mac)}</td>
+    <td><span class="${r.result === "PASS" ? "pass" : "fail"}">${esc(r.result)}</span>${r.failed ? " <span class='note'>" + esc(r.failed) + "</span>" : ""}</td>
+    <td>${esc(r.firmware)}</td><td>${esc(r.operator)}</td><td><a href="/api/eol/report?name=${encodeURIComponent(r.report)}" target="_blank" rel="noopener">JSON</a></td></tr>`).join("") || `<tr><td colspan="7" class="note">No units tested yet.</td></tr>`;
+}
+drawSwatches(); refresh(); setInterval(refresh, 4000);
+</script>
+</body>
+</html>

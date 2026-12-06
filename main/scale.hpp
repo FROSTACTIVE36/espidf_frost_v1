@@ -27,3 +27,7 @@ bool scale_read_weight_g(float& weight_g);
 
 float scale_raw_to_grams(int32_t raw_value);
 bool scale_is_healthy();
+
+/* Factory scale factor from the EOL station (0 = not calibrated). */
+float scale_factory_g_per_unit();
+bool scale_save_factory_g_per_unit(float grams_per_raw_unit);

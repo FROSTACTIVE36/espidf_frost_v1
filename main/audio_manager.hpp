@@ -78,6 +78,9 @@ void audio_manager_stop_healing();
 void audio_manager_set_dock_state(bool docked);
 bool audio_manager_is_docked();
 void audio_manager_play_welcome();
+
+/* Safe from any task: the welcome tone plays on the next audio_manager_update(). */
+void audio_manager_request_test_tone();
 void audio_manager_play_low_water_announcement();
 void audio_manager_play_reminder(ReminderType type);
 

@@ -1691,6 +1691,10 @@ static void apply_demo_request()
     {
         demo_mode_play_live();
     }
+    else if (request == DemoRequest::EOL_PATTERN)
+    {
+        demo_mode_show_pattern();
+    }
     else
     {
         demo_mode_start();

@@ -35,6 +35,7 @@ idf_component_register(
         "demo_mode.cpp"
         "morning_greeting.cpp"
         "onboarding.cpp"
+        "factory_eol.cpp"
 
     INCLUDE_DIRS
         "."
@@ -74,6 +75,8 @@ idf_component_register(
         esp_http_server
         esp_https_ota
         app_update
+        esp_psram
+        spi_flash
         mbedtls
         espressif__cjson
         qrcode

@@ -15,6 +15,9 @@ void display_clear(
 void display_show_frost_logo();
 void display_show_service_error(uint8_t error_number);
 
+/* EOL station: 0 red, 1 green, 2 blue, 3 white, 4 black, 5 grid. */
+void display_show_test_pattern(uint8_t pattern);
+
 void display_show_hydration_reminder();
 void display_show_stretch_reminder();
 void display_show_eye_reminder();

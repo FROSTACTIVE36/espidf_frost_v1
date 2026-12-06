@@ -26,6 +26,7 @@
 #include "aura_live.hpp"
 #include "display.hpp"
 #include "display_mirror.hpp"
+#include "factory_eol.hpp"
 #include "morning_greeting.hpp"
 #include "ota_manager.hpp"
 #include "reminder_types.hpp"
@@ -93,6 +94,11 @@ int live_index = -1;
 uint32_t live_show_ms = 0;
 bool live_loop = true;
 static constexpr uint32_t LIVE_HOLD_MS = 800;   // pause after a one-shot reaction before it replays
+
+/* EOL station display test (FROST EOL DISPLAY n): holds one pattern until STOP or timeout. */
+int pattern_index = -1;
+std::atomic<int> pending_pattern{0};
+static constexpr uint32_t PATTERN_HOLD_MS = 120000;
 
 /* Bundle built into the firmware from main/assets/aura_live.json (written by the console). */
 extern "C" const char aura_live_json_start[] asm("_binary_aura_live_json_start");
@@ -465,6 +471,12 @@ void handle_console_line(const char* line)
         return;
     }
 
+    /* FROST Console "EOL test" page: FROST EOL ... */
+    if (factory_eol_handle_line(line))
+    {
+        return;
+    }
+
     /* Bench: play the Good morning greeting now (idle screen only). */
     if (strcmp(line, "FROST MORNING") == 0)
     {
@@ -616,6 +628,7 @@ void demo_mode_stop()
     gallery = false;
     journey_on = false;
     live_index = -1;
+    pattern_index = -1;
     step_started_ms = 0;
 
     ESP_LOGI(TAG, "Demo mode stopped");
@@ -630,6 +643,16 @@ void demo_mode_update()
 
     const uint64_t current_ms = now_ms();
     const uint64_t elapsed = current_ms - step_started_ms;
+
+    if (pattern_index >= 0)
+    {
+        if (elapsed >= PATTERN_HOLD_MS)
+        {
+            ESP_LOGI(TAG, "FROST_EOL: DISPLAY timeout, back to normal screen");
+            demo_mode_stop();
+        }
+        return;   // static picture, drawn once
+    }
 
     if (live_index >= 0)
     {
@@ -772,6 +795,29 @@ void demo_mode_play_live()
     display_show_aura_live(live_index, 0, true, false);
 }
 
+void demo_mode_request_pattern(int pattern)
+{
+    pending_pattern.store(pattern);
+    demo_mode_request(DemoRequest::EOL_PATTERN);
+}
+
+void demo_mode_show_pattern()
+{
+    const int pattern = pending_pattern.load();
+    if (active)
+    {
+        demo_mode_stop();
+    }
+    active = true;
+    gallery = false;
+    journey_on = false;
+    live_index = -1;
+    pattern_index = pattern;
+    step_started_ms = now_ms();
+    display_show_test_pattern(static_cast<uint8_t>(pattern));
+    ESP_LOGI(TAG, "FROST_EOL: DISPLAY %d shown", pattern);
+}
+
 void demo_mode_start_console_listener()
 {
 #if CONFIG_ESP_CONSOLE_UART
@@ -796,6 +842,6 @@ void demo_mode_start_console_listener()
     ESP_LOGW(TAG, "Console listener not started: no serial console configured");
     return;
 #endif
-    xTaskCreate(console_task, "frost_console", 4096, nullptr, 2, nullptr);  // 4 KB: VOICE:SET writes NVS here
-    ESP_LOGI(TAG, "Console listener ready: FROST DEMO GALLERY | JOURNEY | START | STOP, FROST ANIM ..., FROST MIRROR ..., VOICE:PLAY|SET|GET");
+    xTaskCreate(console_task, "frost_console", 6144, nullptr, 2, nullptr);  // 6 KB: VOICE:SET / FROST EOL write NVS and log floats here
+    ESP_LOGI(TAG, "Console listener ready: FROST DEMO GALLERY | JOURNEY | START | STOP, FROST ANIM ..., FROST MIRROR ..., VOICE:PLAY|SET|GET, FROST EOL ...");
 }

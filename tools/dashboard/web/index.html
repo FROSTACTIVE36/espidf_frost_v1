@@ -37,10 +37,32 @@
   @keyframes pulse { 50% { box-shadow: 0 0 0 6px transparent; } }
   .mono { font-family: var(--mono); font-size: 12.5px; }
   .muted { color: var(--muted); }
-  nav.tabs { display: flex; gap: 2px; overflow-x: auto; margin: 16px 0; border-bottom: 1px solid var(--line); }
-  nav.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap; }
-  nav.tabs button[aria-selected="true"] { color: var(--fg); border-color: var(--accent); font-weight: 500; }
-  nav.tabs button:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Grouped sidebar */
+  .layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); align-items: start; }
+  nav.tabs { position: sticky; top: var(--bar-h, 49px); height: calc(100vh - var(--bar-h, 49px)); overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 12px 10px 24px; display: flex; flex-direction: column; gap: 2px; }
+  nav.tabs button[data-tab] { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px 6px 26px; background: none; border: 0; border-radius: 6px; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+  nav.tabs button[data-tab="overview"] { padding-left: 10px; }
+  nav.tabs button[data-tab]:hover { background: var(--chip); }
+  nav.tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: color-mix(in srgb, var(--accent) 70%, var(--fg)); font-weight: 600; }
+  nav.tabs .grp { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 12px; min-height: 30px; padding: 4px 10px; background: none; border: 0; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
+  nav.tabs .grp .sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  nav.tabs .grp .chev { margin-left: auto; transition: transform .15s; }
+  nav.tabs .grp[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  nav.tabs .items[hidden] { display: none; }
+  .main { padding: 18px max(16px, env(safe-area-inset-right)) 48px 24px; min-width: 0; display: grid; gap: 16px; align-content: start; }
+  .crumb { font-size: 13px; color: var(--muted); }
+  .crumb b { color: var(--fg); font-weight: 500; }
+  #menu-btn { display: none; }
+  #nav-shade { display: none; }
+  @media (max-width: 820px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    #menu-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--chip); color: var(--fg); cursor: pointer; }
+    nav.tabs { position: fixed; z-index: 30; top: 0; left: 0; bottom: 0; height: auto; width: min(300px, 86vw); transform: translateX(-105%); transition: transform .2s; box-shadow: 4px 0 24px rgb(0 0 0 / .2); }
+    body.nav-open nav.tabs { transform: none; }
+    body.nav-open #nav-shade { display: block; position: fixed; inset: 0; z-index: 25; background: rgb(13 21 27 / .45); }
+    .main { padding-left: max(16px, env(safe-area-inset-left)); }
+  }
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   section.panel { display: grid; gap: 16px; }
   .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
   .grid > * { min-width: 0; }
@@ -110,6 +132,7 @@
 <body>
 <header class="bar">
   <div class="bar-in">
+    <button id="menu-btn" type="button" aria-label="Open menu" aria-controls="side-nav" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <div class="brand">FROST Aura<small>firmware console</small></div>
     <div class="stat" id="bar-board"><span class="dot" id="board-dot"></span><span><b id="board-status">Board</b> <span class="muted" id="board-detail">checking…</span></span></div>
     <div class="stat"><span class="mono" id="bar-branch">…</span><span class="muted" id="bar-sync"></span></div>
@@ -118,23 +141,40 @@
   </div>
 </header>
 
-<div class="wrap">
-  <nav class="tabs" role="tablist" aria-label="Sections">
+<div class="layout">
+  <div id="nav-shade"></div>
+  <nav class="tabs" id="side-nav" role="tablist" aria-label="Sections" aria-orientation="vertical">
     <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
-    <button role="tab" data-tab="board">Board</button>
-    <button role="tab" data-tab="mirror">Screen mirror</button>
-    <button role="tab" data-tab="reminders">Reminders</button>
-    <button role="tab" data-tab="voices">Voices</button>
-    <button role="tab" data-tab="portal">Animation portal</button>
-    <button role="tab" data-tab="anim">Animations</button>
-    <button role="tab" data-tab="versions">Versions</button>
-    <button role="tab" data-tab="features">Features</button>
-    <button role="tab" data-tab="bugs">Bugs &amp; tests</button>
-    <button role="tab" data-tab="git">Changes &amp; GitHub</button>
-    <button role="tab" data-tab="prompts">Prompts &amp; checkpoints</button>
-    <button role="tab" data-tab="json">JSON files</button>
-    <button role="tab" data-tab="code">Code</button>
+    <button type="button" class="grp" data-grp="live" aria-expanded="true"><span class="sw" style="background:var(--ok)"></span>Live<span class="chev" aria-hidden="true">›</span></button>
+    <div class="items" data-items="live">
+      <button role="tab" data-tab="board">Board</button>
+      <button role="tab" data-tab="mirror">Screen mirror</button>
+      <button role="tab" data-tab="ota">OTA update</button>
+      <button role="tab" data-tab="json">JSON files</button>
+    </div>
+    <button type="button" class="grp" data-grp="production" aria-expanded="true"><span class="sw" style="background:var(--bad, #C0392B)"></span>Production<span class="chev" aria-hidden="true">›</span></button>
+    <div class="items" data-items="production">
+      <button role="tab" data-tab="eol">EOL test</button>
+    </div>
+    <button type="button" class="grp" data-grp="automate" aria-expanded="true"><span class="sw" style="background:var(--warn)"></span>Automate<span class="chev" aria-hidden="true">›</span></button>
+    <div class="items" data-items="automate">
+      <button role="tab" data-tab="anim">Animations</button>
+      <button role="tab" data-tab="portal">Animation portal</button>
+      <button role="tab" data-tab="reminders">Reminders</button>
+      <button role="tab" data-tab="voices">Voices</button>
+    </div>
+    <button type="button" class="grp" data-grp="projectdata" aria-expanded="true"><span class="sw" style="background:var(--accent)"></span>Project data<span class="chev" aria-hidden="true">›</span></button>
+    <div class="items" data-items="projectdata">
+      <button role="tab" data-tab="features">Features</button>
+      <button role="tab" data-tab="bugs">Bugs &amp; tests</button>
+      <button role="tab" data-tab="git">Changes &amp; GitHub</button>
+      <button role="tab" data-tab="versions">Versions</button>
+      <button role="tab" data-tab="prompts">Prompts &amp; checkpoints</button>
+      <button role="tab" data-tab="code">Code</button>
+    </div>
   </nav>
+<div class="main">
+  <div class="crumb" id="crumb"></div>
 
   <!-- Overview -->
   <section class="panel" id="tab-overview">
@@ -166,6 +206,17 @@
         <div id="demo-status" class="muted" style="font-size:13px">Full journey: every reminder card (hydration at each water level), four reminders from alert to done, snoozed and missed, then every eye expression, about 3 minutes, no audio. Graphics demo: the quick tour of cards and built-in faces. Needs the serial monitor attached and firmware with the demo console (FROST_DEMO "Console listener ready" in the boot log).</div>
         <p class="muted" style="margin:0;font-size:12px">Release the port before running idf.py flash or monitor; only one program can hold a COM port.</p>
       </div>
+      <div class="card" style="grid-column: span 2; min-width: 0;">
+        <div class="row" style="justify-content: space-between"><h2>Serial log</h2>
+          <label class="muted" style="font-size:12px"><input type="checkbox" id="log-follow" checked> Follow</label></div>
+        <pre class="log" id="serial-log" aria-live="off"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Firmware update over Wi-Fi (split out of Board) -->
+  <section class="panel" id="tab-ota" hidden>
+    <div class="grid">
       <div class="card" id="ota-card">
         <h2>Firmware update over Wi-Fi</h2>
         <div id="ota-facts"></div>
@@ -185,11 +236,6 @@
           <button class="btn" id="btn-ota-wifi-check">Check board Wi-Fi</button>
         </div>
         <p class="muted" style="margin:0;font-size:12px">The ESP32-S3 joins 2.4 GHz networks only. The password goes over USB to the board and is not shown in the log.</p>
-      </div>
-      <div class="card" style="grid-column: span 2; min-width: 0;">
-        <div class="row" style="justify-content: space-between"><h2>Serial log</h2>
-          <label class="muted" style="font-size:12px"><input type="checkbox" id="log-follow" checked> Follow</label></div>
-        <pre class="log" id="serial-log" aria-live="off"></pre>
       </div>
     </div>
   </section>
@@ -237,6 +283,15 @@
       <a class="muted" style="font-size:13px" href="/reminders" target="_blank" rel="noopener">Open in its own window ↗</a>
     </div>
     <iframe id="reminders-frame" title="Reminders and habits" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
+  </section>
+
+  <!-- EOL test: production end-of-line station, FROST EOL ... serial commands -->
+  <section class="panel" id="tab-eol" hidden>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+      <span class="muted" style="font-size:13px">One board at a time: read MAC, assign its name, test display, speaker, dock sensor and scale, then save the record.</span>
+      <a class="muted" style="font-size:13px" href="/eol" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="eol-frame" title="End-of-line test" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
   </section>
 
   <!-- Voices: Google Text-to-Speech prompts -> DFPlayer SD voice pack, VOICE:* serial commands -->
@@ -363,6 +418,7 @@
     </tr></thead><tbody></tbody></table></div>
   </section>
 </div>
+</div>
 
 <script>
 const TOKEN = "__FROST_TOKEN__";
@@ -396,15 +452,34 @@ function confirmInline(button, label, fn) {
 }
 
 // Tabs
-document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+document.querySelectorAll('nav.tabs button[data-tab]').forEach((b) => b.addEventListener('click', () => { showTab(b.dataset.tab); document.body.classList.remove('nav-open'); }));
+// Sidebar groups fold open or closed; remembered in this browser
+const NAV_FOLD = (() => { try { return JSON.parse(localStorage.getItem('frost-nav-fold') || '{}'); } catch { return {}; } })();
+document.querySelectorAll('nav.tabs .grp').forEach((g) => {
+  const items = $(`[data-items="${g.dataset.grp}"]`);
+  const set = (open) => { g.setAttribute('aria-expanded', open); items.hidden = !open; };
+  set(!NAV_FOLD[g.dataset.grp]);
+  g.addEventListener('click', () => { const open = g.getAttribute('aria-expanded') !== 'true'; set(open); NAV_FOLD[g.dataset.grp] = !open; try { localStorage.setItem('frost-nav-fold', JSON.stringify(NAV_FOLD)); } catch {} });
+});
+// Phone: the sidebar slides in from the menu button
+$('#menu-btn').addEventListener('click', () => { const open = document.body.classList.toggle('nav-open'); $('#menu-btn').setAttribute('aria-expanded', open); });
+$('#nav-shade').addEventListener('click', () => document.body.classList.remove('nav-open'));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.body.classList.remove('nav-open'); });
+const setBarH = () => document.documentElement.style.setProperty('--bar-h', $('header.bar').offsetHeight + 'px');
+setBarH(); window.addEventListener('resize', setBarH);
 function showTab(name) {
-  document.querySelectorAll('nav.tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
+  if (!$(`nav.tabs button[data-tab="${name}"]`)) name = 'overview';
+  document.querySelectorAll('nav.tabs button[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
+  const tb = $(`nav.tabs button[data-tab="${name}"]`), grp = tb.closest('.items');
+  if (grp) { const g = $(`nav.tabs .grp[data-grp="${grp.dataset.items}"]`); grp.hidden = false; g.setAttribute('aria-expanded', true); }
+  const crumb = $('#crumb'); crumb.textContent = (grp ? $(`nav.tabs .grp[data-grp="${grp.dataset.items}"]`).textContent.replace('›', '').trim() + ' / ' : ''); crumb.append(el('b', {}, tb.textContent));
   document.querySelectorAll('section.panel').forEach((s) => s.hidden = s.id !== 'tab-' + name);
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   if (name === 'prompts') loadPrompts(); if (name === 'json') loadJsonList();
   if (name === 'portal' && !$('#portal-frame').src) $('#portal-frame').src = '/portal';
   if (name === 'reminders' && !$('#reminders-frame').src) $('#reminders-frame').src = '/reminders';
   if (name === 'voices' && !$('#voices-frame').src) $('#voices-frame').src = '/voices';
+  if (name === 'eol' && !$('#eol-frame').src) $('#eol-frame').src = '/eol';
   if (name === 'anim' && typeof renderAnim === 'function') api('/api/anim').then((r) => { if (r.bundle && r.bundle !== ANIM.bundle && JSON.stringify(r.bundle.expressions) !== JSON.stringify(ANIM.bundle?.expressions)) renderAnim(r); }).catch(() => {});
 }
 

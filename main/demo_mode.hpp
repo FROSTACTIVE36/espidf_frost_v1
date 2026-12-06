@@ -39,7 +39,8 @@ enum class DemoRequest : uint8_t
     START_GALLERY,
     STOP,
     START_JOURNEY,
-    PLAY_LIVE   // play the live expression chosen with demo_mode_request_live()
+    PLAY_LIVE,  // play the live expression chosen with demo_mode_request_live()
+    EOL_PATTERN // hold the EOL test pattern chosen with demo_mode_request_pattern()
 };
 
 void demo_mode_request(DemoRequest request);
@@ -49,6 +50,8 @@ DemoRequest demo_mode_take_request();
 void demo_mode_request_live(int index);
 /* Main loop only: start the requested live expression. */
 void demo_mode_play_live();
+void demo_mode_request_pattern(int pattern);
+void demo_mode_show_pattern();
 
 /*
  * Reads lines from the serial console and turns these into requests:

@@ -124,6 +124,9 @@ std::atomic<uint8_t> voice_folder{0};
 /* VOICE:PLAY request from the console task: folder << 8 | track, 0 = none. */
 std::atomic<uint16_t> voice_test_request{0};
 
+/* EOL station speaker test from the console task: play the welcome tone. */
+std::atomic<bool> eol_tone_request{false};
+
 /* Voice folder to use for this track, or 0 for the /mp3 tone. */
 uint8_t voice_for_track(uint16_t track)
 {
@@ -947,6 +950,12 @@ uint8_t audio_manager_get_volume()
 
 void audio_manager_update(time_t now)
 {
+    if (eol_tone_request.exchange(false))
+    {
+        ESP_LOGI(TAG, "EOL speaker test");
+        audio_manager_play_welcome();
+    }
+
     const uint16_t test = voice_test_request.exchange(0);
 
     if (test != 0)
@@ -1295,6 +1304,11 @@ void audio_manager_play_welcome()
     );
 
     play_announcement(TONE_WELCOME, false);
+}
+
+void audio_manager_request_test_tone()
+{
+    eol_tone_request.store(true);
 }
 
 AudioBackgroundMode audio_manager_get_background_mode()
