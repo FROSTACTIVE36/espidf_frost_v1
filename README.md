@@ -198,6 +198,8 @@ Audio behavior is managed as two phases:
 
 The device uses the BUSY pin from the DFPlayer to detect when playback is active and when it completes. A safety timeout prevents permanent blocking in case of missing BUSY transitions.
 
+Selectable voice prompts: the optional `audio.voice` (0-99, saved in NVS) makes announcements play `/NN/NNN.mp3` from the SD card instead of the `/mp3/NNNN.mp3` tones; music stays in `/mp3`. Serial commands `VOICE:PLAY:<folder>:<track>`, `VOICE:SET:<n>`, `VOICE:GET`. The FROST Console's Voices tab builds the packs with Google Cloud Text-to-Speech (key from `GOOGLE_TTS_API_KEY` only). Full details, SD layout and key setup: `main/FROST_Firmware_README.txt`, section 2a.
+
 ### Bottle calibration and consumption flow
 
 - Calibration is a non-blocking sequence that learns tare, empty bottle, full bottle, and capacity.

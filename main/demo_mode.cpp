@@ -451,6 +451,12 @@ void handle_console_line(const char* line)
         return;
     }
 
+    /* FROST Console "Voices" tab: VOICE:PLAY:<folder>:<track> | VOICE:SET:<n> | VOICE:GET */
+    if (audio_manager_handle_console_line(line))
+    {
+        return;
+    }
+
     /* FROST Console "Update firmware over Wi-Fi": FROST OTA RECV | CANCEL | STATUS */
     if (strcmp(line, "FROST OTA RECV") == 0)
     {
@@ -762,6 +768,6 @@ void demo_mode_start_console_listener()
     ESP_LOGW(TAG, "Console listener not started: no serial console configured");
     return;
 #endif
-    xTaskCreate(console_task, "frost_console", 3072, nullptr, 2, nullptr);
-    ESP_LOGI(TAG, "Console listener ready: FROST DEMO GALLERY | JOURNEY | START | STOP, FROST ANIM ..., FROST MIRROR ...");
+    xTaskCreate(console_task, "frost_console", 4096, nullptr, 2, nullptr);  // 4 KB: VOICE:SET writes NVS here
+    ESP_LOGI(TAG, "Console listener ready: FROST DEMO GALLERY | JOURNEY | START | STOP, FROST ANIM ..., FROST MIRROR ..., VOICE:PLAY|SET|GET");
 }

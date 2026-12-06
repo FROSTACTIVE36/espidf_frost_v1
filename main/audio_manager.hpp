@@ -81,7 +81,29 @@ void audio_manager_play_welcome();
 void audio_manager_play_low_water_announcement();
 void audio_manager_play_reminder(ReminderType type);
 
-/* Calibration voice prompts stored as /mp3/0020.mp3 to /mp3/0024.mp3. */
+/*
+ * Voice prompts (DFPlayer folders /01 .. /99).
+ *
+ * voice 0 = the original tones in /mp3/NNNN.mp3 (default).
+ * voice N = announcements and prompts play /NN/NNN.mp3 with the same track
+ * numbers as the tones (welcome 1, hydration 11, ... low water 30). Music
+ * and playlists always stay in /mp3. Saved in NVS, so a config without
+ * "audio.voice" keeps the voice chosen on the board.
+ */
+uint8_t audio_manager_get_voice();
+esp_err_t audio_manager_set_voice(uint8_t voice, bool persist);
+
+/*
+ * Serial console commands, same listener as FROST DEMO GALLERY:
+ *   VOICE:PLAY:<folder>:<track>   test-play /NN/NNN.mp3
+ *   VOICE:SET:<n>                 set and save the voice (0 = tones)
+ *   VOICE:GET
+ * Replies are logged as "FROST_VOICE: OK:..." or "FROST_VOICE: ERR:...".
+ * Returns true when the line was a VOICE command.
+ */
+bool audio_manager_handle_console_line(const char* line);
+
+/* Calibration voice prompts stored as /mp3/0025.mp3 to /mp3/0029.mp3. */
 enum class CalibrationAnnouncement : uint8_t
 {
     REMOVE_BOTTLE,

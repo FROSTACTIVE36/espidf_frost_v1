@@ -36,6 +36,7 @@ import config_sync  # noqa: E402
 import generate  # noqa: E402
 import mirror  # noqa: E402
 import ota  # noqa: E402
+import voices  # noqa: E402
 
 try:
     import serial
@@ -86,6 +87,7 @@ class Board:
         self.mirror = mirror.Mirror(self)
         self.ota = ota.OtaPush(self, ROOT)
         self.config = config_sync.ConfigPush(self, os.path.join(HERE, "out"))
+        self.voices = voices.Voices(self, HERE)
         threading.Thread(target=self._loop, daemon=True).start()
 
     def ports(self):
@@ -138,6 +140,8 @@ class Board:
             self.config.on_line(line)
         if "OTA" in line or "WIFI:" in line or "app_init:" in line:
             self.ota.on_line(line)
+        if "FROST_VOICE:" in line:
+            self.voices.on_line(line)
         for key, rx in self.RX.items():
             m = rx.search(line)
             if not m:
@@ -467,6 +471,31 @@ def act(name, body, board):
     elif name == "mirror_snap":
         board.mirror.snap()
         return {"ok": True, "output": "Asked the board for a fresh frame"}
+    elif name == "voice_list":
+        rows = board.voices.list_voices(force=bool(body.get("force")))
+        return {"ok": True, "voices": rows, "output": f"{len(rows)} en-IN female voices"}
+    elif name == "voice_preview":
+        return board.voices.preview(body.get("voice"), body.get("text"))
+    elif name == "voice_save":
+        n = board.voices.save_phrases(body)
+        return {"ok": True, "output": f"Saved {n} phrases to tools/dashboard/voice_phrases.json"}
+    elif name == "voice_build":
+        return {"ok": True, "output": board.voices.start_build(body)}
+    elif name == "voice_board_play":
+        folder, track = int(body.get("folder") or 0), int(body.get("track") or 0)
+        if not (1 <= folder <= 99 and 1 <= track <= 255):
+            raise ValueError("Folder 1-99 and track 1-255")
+        board.voices.board_line(f"VOICE:PLAY:{folder}:{track}")
+        return {"ok": True, "output": f"Asked the board to play /{folder:02d}/{track:03d}.mp3"}
+    elif name == "voice_board_set":
+        folder = int(body.get("folder") if body.get("folder") is not None else -1)
+        if not 0 <= folder <= 99:
+            raise ValueError("Voice must be 0-99 (0 = original tones)")
+        board.voices.board_line(f"VOICE:SET:{folder}")
+        return {"ok": True, "output": f"Sent VOICE:SET:{folder}"}
+    elif name == "voice_board_get":
+        board.voices.board_line("VOICE:GET")
+        return {"ok": True, "output": "Asked the board which voice it uses"}
     elif name == "board_reset":
         board.reset()
         return {"ok": True, "output": "Reset pulse sent"}
@@ -515,6 +544,24 @@ def make_handler(board):
                     with open(os.path.join(HERE, "web", "reminders.html"), encoding="utf-8") as fh:
                         html = fh.read().replace("__FROST_TOKEN__", TOKEN)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/voices":
+                    # Voice prompts: Google Text-to-Speech -> DFPlayer SD voice pack. The API key stays on the server.
+                    with open(os.path.join(HERE, "web", "voices.html"), encoding="utf-8") as fh:
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/voices":
+                    return self.send(200, board.voices.status())
+                if u.path == "/api/voices/zip":
+                    path = board.voices.zip_path(parse_qs(u.query).get("name", [""])[0])
+                    with open(path, "rb") as fh:
+                        data = fh.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(path)}"')
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 if u.path == "/api/config":
                     return self.send(200, {**board.config.saved(), "push": dict(board.config.state),
                                            "attached": board.ser is not None, "port": board.port})
@@ -554,7 +601,7 @@ def make_handler(board):
                     return self.send(404, {"error": "not found"})
                 name = u.path.rsplit("/", 1)[1]
                 result = act(name, body, board)
-                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_")):  # board-only actions: skip the slow git refresh
+                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_")):  # board-only actions: skip the slow git refresh
                     _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
                 return self.send(200, result)
             except Exception as exc:

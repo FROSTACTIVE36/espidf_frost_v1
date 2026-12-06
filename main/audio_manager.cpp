@@ -1,13 +1,18 @@
 #include "audio_manager.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <ctime>
 
 #include "dfplayer.hpp"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nvs.h"
 
 namespace
 {
@@ -68,11 +73,84 @@ constexpr uint16_t TONE_MEDITATION   = 22;  // /mp3/0022.mp3
 constexpr uint16_t TONE_CUSTOM       = 23;  // /mp3/0023.mp3
 constexpr uint16_t TONE_PLACE_BOTTLE = 24;  // /mp3/0024.mp3
 constexpr uint16_t TONE_LOW_WATER    = 30;  // /mp3/0030.mp3
-constexpr uint16_t TONE_CAL_REMOVE_BOTTLE = 25; // /mp3/0020.mp3
-constexpr uint16_t TONE_CAL_EMPTY_BOTTLE  = 26; // /mp3/0021.mp3
-constexpr uint16_t TONE_CAL_FULL_BOTTLE   = 27; // /mp3/0022.mp3
-constexpr uint16_t TONE_CAL_SUCCESS       = 28; // /mp3/0023.mp3
-constexpr uint16_t TONE_CAL_FAILED        = 29; // /mp3/0024.mp3
+constexpr uint16_t TONE_CAL_REMOVE_BOTTLE = 25; // /mp3/0025.mp3
+constexpr uint16_t TONE_CAL_EMPTY_BOTTLE  = 26; // /mp3/0026.mp3
+constexpr uint16_t TONE_CAL_FULL_BOTTLE   = 27; // /mp3/0027.mp3
+constexpr uint16_t TONE_CAL_SUCCESS       = 28; // /mp3/0028.mp3
+constexpr uint16_t TONE_CAL_FAILED        = 29; // /mp3/0029.mp3
+
+/*
+ * Voice prompts: with voice N > 0 these announcement tracks play from
+ * /NN/NNN.mp3 (same numbers). Healing intro (18) and every music or
+ * playlist track stay in /mp3.
+ */
+bool is_voice_prompt_track(uint16_t track)
+{
+    switch (track)
+    {
+        case TONE_WELCOME:
+        case TONE_HYDRATION_1:
+        case TONE_EYE:
+        case TONE_STRETCH:
+        case TONE_MEDICATION:
+        case TONE_CLEAN_SOFT:
+        case TONE_CLEAN_HARD:
+        case TONE_WALK:
+        case TONE_POMO_FOCUS:
+        case TONE_POMO_BREAK:
+        case TONE_MEDITATION:
+        case TONE_CUSTOM:
+        case TONE_PLACE_BOTTLE:
+        case TONE_CAL_REMOVE_BOTTLE:
+        case TONE_CAL_EMPTY_BOTTLE:
+        case TONE_CAL_FULL_BOTTLE:
+        case TONE_CAL_SUCCESS:
+        case TONE_CAL_FAILED:
+        case TONE_LOW_WATER:
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+constexpr char VOICE_NVS_NAMESPACE[] = "frost_audio";  // shared with the saved volume
+constexpr char VOICE_NVS_KEY[] = "voice";
+constexpr uint8_t MAX_VOICE = 99;
+
+/* Read from the main loop, written by the serial console task. */
+std::atomic<uint8_t> voice_folder{0};
+
+/* VOICE:PLAY request from the console task: folder << 8 | track, 0 = none. */
+std::atomic<uint16_t> voice_test_request{0};
+
+/* Voice folder to use for this track, or 0 for the /mp3 tone. */
+uint8_t voice_for_track(uint16_t track)
+{
+    const uint8_t voice = voice_folder.load();
+    return (voice > 0 && is_voice_prompt_track(track)) ? voice : 0;
+}
+
+/*
+ * A voice prompt that is playing. DFPlayer can only "advert" files from
+ * /ADVERT, so a voice prompt cannot play over music: it replaces the music,
+ * and the current background track restarts from its beginning when the
+ * prompt ends (BUSY low, then high). If the voice file never starts (missing
+ * on the card), the /mp3 tone plays instead.
+ */
+struct VoicePrompt
+{
+    bool active = false;
+    bool saw_busy = false;
+    bool fell_back = false;
+    bool is_test = false;
+    bool restart_background = false;
+    uint8_t folder = 0;
+    uint16_t track = 0;
+    int64_t command_ms = 0;
+};
+
+VoicePrompt prompt = {};
 
 AudioBackgroundMode background_mode =
     AudioBackgroundMode::NONE;
@@ -96,6 +174,8 @@ bool background_announcement_pending = false;
 bool announcement_saw_busy_low = false;
 uint16_t pending_announcement_track = 0;
 int64_t announcement_command_ms = 0;
+uint8_t announcement_voice = 0;        // folder the announcement plays from, 0 = /mp3
+bool announcement_fell_back = false;   // voice file did not start; /mp3 tone sent
 
 bool dock_is_present = false;
 bool healing_paused_for_undock = false;
@@ -189,6 +269,8 @@ void reset_announcement_detection()
     announcement_saw_busy_low = false;
     pending_announcement_track = 0;
     announcement_command_ms = 0;
+    announcement_voice = 0;
+    announcement_fell_back = false;
 }
 
 void play_current_background_track()
@@ -221,6 +303,159 @@ void play_current_background_track()
         command_time_ms = now_ms();
         idle_since_ms = 0;
     }
+}
+
+void start_voice_prompt(uint8_t folder, uint16_t track, bool is_test)
+{
+    const bool interrupts_music =
+        background_mode != AudioBackgroundMode::NONE ||
+        (prompt.active && prompt.restart_background);
+
+    if (interrupts_music && !prompt.active)
+    {
+        ESP_LOGI(
+            TAG,
+            "Voice prompt replaces background mode=%u; its track restarts after the prompt",
+            static_cast<unsigned>(background_mode)
+        );
+    }
+
+    ESP_LOGI(
+        TAG,
+        "Voice prompt /%02u/%03u.mp3%s",
+        static_cast<unsigned>(folder),
+        static_cast<unsigned>(track),
+        is_test ? " (test)" : ""
+    );
+
+    prompt = {};
+    prompt.active = true;
+    prompt.is_test = is_test;
+    prompt.restart_background = interrupts_music;
+    prompt.folder = folder;
+    prompt.track = track;
+    prompt.command_ms = now_ms();
+
+    if (dfplayer_play_folder_track(folder, static_cast<uint8_t>(track)) != ESP_OK)
+    {
+        /* Let the watcher fall back to the tone at once. */
+        prompt.command_ms -= 1500;
+    }
+}
+
+/*
+ * Every announcement and prompt goes through here.
+ * voice 0: exactly the original behaviour (advert over music, else /mp3).
+ */
+void play_announcement(uint16_t track, bool allow_advert)
+{
+    const uint8_t folder = voice_for_track(track);
+
+    if (folder != 0)
+    {
+        start_voice_prompt(folder, track, false);
+        return;
+    }
+
+    if (allow_advert && background_mode != AudioBackgroundMode::NONE)
+    {
+        dfplayer_play_advertisement(track);
+        return;
+    }
+
+    dfplayer_play_track(track);
+}
+
+/* Returns true while a voice prompt owns the player (background logic waits). */
+bool update_voice_prompt()
+{
+    if (!prompt.active)
+    {
+        return false;
+    }
+
+    const int64_t current_ms = now_ms();
+    const int64_t elapsed = current_ms - prompt.command_ms;
+
+    /* Prompts are a few seconds long; never let a stuck BUSY line hold the player. */
+    constexpr int64_t PROMPT_MAX_MS = 20000;
+    const bool timed_out = elapsed >= PROMPT_MAX_MS;
+
+    if (dfplayer_is_playing())
+    {
+        prompt.saw_busy = true;
+
+        if (!timed_out)
+        {
+            return true;
+        }
+
+        ESP_LOGW(TAG, "Voice prompt BUSY still low after %d s; releasing the player",
+                 static_cast<int>(PROMPT_MAX_MS / 1000));
+    }
+
+    if (prompt.saw_busy)
+    {
+        if (elapsed < 200)
+        {
+            return true;
+        }
+
+        if (prompt.is_test)
+        {
+            ESP_LOGI(
+                "FROST_VOICE",
+                "FROST_VOICE: DONE:%u:%u",
+                static_cast<unsigned>(prompt.folder),
+                static_cast<unsigned>(prompt.track)
+            );
+        }
+    }
+    else
+    {
+        if (elapsed < 1500)
+        {
+            return true;
+        }
+
+        if (prompt.is_test)
+        {
+            ESP_LOGW(
+                "FROST_VOICE",
+                "FROST_VOICE: ERR:NOT_STARTED /%02u/%03u.mp3 (missing on the SD card?)",
+                static_cast<unsigned>(prompt.folder),
+                static_cast<unsigned>(prompt.track)
+            );
+        }
+        else if (!prompt.fell_back)
+        {
+            ESP_LOGW(
+                TAG,
+                "Voice file /%02u/%03u.mp3 did not start; playing /mp3/%04u.mp3 instead",
+                static_cast<unsigned>(prompt.folder),
+                static_cast<unsigned>(prompt.track),
+                static_cast<unsigned>(prompt.track)
+            );
+
+            prompt.fell_back = true;
+            prompt.command_ms = current_ms;
+            dfplayer_play_track(prompt.track);
+            return true;
+        }
+    }
+
+    const bool restart = prompt.restart_background;
+    prompt = {};
+
+    if (restart && background_mode != AudioBackgroundMode::NONE)
+    {
+        ESP_LOGI(TAG, "Voice prompt finished; restarting background music");
+        reset_announcement_detection();
+        reset_track_detection();
+        play_current_background_track();
+    }
+
+    return false;
 }
 
 void begin_background_after_announcement(
@@ -262,7 +497,7 @@ void begin_background_after_announcement(
             static_cast<unsigned>(mode)
         );
 
-        dfplayer_play_track(announcement_track);
+        play_announcement(announcement_track, false);
         return;
     }
 
@@ -271,19 +506,41 @@ void begin_background_after_announcement(
         dfplayer_stop();
     }
 
+    /* This session's announcement now owns the player. */
+    prompt = {};
+
     background_mode = mode;
     playlist_index = 0;
     reset_track_detection();
     reset_announcement_detection();
 
+    announcement_voice = voice_for_track(announcement_track);
+
     ESP_LOGI(
         TAG,
-        "Playing mode=%u announcement track=%u before background music",
+        "Playing mode=%u announcement track=%u%s before background music",
         static_cast<unsigned>(mode),
-        static_cast<unsigned>(announcement_track)
+        static_cast<unsigned>(announcement_track),
+        announcement_voice != 0 ? " (voice folder)" : ""
     );
 
-    if (dfplayer_play_track(announcement_track) == ESP_OK)
+    esp_err_t result = ESP_FAIL;
+
+    if (announcement_voice != 0)
+    {
+        result = dfplayer_play_folder_track(
+            announcement_voice,
+            static_cast<uint8_t>(announcement_track)
+        );
+    }
+
+    if (result != ESP_OK)
+    {
+        announcement_voice = 0;
+        result = dfplayer_play_track(announcement_track);
+    }
+
+    if (result == ESP_OK)
     {
         background_announcement_pending = true;
         pending_announcement_track = announcement_track;
@@ -350,6 +607,7 @@ void start_background(AudioBackgroundMode mode)
     background_mode = mode;
     playlist_index = 0;
     reset_track_detection();
+    prompt = {};  // the new music replaces any voice prompt
     play_current_background_track();
 }
 
@@ -551,6 +809,7 @@ void stop_background(AudioBackgroundMode mode)
     reset_track_detection();
     reset_announcement_detection();
     healing_paused_for_undock = false;
+    prompt = {};  // stop also ends a voice prompt, as it ended an advert
 
     dfplayer_stop();
     ESP_LOGI(TAG, "Background playback stopped");
@@ -559,6 +818,25 @@ void stop_background(AudioBackgroundMode mode)
 
 esp_err_t audio_manager_init()
 {
+    {
+        nvs_handle_t handle = 0;
+        uint8_t saved = 0;
+
+        if (nvs_open(VOICE_NVS_NAMESPACE, NVS_READONLY, &handle) == ESP_OK)
+        {
+            if (nvs_get_u8(handle, VOICE_NVS_KEY, &saved) != ESP_OK || saved > MAX_VOICE)
+            {
+                saved = 0;
+            }
+            nvs_close(handle);
+        }
+
+        voice_folder.store(saved);
+        ESP_LOGI(TAG, "Voice prompts: voice=%u (%s)", static_cast<unsigned>(saved),
+                 saved == 0 ? "tones from /mp3" : "spoken prompts from the voice folder");
+    }
+
+    prompt = {};
     background_mode = AudioBackgroundMode::NONE;
     mode_before_meditation = AudioBackgroundMode::NONE;
     playlist_index = 0;
@@ -669,6 +947,24 @@ uint8_t audio_manager_get_volume()
 
 void audio_manager_update(time_t now)
 {
+    const uint16_t test = voice_test_request.exchange(0);
+
+    if (test != 0)
+    {
+        start_voice_prompt(
+            static_cast<uint8_t>(test >> 8U),
+            static_cast<uint16_t>(test & 0xFFU),
+            true
+        );
+    }
+
+    /* A voice prompt owns the player until it ends (see VoicePrompt). */
+    if (update_voice_prompt())
+    {
+        dfplayer_update();
+        return;
+    }
+
     update_healing_schedule(now);
     dfplayer_update();
 
@@ -685,6 +981,28 @@ void audio_manager_update(time_t now)
         if (playing)
         {
             announcement_saw_busy_low = true;
+            return;
+        }
+
+        /* Voice announcement missing on the card: play the /mp3 tone instead. */
+        if (
+            announcement_voice != 0 &&
+            !announcement_saw_busy_low &&
+            !announcement_fell_back &&
+            current_ms - announcement_command_ms >= 1500
+        )
+        {
+            ESP_LOGW(
+                TAG,
+                "Voice file /%02u/%03u.mp3 did not start; playing /mp3/%04u.mp3 instead",
+                static_cast<unsigned>(announcement_voice),
+                static_cast<unsigned>(pending_announcement_track),
+                static_cast<unsigned>(pending_announcement_track)
+            );
+
+            announcement_fell_back = true;
+            announcement_command_ms = current_ms;
+            dfplayer_play_track(pending_announcement_track);
             return;
         }
 
@@ -820,6 +1138,17 @@ void audio_manager_start_meditation()
     }
 
     mode_before_meditation = background_mode;
+
+    /* With a voice, say the meditation prompt (/NN/022.mp3) before the music. */
+    if (voice_for_track(TONE_MEDITATION) != 0)
+    {
+        begin_background_after_announcement(
+            AudioBackgroundMode::MEDITATION,
+            TONE_MEDITATION
+        );
+        return;
+    }
+
     start_background(AudioBackgroundMode::MEDITATION);
 }
 
@@ -875,25 +1204,17 @@ void audio_manager_play_reminder(ReminderType type)
     );
 
 
-    if (background_mode != AudioBackgroundMode::NONE)
+    if (voice_for_track(track) == 0)
     {
         ESP_LOGI(
             TAG,
-            "Advertisement announcement track=%u",
+            "%s announcement track=%u",
+            background_mode != AudioBackgroundMode::NONE ? "Advertisement" : "Standalone",
             static_cast<unsigned>(track)
         );
-
-        dfplayer_play_advertisement(track);
-        return;
     }
 
-    ESP_LOGI(
-        TAG,
-        "Standalone announcement track=%u",
-        static_cast<unsigned>(track)
-    );
-
-    dfplayer_play_track(track);
+    play_announcement(track, true);
 }
 
 void audio_manager_set_dock_state(bool docked)
@@ -955,27 +1276,14 @@ void audio_manager_play_calibration_announcement(
         static_cast<unsigned>(track)
     );
 
-    /* Preserve active background playback by using DFPlayer advertisement mode. */
-    if (background_mode != AudioBackgroundMode::NONE)
-    {
-        dfplayer_play_advertisement(track);
-        return;
-    }
-
-    dfplayer_play_track(track);
+    /* Tones: advert over background music. Voice: see VoicePrompt. */
+    play_announcement(track, true);
 }
 
 void audio_manager_play_low_water_announcement()
 {
     ESP_LOGI(TAG, "Low water announcement track=%u", static_cast<unsigned>(TONE_LOW_WATER));
-    if (background_mode != AudioBackgroundMode::NONE)
-    {
-        dfplayer_play_advertisement(TONE_LOW_WATER);
-    }
-    else
-    {
-        dfplayer_play_track(TONE_LOW_WATER);
-    }
+    play_announcement(TONE_LOW_WATER, true);
 }
 
 void audio_manager_play_welcome()
@@ -986,10 +1294,144 @@ void audio_manager_play_welcome()
         static_cast<unsigned>(TONE_WELCOME)
     );
 
-    dfplayer_play_track(TONE_WELCOME);
+    play_announcement(TONE_WELCOME, false);
 }
 
 AudioBackgroundMode audio_manager_get_background_mode()
 {
     return background_mode;
+}
+
+uint8_t audio_manager_get_voice()
+{
+    return voice_folder.load();
+}
+
+esp_err_t audio_manager_set_voice(uint8_t voice, bool persist)
+{
+    if (voice > MAX_VOICE)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (persist)
+    {
+        nvs_handle_t handle = 0;
+        esp_err_t err = nvs_open(VOICE_NVS_NAMESPACE, NVS_READWRITE, &handle);
+
+        if (err == ESP_OK)
+        {
+            err = nvs_set_u8(handle, VOICE_NVS_KEY, voice);
+            if (err == ESP_OK)
+            {
+                err = nvs_commit(handle);
+            }
+            nvs_close(handle);
+        }
+
+        if (err != ESP_OK)
+        {
+            ESP_LOGE(TAG, "Could not save voice=%u: %s", static_cast<unsigned>(voice), esp_err_to_name(err));
+            return err;
+        }
+    }
+
+    const uint8_t previous = voice_folder.exchange(voice);
+
+    if (previous != voice)
+    {
+        ESP_LOGI(TAG, "Voice prompts: voice=%u (%s)", static_cast<unsigned>(voice),
+                 voice == 0 ? "tones from /mp3" : "spoken prompts from the voice folder");
+    }
+
+    return ESP_OK;
+}
+
+/* Parses an unsigned decimal of 1..3 digits that ends the string or at ':'. */
+static bool parse_small_number(const char* text, const char** end, unsigned* value)
+{
+    unsigned result = 0;
+    int digits = 0;
+
+    while (*text >= '0' && *text <= '9' && digits < 4)
+    {
+        result = result * 10U + static_cast<unsigned>(*text - '0');
+        ++text;
+        ++digits;
+    }
+
+    if (digits == 0 || digits > 3)
+    {
+        return false;
+    }
+
+    *end = text;
+    *value = result;
+    return true;
+}
+
+bool audio_manager_handle_console_line(const char* line)
+{
+    /* Also accept the console's usual "FROST " prefix. */
+    if (strncmp(line, "FROST ", 6) == 0)
+    {
+        line += 6;
+    }
+
+    if (strncmp(line, "VOICE:", 6) != 0)
+    {
+        return false;
+    }
+
+    const char* args = line + 6;
+    const char* end = nullptr;
+    unsigned folder = 0;
+    unsigned track = 0;
+
+    if (strcmp(args, "GET") == 0)
+    {
+        ESP_LOGI("FROST_VOICE", "FROST_VOICE: OK:VOICE:%u", static_cast<unsigned>(voice_folder.load()));
+        return true;
+    }
+
+    if (strncmp(args, "SET:", 4) == 0)
+    {
+        if (!parse_small_number(args + 4, &end, &folder) || *end != '\0' || folder > MAX_VOICE)
+        {
+            ESP_LOGW("FROST_VOICE", "FROST_VOICE: ERR:SET:RANGE (use VOICE:SET:0..99)");
+            return true;
+        }
+
+        const esp_err_t err = audio_manager_set_voice(static_cast<uint8_t>(folder), true);
+
+        if (err != ESP_OK)
+        {
+            ESP_LOGW("FROST_VOICE", "FROST_VOICE: ERR:SET:SAVE %s", esp_err_to_name(err));
+            return true;
+        }
+
+        ESP_LOGI("FROST_VOICE", "FROST_VOICE: OK:SET:%u", folder);
+        return true;
+    }
+
+    if (strncmp(args, "PLAY:", 5) == 0)
+    {
+        if (
+            !parse_small_number(args + 5, &end, &folder) || *end != ':' ||
+            !parse_small_number(end + 1, &end, &track) || *end != '\0' ||
+            folder < 1 || folder > MAX_VOICE || track < 1 || track > 255
+        )
+        {
+            ESP_LOGW("FROST_VOICE", "FROST_VOICE: ERR:PLAY:RANGE (use VOICE:PLAY:1..99:1..255)");
+            return true;
+        }
+
+        /* The main loop owns the player; it starts this on its next pass. */
+        voice_test_request.store(static_cast<uint16_t>((folder << 8U) | track));
+        ESP_LOGI("FROST_VOICE", "FROST_VOICE: OK:PLAY:%u:%u /%02u/%03u.mp3", folder, track, folder, track);
+        return true;
+    }
+
+    ESP_LOGW("FROST_VOICE", "FROST_VOICE: ERR:UNKNOWN (VOICE:PLAY:f:t | VOICE:SET:n | VOICE:GET)");
+    return true;
 }

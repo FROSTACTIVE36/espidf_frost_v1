@@ -173,6 +173,100 @@ Do not use the same MP3 number as both an announcement and background track unle
 
 
 ============================================================
+2a. VOICE PROMPTS (SELECTABLE VOICE)
+============================================================
+
+SD card layout (DFPlayer Mini, FAT32 microSD):
+
+  /mp3/0001.mp3 ... /mp3/NNNN.mp3   tones, music and playlists (always used)
+  /01/001.mp3 ... /01/030.mp3       voice 1 spoken prompts
+  /02/001.mp3 ...                   voice 2, and so on up to /99/
+
+  Tones use command 0x12 (/mp3/NNNN.mp3), adverts 0x13 (/ADVERT),
+  voice prompts 0x0F (folder 01-99, file 001-255).
+
+Voice setting:
+- voice 0 (default) = exactly the old behaviour: tones from /mp3.
+- voice N (1-99)    = announcements and prompts play /NN/NNN.mp3 with the
+                      SAME track numbers as the tones.
+- Saved in NVS (namespace frost_audio, key voice), like the saved volume.
+  A config JSON without "voice" keeps the voice saved on the board, so a
+  board that never had a voice set behaves as before, and a web-app sync
+  does not reset a voice chosen in the console.
+
+Tracks that use the voice folder:
+  1 welcome, 11 hydration, 13 eye, 14 stretch, 15 medication,
+  16 clean (quick rinse), 17 clean (deep), 19 walk, 20 pomodoro focus,
+  21 pomodoro break, 22 meditation prompt, 23 custom, 24 place bottle,
+  25 calibration remove bottle, 26 place empty bottle, 27 place full bottle,
+  28 calibration complete, 29 calibration failed, 30 low water.
+Not voiced: 18 healing intro and every music/playlist track (pomodoro,
+meditation and healing playlists stay in /mp3).
+
+Voice prompt over music:
+The DFPlayer can only play adverts from /ADVERT, so a voice prompt cannot
+play on top of music. With voice N, a prompt during background music
+replaces the music; when the prompt ends (BUSY low then high) the current
+playlist track restarts from its beginning. With voice 0 the old advert
+path is unchanged. With voice N, meditation says /NN/022.mp3 first and
+then starts its music, like Pomodoro and healing do.
+
+Missing voice file:
+If /NN/NNN.mp3 does not start within 1.5 s (BUSY never goes low), the
+firmware logs "Voice file ... did not start" and plays /mp3/NNNN.mp3
+instead, so a reminder is never silent because of a missing file.
+
+JSON (optional, schema_ver stays 6):
+
+  "audio": {
+    "volume": 20,
+    "voice": 1,
+    "pomodoro": {"enabled": true, "tracks": [50, 51, 52]}
+  }
+
+  Key          Type     Range  Default  Meaning
+  audio.voice  integer  0-99   0        0 = tones in /mp3, N = prompts from /NN/
+                                        Missing = keep the voice saved on the board.
+                                        Other values are ignored with a warning.
+
+Serial commands (USB console, same listener as FROST DEMO GALLERY;
+"FROST VOICE:..." is accepted too). Replies are logged as
+"FROST_VOICE: OK:..." or "FROST_VOICE: ERR:...".
+
+  VOICE:PLAY:<folder>:<track>   test-play /NN/NNN.mp3 (folder 1-99, track 1-255)
+                                -> OK:PLAY:1:11, then DONE:1:11, or
+                                   ERR:NOT_STARTED /01/011.mp3 if the file is missing
+  VOICE:SET:<n>                 set and save the voice (0-99) -> OK:SET:n
+  VOICE:GET                     -> OK:VOICE:n
+
+Making a voice pack (FROST Console, Voices tab):
+1. Pick an en-IN female voice (Chirp3-HD first, Neural2/Wavenet as fallback),
+   press Listen, choose the folder number (default 01).
+2. Edit one short phrase per reminder (tools/dashboard/voice_phrases.json).
+   Wellness wording only: never treat, cure or prevent.
+3. Build voice pack: writes NN/NNN.mp3 + README.txt into a zip under
+   tools/dashboard/out/voice_packs/ and, if you give a folder (the SD
+   card, e.g. E:\), copies NN/ there. With ffmpeg on PATH every prompt
+   gets 300 ms of leading silence and the same loudness.
+   Synthesis is cached by voice + text + settings in
+   tools/dashboard/voice_cache/ (gitignored), so unchanged phrases are not
+   billed again.
+4. Put the card in the board, press Play on board for a row, then
+   "Use this voice on board" (sends VOICE:SET:<folder>).
+
+Google Cloud Text-to-Speech API key (one-time setup):
+1. console.cloud.google.com: create or pick a project with billing enabled.
+2. APIs & Services > Library: enable "Cloud Text-to-Speech API".
+3. APIs & Services > Credentials > Create credentials > API key.
+4. Edit the key > API restrictions > Restrict key > tick only
+   "Cloud Text-to-Speech API" > Save.
+5. On the PC: setx GOOGLE_TTS_API_KEY "<your key>"
+   The console reads it from the environment only. Never put it in the
+   page, the repo, a commit or a chat.
+6. Press "Check again" on the Voices tab (or restart the FROST Console).
+
+
+============================================================
 3. MODULE / CLASS DIAGRAM
 ============================================================
 

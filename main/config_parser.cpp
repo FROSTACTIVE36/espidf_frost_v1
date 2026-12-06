@@ -1600,7 +1600,8 @@ bool reminder_config_parse_and_apply(
      * "audio": {
      *   "volume": 20,
      *   "pomodoro": {"enabled": true, "tracks": [50, 51]},
-     *   "healing":  {"enabled": true, "tracks": [60, 61]}
+     *   "healing":  {"enabled": true, "tracks": [60, 61]},
+     *   "voice": 1      optional: 0 = tones in /mp3, N = prompts from /NN/
      * }
      */
     const cJSON* audio =
@@ -1614,6 +1615,40 @@ bool reminder_config_parse_and_apply(
         audio_manager_set_config(
             parse_audio_config(audio)
         );
+
+        /*
+         * Optional voice. Missing keeps the voice saved on the board (0 unless
+         * someone chose one), so configs without it behave as before. A bad
+         * value is ignored instead of rejecting the whole configuration.
+         */
+        const cJSON* voice =
+            cJSON_GetObjectItemCaseSensitive(
+                audio,
+                "voice"
+            );
+
+        if (voice != nullptr)
+        {
+            if (
+                cJSON_IsNumber(voice) &&
+                voice->valuedouble >= 0 &&
+                voice->valuedouble <= 99 &&
+                voice->valuedouble == static_cast<double>(voice->valueint)
+            )
+            {
+                const uint8_t requested = static_cast<uint8_t>(voice->valueint);
+
+                if (requested != audio_manager_get_voice())
+                {
+                    audio_manager_set_voice(requested, true);
+                }
+            }
+            else
+            {
+                ESP_LOGW(TAG, "audio.voice must be a whole number 0..99; keeping voice=%u",
+                         static_cast<unsigned>(audio_manager_get_voice()));
+            }
+        }
     }
 
     /*

@@ -124,6 +124,7 @@
     <button role="tab" data-tab="board">Board</button>
     <button role="tab" data-tab="mirror">Screen mirror</button>
     <button role="tab" data-tab="reminders">Reminders</button>
+    <button role="tab" data-tab="voices">Voices</button>
     <button role="tab" data-tab="portal">Animation portal</button>
     <button role="tab" data-tab="anim">Animations</button>
     <button role="tab" data-tab="versions">Versions</button>
@@ -236,6 +237,15 @@
       <a class="muted" style="font-size:13px" href="/reminders" target="_blank" rel="noopener">Open in its own window ↗</a>
     </div>
     <iframe id="reminders-frame" title="Reminders and habits" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
+  </section>
+
+  <!-- Voices: Google Text-to-Speech prompts -> DFPlayer SD voice pack, VOICE:* serial commands -->
+  <section class="panel" id="tab-voices" hidden>
+    <div class="row" style="justify-content: space-between; margin-bottom: 8px">
+      <span class="muted" style="font-size:13px">Make spoken reminder prompts for the DFPlayer SD card and choose which voice the board uses. Voice 0 keeps the original tones.</span>
+      <a class="muted" style="font-size:13px" href="/voices" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="voices-frame" title="Voice prompts" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
   </section>
 
   <!-- Animations from the portal -->
@@ -394,6 +404,7 @@ function showTab(name) {
   if (name === 'prompts') loadPrompts(); if (name === 'json') loadJsonList();
   if (name === 'portal' && !$('#portal-frame').src) $('#portal-frame').src = '/portal';
   if (name === 'reminders' && !$('#reminders-frame').src) $('#reminders-frame').src = '/reminders';
+  if (name === 'voices' && !$('#voices-frame').src) $('#voices-frame').src = '/voices';
   if (name === 'anim' && typeof renderAnim === 'function') api('/api/anim').then((r) => { if (r.bundle && r.bundle !== ANIM.bundle && JSON.stringify(r.bundle.expressions) !== JSON.stringify(ANIM.bundle?.expressions)) renderAnim(r); }).catch(() => {});
 }
 

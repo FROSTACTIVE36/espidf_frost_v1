@@ -20,6 +20,7 @@ constexpr int RX_BUFFER_SIZE = 512;
 constexpr uint8_t FEEDBACK = 0x00;
 
 constexpr uint8_t CMD_QUERY_STATUS = 0x42;
+constexpr uint8_t CMD_PLAY_FOLDER_TRACK = 0x0F;  // /NN/NNN.mp3, parameter = folder << 8 | track
 constexpr uint8_t CMD_PLAY_TRACK = 0x12;
 constexpr uint8_t CMD_SET_VOLUME = 0x06;
 constexpr uint8_t CMD_SELECT_DEVICE = 0x09;
@@ -249,6 +250,19 @@ esp_err_t dfplayer_play_advertisement(uint16_t track)
     }
 
     return send_command(CMD_ADVERTISE, track);
+}
+
+esp_err_t dfplayer_play_folder_track(uint8_t folder, uint8_t track)
+{
+    if (folder < 1 || folder > 99 || track == 0)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    return send_command(
+        CMD_PLAY_FOLDER_TRACK,
+        static_cast<uint16_t>((static_cast<uint16_t>(folder) << 8U) | track)
+    );
 }
 
 esp_err_t dfplayer_pause()

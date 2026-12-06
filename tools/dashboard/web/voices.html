@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · Voices</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<style>
+  /* Same FROST web style as the Reminders tab: Syne display, DM Sans body, blue pills, soft glass cards. */
+  :root{
+    --blue:#3A9ED7; --blue-deep:#2A80B5; --blue-dark:#1E6FA0; --blue-tint:#EAF5FC; --blue-pale:#F5FAFE;
+    --ink:#12222B; --char:#3A4750; --mut:#6C7A85; --line:#E8EEF2; --bad:#C0392B; --warn:#A86400;
+    --navy:#041828; --teal:#1D9E75; --mint:#5DCAA5; --sky:#29ABE2;
+    --d:'Syne',sans-serif; --b:'DM Sans',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;font:14.5px/1.6 var(--b);color:var(--char);background:var(--blue-pale);min-height:100vh}
+  .wrap{max-width:1260px;margin:0 auto;padding:22px 24px 60px}
+  .kicker{font:700 12px var(--d);letter-spacing:.34em;text-transform:uppercase;color:var(--blue-deep);margin:0}
+  h1{font:800 clamp(28px,3.6vw,40px)/1.06 var(--d);color:var(--ink);margin:6px 0 4px;letter-spacing:-.015em}
+  h1 span{color:var(--blue)}
+  .lede{color:var(--mut);margin:0 0 18px;max-width:720px}
+  .layout{display:grid;grid-template-columns:minmax(300px,390px) 1fr;gap:20px;align-items:start}
+  .side{position:sticky;top:16px;display:grid;gap:16px}
+  .card{background:rgba(255,255,255,.85);border:1px solid rgba(58,158,215,.14);border-radius:20px;padding:18px;box-shadow:0 14px 40px rgba(6,30,46,.07);min-width:0;display:grid;gap:10px;align-content:start}
+  .card h2{font:800 17px var(--d);color:var(--ink);margin:0}
+  .btn{font:700 12px var(--b);letter-spacing:.06em;text-transform:uppercase;padding:9px 16px;border-radius:999px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;white-space:nowrap}
+  .btn:hover{border-color:var(--blue);color:var(--blue-deep)}
+  .btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.blue:hover{background:var(--blue-deep);border-color:var(--blue-deep);color:#fff}
+  .btn.sm{padding:5px 11px;font-size:11px;border-width:1px}
+  .btn.x{border:0;padding:2px 6px;color:var(--mut)}
+  .btn:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .lbl{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
+  select,input[type=text],input[type=number]{font:inherit;font-size:13px;padding:6px 11px;border-radius:999px;border:1.5px solid var(--line);background:#fff;color:var(--ink);min-width:0}
+  select{max-width:100%}
+  input:focus,select:focus{border-color:var(--blue);outline:none}
+  input[type=number]{width:74px}
+  .note{font-size:12.5px;color:var(--mut);margin:0}
+  .state{font-size:13px}
+  .state b{color:var(--ink)}
+  .state.bad{color:var(--bad)} .state.good{color:var(--teal)} .state.warn{color:var(--warn)}
+  ol.steps{margin:0;padding-left:20px;font-size:13px;display:grid;gap:4px}
+  ol.steps code,.mono{font:12px ui-monospace,Consolas,monospace;background:var(--blue-tint);color:var(--blue-dark);padding:1px 5px;border-radius:6px}
+  table{width:100%;border-collapse:collapse}
+  th{font:700 11px var(--b);letter-spacing:.06em;text-transform:uppercase;color:var(--mut);text-align:left;padding:6px 6px;border-bottom:1px solid var(--line)}
+  td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle}
+  td.num input{width:64px;font-variant-numeric:tabular-nums}
+  td.name input{width:100%;min-width:110px}
+  td.text input{width:100%;min-width:260px}
+  td.text input.badword{border-color:var(--bad);background:#fff6f5}
+  td.act{white-space:nowrap}
+  .tablewrap{overflow-x:auto}
+  .meter{height:8px;border-radius:99px;background:var(--blue-tint);overflow:hidden}
+  .meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--sky),var(--mint));transition:width .3s}
+  pre.log{margin:0;max-height:240px;overflow:auto;background:var(--navy);color:#cfe3ee;font:11.5px/1.5 ui-monospace,Consolas,monospace;padding:12px;border-radius:14px;white-space:pre-wrap;word-break:break-word}
+  .toast{position:fixed;right:16px;bottom:16px;z-index:5;max-width:min(480px,calc(100vw - 32px));background:#fff;border-radius:16px;border-left:4px solid var(--blue);padding:10px 14px;box-shadow:0 14px 40px rgba(6,30,46,.18);font-size:13.5px}
+  .toast.bad{border-left-color:var(--bad)}
+  @media (max-width:980px){.layout{grid-template-columns:1fr}.side{position:static}}
+  @media (prefers-reduced-motion:reduce){.meter span{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="kicker">FROST Aura · Voices</p>
+  <h1>Give Aura <span>a voice.</span></h1>
+  <p class="lede">Pick an Indian-English voice, edit one short phrase per reminder, then build the voice pack for the DFPlayer microSD card. Files go to <span class="mono">/NN/NNN.mp3</span> next to <span class="mono">/mp3</span>; voice 0 keeps the original tones.</p>
+
+  <div class="layout">
+    <aside class="side">
+      <div class="card" id="keyCard">
+        <h2>Google Text-to-Speech</h2>
+        <div class="state" id="keyState" role="status">Checking…</div>
+        <div id="setupBox" hidden>
+          <p class="note">The key is read only from the <span class="mono">GOOGLE_TTS_API_KEY</span> environment variable on this PC. It never goes into this page, the repo or the logs.</p>
+          <ol class="steps" id="setupSteps"></ol>
+        </div>
+        <div class="toolbar"><button class="btn sm" id="bCheck" type="button">Check again</button></div>
+      </div>
+
+      <div class="card">
+        <h2>Voice</h2>
+        <label class="lbl" for="voice">Indian-English female voice</label>
+        <select id="voice"><option value="">Load voices first</option></select>
+        <div class="toolbar">
+          <button class="btn sm" id="bVoices" type="button">Load voices</button>
+          <button class="btn sm" id="bListen" type="button">Listen</button>
+        </div>
+        <p class="note">Chirp3-HD voices are listed first, then Neural2 and Wavenet. Listen plays the welcome phrase in this browser.</p>
+        <div class="toolbar">
+          <label class="lbl" for="folder">SD folder for this voice</label>
+          <input type="number" id="folder" min="1" max="99" value="1">
+        </div>
+        <p class="note" id="folderNote"></p>
+      </div>
+
+      <div class="card">
+        <h2>On the board</h2>
+        <div class="state" id="boardState">Checking the board…</div>
+        <div class="toolbar">
+          <button class="btn blue" id="bUse" type="button">Use this voice on board</button>
+          <button class="btn sm" id="bTones" type="button">Back to tones</button>
+          <button class="btn sm" id="bGet" type="button">Ask board</button>
+          <button class="btn sm" id="bAttach" type="button" hidden>Attach serial monitor</button>
+        </div>
+        <div class="state" id="boardReply" role="status" aria-live="polite"></div>
+        <p class="note">Play on board and Use this voice need the pack on the board's SD card first. Missing files are reported here, and real reminders then fall back to the tone.</p>
+      </div>
+    </aside>
+
+    <main style="display:grid;gap:16px;min-width:0">
+      <div class="card">
+        <div class="toolbar" style="justify-content:space-between">
+          <h2>Phrases</h2>
+          <div class="toolbar">
+            <button class="btn sm" id="bAdd" type="button">Add row</button>
+            <button class="btn sm" id="bSave" type="button">Save phrases</button>
+          </div>
+        </div>
+        <p class="note">Short and calm, wellness wording only. Words like treat, cure or prevent are blocked. Unchanged phrases come from the cache and are not billed again.</p>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>Track</th><th>Reminder</th><th>Phrase</th><th></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Build voice pack</h2>
+        <label class="lbl" for="dest">Copy to folder (e.g. the SD card), or leave empty for the zip only</label>
+        <input type="text" id="dest" list="drivesList" placeholder="E:\" autocomplete="off" style="width:100%">
+        <datalist id="drivesList"></datalist>
+        <p class="note" id="drivesNote"></p>
+        <div class="state" id="ffmpegState"></div>
+        <div class="toolbar">
+          <button class="btn blue" id="bBuild" type="button">Build voice pack</button>
+          <a class="btn sm" id="zipLink" href="#" hidden download>Download zip</a>
+        </div>
+        <div class="meter" aria-hidden="true"><span id="meter"></span></div>
+        <div class="state" id="buildState" role="status" aria-live="polite"></div>
+        <pre class="log" id="buildLog" hidden></pre>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+const TOKEN = "__FROST_TOKEN__";
+const $ = (s) => document.querySelector(s);
+const BAD = /\b(treat|cure|cures|cured|curing|prevent|prevents|prevented|prevention|preventing)\b/i;
+let S = null, loaded = false, lastJobPhase = null, player = null;
+
+function toast(text, bad) {
+  const t = document.createElement("div");
+  t.className = "toast" + (bad ? " bad" : ""); t.setAttribute("role", "status"); t.textContent = text;
+  document.body.append(t); setTimeout(() => t.remove(), bad ? 9000 : 4500);
+}
+async function act(name, body, button) {
+  if (button) button.disabled = true;
+  try {
+    const r = await fetch("/api/act/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Frost-Token": TOKEN }, body: JSON.stringify(body || {}) });
+    const j = await r.json();
+    if (!j.ok) toast(j.output || "Failed", true);
+    return j;
+  } catch (e) { toast(String(e), true); return { ok: false }; }
+  finally { if (button) button.disabled = false; }
+}
+function play(dataUrl) {
+  if (player) player.pause();
+  player = new Audio(dataUrl); player.play().catch((e) => toast("The browser could not play it: " + e.message, true));
+}
+
+// ---- phrase table ------------------------------------------------------
+function rowEl(p) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td class="num"><input type="number" min="1" max="255" aria-label="Track number"></td>
+    <td class="name"><input type="text" aria-label="Reminder name"></td>
+    <td class="text"><input type="text" maxlength="300" aria-label="Phrase"></td>
+    <td class="act"><button class="btn sm" type="button" data-a="listen">Listen</button>
+      <button class="btn sm" type="button" data-a="board">Play on board</button>
+      <button class="btn x" type="button" data-a="del" aria-label="Remove row">✕</button></td>`;
+  const [num, name, text] = tr.querySelectorAll("input");
+  num.value = p.track ?? ""; name.value = p.name ?? ""; text.value = p.text ?? "";
+  const mark = () => text.classList.toggle("badword", BAD.test(text.value));
+  text.addEventListener("input", mark); mark();
+  tr.querySelector('[data-a="listen"]').addEventListener("click", async (e) => {
+    const voice = $("#voice").value;
+    if (!voice) return toast("Pick a voice first", true);
+    const j = await act("voice_preview", { voice, text: text.value }, e.target);
+    if (j.ok) { play(j.audio); if (j.cached) toast("From the cache, no charge"); }
+  });
+  tr.querySelector('[data-a="board"]').addEventListener("click", async (e) => {
+    const j = await act("voice_board_play", { folder: +$("#folder").value, track: +num.value }, e.target);
+    if (j.ok) toast(j.output);
+  });
+  tr.querySelector('[data-a="del"]').addEventListener("click", () => tr.remove());
+  return tr;
+}
+function phrases() {
+  return [...$("#rows").querySelectorAll("tr")].map((tr) => {
+    const [num, name, text] = tr.querySelectorAll("input");
+    return { track: +num.value, name: name.value.trim(), text: text.value.trim() };
+  });
+}
+function loadPhrases(data) {
+  $("#rows").replaceChildren(...(data.phrases || []).map(rowEl));
+  $("#folder").value = data.folder || 1;
+  if (data.voice) setVoiceOption(data.voice);
+  folderNote();
+}
+function setVoiceOption(name) {
+  const sel = $("#voice");
+  if (![...sel.options].some((o) => o.value === name)) sel.append(new Option(name.split("-").pop() + " (saved)", name));
+  sel.value = name;
+}
+function folderNote() {
+  const n = String(+$("#folder").value || 1).padStart(2, "0");
+  $("#folderNote").textContent = `Files: /${n}/001.mp3 … /${n}/030.mp3. Use another folder number for each extra voice on the same card.`;
+}
+$("#folder").addEventListener("input", folderNote);
+$("#bAdd").addEventListener("click", () => $("#rows").append(rowEl({ track: "", name: "", text: "" })));
+$("#bSave").addEventListener("click", async (e) => {
+  const j = await act("voice_save", { voice: $("#voice").value, folder: +$("#folder").value, phrases: phrases() }, e.target);
+  if (j.ok) toast(j.output);
+});
+
+// ---- voices --------------------------------------------------------------
+function fillVoices(list) {
+  const sel = $("#voice"), keep = sel.value || S?.phrases?.voice || "";
+  sel.replaceChildren();
+  if (!list.length) { sel.append(new Option("No voices loaded", "")); return; }
+  let group = null, fam = null;
+  for (const v of list) {
+    if (v.family !== fam) { fam = v.family; group = document.createElement("optgroup"); group.label = fam; sel.append(group); }
+    group.append(new Option(v.label, v.name));
+  }
+  if (keep) setVoiceOption(keep); else sel.selectedIndex = 0;
+}
+$("#bVoices").addEventListener("click", async (e) => {
+  const j = await act("voice_list", { force: true }, e.target);
+  if (j.ok) { fillVoices(j.voices); toast(j.output); }
+});
+$("#bListen").addEventListener("click", async (e) => {
+  const voice = $("#voice").value;
+  if (!voice) return toast("Load the voices and pick one first", true);
+  const first = phrases().find((p) => p.text) || { text: "Hi, I'm Aura." };
+  const j = await act("voice_preview", { voice, text: first.text }, e.target);
+  if (j.ok) play(j.audio);
+});
+
+// ---- board ---------------------------------------------------------------
+$("#bUse").addEventListener("click", async (e) => {
+  const j = await act("voice_board_set", { folder: +$("#folder").value }, e.target);
+  if (j.ok) { toast(j.output); $("#boardReply").textContent = "Waiting for the board…"; }
+});
+$("#bTones").addEventListener("click", async (e) => {
+  const j = await act("voice_board_set", { folder: 0 }, e.target);
+  if (j.ok) toast(j.output);
+});
+$("#bGet").addEventListener("click", async (e) => { const j = await act("voice_board_get", {}, e.target); if (j.ok) toast(j.output); });
+$("#bAttach").addEventListener("click", async (e) => { const j = await act("monitor", { on: true }, e.target); if (j.ok) toast(j.output); });
+
+// ---- build ---------------------------------------------------------------
+$("#bBuild").addEventListener("click", async (e) => {
+  const rows = phrases(), bad = rows.find((p) => BAD.test(p.text));
+  if (bad) return toast(`Track ${bad.track}: use wellness wording (no treat, cure or prevent).`, true);
+  const body = { voice: $("#voice").value, folder: +$("#folder").value, phrases: rows, dest: $("#dest").value.trim() };
+  if (!body.voice) return toast("Pick a voice first", true);
+  const saved = await act("voice_save", body);
+  if (!saved.ok) return;
+  const j = await act("voice_build", body, e.target);
+  if (j.ok) { toast(j.output); $("#buildLog").hidden = false; tick(); }
+});
+
+// ---- status poll ---------------------------------------------------------
+function render() {
+  const k = $("#keyState");
+  if (S.key_set) { k.className = "state good"; k.textContent = "API key found on this PC."; $("#setupBox").hidden = true; }
+  else {
+    k.className = "state bad"; k.innerHTML = "<b>GOOGLE_TTS_API_KEY is not set.</b> Voices, Listen and Build need it. Set it up once:";
+    $("#setupSteps").replaceChildren(...S.setup.map((t) => { const li = document.createElement("li"); li.textContent = t; return li; }));
+    $("#setupBox").hidden = false;
+  }
+  for (const id of ["#bVoices", "#bListen"]) $(id).disabled = !S.key_set;
+
+  const b = $("#boardState");
+  if (S.attached) { b.className = "state good"; b.innerHTML = `Serial monitor attached on <b>${S.port}</b>.` + (S.board.voice != null ? ` Board voice: <b>${S.board.voice === 0 ? "0 (tones)" : String(S.board.voice).padStart(2, "0")}</b>.` : ""); }
+  else { b.className = "state warn"; b.textContent = "Serial monitor not attached. Attach it to talk to the board."; }
+  $("#bAttach").hidden = S.attached;
+  for (const id of ["#bUse", "#bTones", "#bGet"]) $(id).disabled = !S.attached;
+  const r = S.board.line;
+  $("#boardReply").className = "state" + (r && r.startsWith("ERR") ? " bad" : r ? " good" : "");
+  if (r) $("#boardReply").textContent = "Board: " + r;
+
+  $("#ffmpegState").className = "state" + (S.ffmpeg ? " good" : " warn");
+  $("#ffmpegState").textContent = S.ffmpeg ? `ffmpeg found: each prompt gets ${S.lead_ms} ms lead-in silence and the same loudness.`
+    : "ffmpeg is not on PATH: prompts are copied as they are, without the lead-in silence (the DFPlayer may clip the first syllable) or loudness levelling. Install it (winget install Gyan.FFmpeg) and restart the console.";
+
+  $("#drivesList").replaceChildren(...S.drives.map((d) => new Option(`${d.label || "SD card"} · ${d.fs}, ${d.free_gb} GB free${d.has_mp3 ? " · has /mp3" : ""}`, d.path)));
+  $("#drivesNote").textContent = S.drives.length ? "Removable drives: " + S.drives.map((d) => `${d.path} ${d.label || ""}${d.has_mp3 ? " (has /mp3)" : ""}`).join(", ") : "No SD card found on this PC. You can still build the zip.";
+
+  const job = S.job, st = $("#buildState");
+  $("#bBuild").disabled = !S.key_set || job.phase === "running";
+  $("#meter").style.width = job.total ? Math.round(100 * job.done / job.total) + "%" : (job.phase === "done" ? "100%" : "0");
+  if (job.phase === "running") { st.className = "state"; st.textContent = `Building ${job.done} of ${job.total}: ${job.current}`; }
+  else if (job.phase === "done") { st.className = "state good"; st.textContent = `Done: ${job.total} prompts for folder ${String(job.folder).padStart(2, "0")}` + (job.dest ? `, copied to ${job.dest}` : ", zip only") + (job.warnings.length ? `. ${job.warnings.length} warning(s) below.` : "."); }
+  else if (job.phase === "error") { st.className = "state bad"; st.textContent = "Build failed: " + job.error; }
+  else st.textContent = "";
+  if (job.log.length) { $("#buildLog").hidden = false; $("#buildLog").textContent = job.log.join("\n"); }
+  const z = $("#zipLink");
+  z.hidden = !job.zip; if (job.zip) { z.href = "/api/voices/zip?name=" + encodeURIComponent(job.zip); z.textContent = "Download " + job.zip; }
+  if (lastJobPhase === "running" && job.phase !== "running") toast(job.phase === "done" ? "Voice pack ready" : "Build failed", job.phase !== "done");
+  lastJobPhase = job.phase;
+}
+async function tick() {
+  try { S = await fetch("/api/voices", { cache: "no-store" }).then((r) => r.json()); }
+  catch { $("#keyState").textContent = "The console is not answering."; return; }
+  if (S.error) { $("#keyState").textContent = S.error; return; }
+  if (!loaded) { loaded = true; if (S.voices.length) fillVoices(S.voices); loadPhrases(S.phrases); }
+  render();
+}
+$("#bCheck").addEventListener("click", tick);
+tick();
+setInterval(() => { if (!document.hidden) tick(); }, 1500);
+</script>
+</body>
+</html>
