@@ -21,6 +21,7 @@
 #include "bluetooth.hpp"
 #include "config_parser.hpp"
 #include "display.hpp"
+#include "morning_greeting.hpp"
 #include "pomodoro.hpp"
 #include "reminder_engine.hpp"
 #include "reminder_types.hpp"
@@ -2510,6 +2511,12 @@ extern "C" void app_main()
             acknowledgement_input_update();
             dock_state_changed = update_shared_ir_dock_state();
 
+            // Good morning: first lift of the day 04:00-11:59, only over the idle screen.
+            if (dock_state_changed && !dock_reported_state && system_state == SystemState::IDLE)
+            {
+                morning_greeting_note_lift(now);
+            }
+
             if (ir_tap_count > 0 || ir_activity_pending)
             {
                 update_ir_tap_gesture();
@@ -2870,6 +2877,7 @@ extern "C" void app_main()
                 if (requested_state != SystemState::IDLE)
                 {
                     ir_activity_pending = false;
+                    morning_greeting_cancel();
 
                     transition_system_state(
                         requested_state,
@@ -2888,6 +2896,26 @@ extern "C" void app_main()
 
                 previous_action_log_visible =
                     action_log_visible;
+
+                /*
+                 * Good morning greeting owns the screen while it plays (8 s);
+                 * then the home screen comes back in full.
+                 */
+                {
+                    static bool morning_was_playing = false;
+                    if (morning_greeting_update(now))
+                    {
+                        morning_was_playing = true;
+                        ir_activity_pending = false;
+                        break;
+                    }
+                    if (morning_was_playing)
+                    {
+                        morning_was_playing = false;
+                        last_idle_display_ms = current_ms;
+                        display_show_home_clock(now);
+                    }
+                }
 
                 /*
                  * FROST Aura idle faces: the clock for 50 s, then a face

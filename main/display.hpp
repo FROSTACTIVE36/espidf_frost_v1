@@ -66,6 +66,13 @@ struct HomeScreenState
     char next_label[REMINDER_LABEL_LENGTH] = {};
 };
 void display_show_home(const HomeScreenState& state);
+
+/*
+ * Good morning greeting (portal "Home screen" -> Good morning): sunrise,
+ * clouds, "Good morning", the live time and a line for the weekday.
+ * t_ms = ms since the greeting started; call every ~40 ms for 8 s.
+ */
+void display_show_morning_greeting(time_t now, uint32_t t_ms);
 void display_show_pomodoro_focus(
     uint32_t remaining_seconds,
     uint32_t total_seconds,

@@ -26,6 +26,7 @@
 #include "aura_live.hpp"
 #include "display.hpp"
 #include "display_mirror.hpp"
+#include "morning_greeting.hpp"
 #include "ota_manager.hpp"
 #include "reminder_types.hpp"
 
@@ -179,14 +180,16 @@ void start_step(uint8_t s)
  *   1. every bold reminder card, hydration at 0/25/50/75/100 % water,
  *   2. four reminders start to finish (alert, card, nudge, done / snoozed /
  *      missed), with the same faces the product uses,
- *   0. the home screen in five sample states (water, next reminder,
- *      medicine label, Do Not Disturb, all clear),
+ *   0. the Good morning greeting (8 s sunrise), then the home screen in
+ *      five sample states (water, next reminder, medicine label,
+ *      Do Not Disturb, all clear),
  *   3. every eye expression; the live (portal) version when loaded,
  *      then any extra live expressions (patient edition).
  * Logs "Journey i/N: <chapter>: <name>" for each screen.
  */
 static constexpr uint32_t JOURNEY_CARD_MS = 3500;
 static constexpr uint32_t JOURNEY_FACE_MAX_MS = 8000;
+static constexpr uint32_t JOURNEY_MORNING_MS = 8000;
 
 /* Built-in expression ids, same order as EXPR_ORDER (portal / aura_ui ids). */
 const char* const EXPR_IDS[EXPR_COUNT] = {
@@ -207,6 +210,7 @@ struct JourneyStep
     const char* chapter;
     char name[32];
     int home;              // home screen sample index (drawn like a still card), -1 = not home
+    bool morning;          // Good morning greeting (animated, 8 s)
 };
 
 std::vector<JourneyStep> journey;
@@ -285,6 +289,14 @@ JourneyStep jhome(int i)
     return j;
 }
 
+JourneyStep jmorning()
+{
+    JourneyStep j = jcard("Good morning", AuraCard::HYDRATION, 0, 0, 0, "", nullptr, "First lift, Sat 08:05");
+    j.is_card = false;
+    j.morning = true;
+    return j;
+}
+
 JourneyStep jface(const char* chapter, const char* id, AuraExpr fallback)
 {
     JourneyStep j{};
@@ -311,6 +323,7 @@ void build_journey()
 {
     journey.clear();
     journey.reserve(72);
+    journey.push_back(jmorning());
     for (int i = 0; i < static_cast<int>(sizeof(HOME_SAMPLES) / sizeof(HOME_SAMPLES[0])); ++i)
         journey.push_back(jhome(i));
     static const char* const CARDS_CH = "Reminder cards";
@@ -362,6 +375,7 @@ void build_journey()
 
 uint32_t journey_duration_ms(const JourneyStep& j)
 {
+    if (j.morning) return JOURNEY_MORNING_MS;
     if (j.is_card) return JOURNEY_CARD_MS;
     uint32_t show = 0;
     bool loop = true;
@@ -378,6 +392,12 @@ uint32_t journey_duration_ms(const JourneyStep& j)
 
 void journey_draw_face(const JourneyStep& j, uint32_t t, bool first)
 {
+    if (j.morning)
+    {
+        // Seconds tick with the step so the colon blinks like the real one.
+        display_show_morning_greeting(home_sample_time(0, 8, 5) + static_cast<time_t>(t / 1000U), t);
+        return;
+    }
     if (j.live >= 0 && display_show_aura_live(j.live, t, first, false)) return;
     display_show_aura_face(j.expr, t, first, false);
 }
@@ -442,6 +462,14 @@ void handle_console_line(const char* line)
     }
     if (anim != AuraLiveCmd::NOT_MINE)
     {
+        return;
+    }
+
+    /* Bench: play the Good morning greeting now (idle screen only). */
+    if (strcmp(line, "FROST MORNING") == 0)
+    {
+        morning_greeting_request_test();
+        ESP_LOGI(TAG, "FROST_MORNING: queued");
         return;
     }
 

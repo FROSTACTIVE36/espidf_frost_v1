@@ -2,6 +2,7 @@
 #include "reminder_types.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -20,6 +21,7 @@
 #include "images/home_icons.h"
 #include "images/home_font_time.h"
 #include "images/home_font_pill.h"
+#include "images/home_font_title.h"
 #include "reminder_engine.hpp"
 #include "images/font.h"
 #include "images/font_regular.h"
@@ -2027,6 +2029,143 @@ void display_show_home_clock(time_t current_time)
             ESP_LOGI(TAG, "HOME next: none (all clear)");
     }
     display_show_home(s);
+}
+
+/* =========================================================
+ * Good morning greeting (portal "Home screen" -> Good morning)
+ *
+ * Same timeline and numbers as the portal's drawMorning(): blue sky
+ * gradient, a sun that rises (with glow and turning rays), two clouds that
+ * drift in, then "Good morning" (DM Sans Bold 30), the live time (68) and
+ * a line for the weekday (18) fading up. Drawn live, no image data.
+ * t_ms = ms since the greeting started (8 s on the device).
+ * ========================================================= */
+namespace
+{
+struct Rgb { float r, g, b; };
+constexpr Rgb MORNING_SKY_TOP = {0x1A, 0x66, 0xD1};
+constexpr Rgb MORNING_SKY_BOTTOM = {0x4A, 0x9B, 0xE8};
+constexpr Rgb MORNING_SUN = {0xFF, 0xD4, 0x5C};
+constexpr Rgb MORNING_WHITE = {0xFF, 0xFF, 0xFF};
+constexpr Rgb MORNING_LINE = {0xEA, 0xF5, 0xFF};
+
+float m_clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+float m_ease_out(float v) { const float k = 1.0f - m_clamp01(v); return 1.0f - k * k * k; }
+Rgb m_mix(Rgb a, Rgb b, float k)
+{
+    return {std::round(a.r + (b.r - a.r) * k), std::round(a.g + (b.g - a.g) * k), std::round(a.b + (b.b - a.b) * k)};
+}
+uint16_t m_565(Rgb c)
+{
+    return lgfx::color565(static_cast<uint8_t>(c.r), static_cast<uint8_t>(c.g), static_cast<uint8_t>(c.b));
+}
+Rgb m_sky_at(float y)
+{
+    return m_mix(MORNING_SKY_TOP, MORNING_SKY_BOTTOM, std::max(0.0f, std::min(239.0f, y)) / 239.0f);
+}
+
+/* Flat cloud: a light-blue shade layer 3 px lower, then white. */
+void m_cloud(float x, float y, float s)
+{
+    static constexpr float BLOBS[5][3] = {{-18, 2, 13}, {0, -6, 17}, {17, 0, 13}, {8, 5, 11}, {-6, 6, 11}};
+    const uint16_t cols[2] = {home_rgb(0xCFE3F8), TFT_WHITE};
+    const float dys[2] = {3.0f, 0.0f};
+    for (int layer = 0; layer < 2; ++layer)
+        for (const auto& b : BLOBS)
+            screen.fillSmoothCircle(static_cast<int32_t>(std::lround(x + b[0] * s)),
+                                    static_cast<int32_t>(std::lround(y + b[1] * s + dys[layer])),
+                                    static_cast<int32_t>(std::lround(b[2] * s)), cols[layer]);
+}
+
+/* Weekday line, index = tm_wday (Sunday first), same as the portal. */
+const char* const MORNING_LINES[7] = {"Easy start today", "Fresh week ahead", "First sip first", "Keep it steady",
+                                      "Small sips add up", "Finish strong", "Slow and easy"};
+}  // namespace
+
+void display_show_morning_greeting(time_t now, uint32_t t_ms)
+{
+    if (!display_ready || !sprite_ready)
+    {
+        return;
+    }
+    const float t = static_cast<float>(t_ms);
+    const float rise = m_ease_out(t / 1400.0f);
+    const float hold = std::max(0.0f, t - 1400.0f) / 1000.0f;
+    const float sun_y = 104.0f - 54.0f * rise;
+    const float sun_r = 16.0f + 2.0f * rise + (t > 1400.0f ? std::sin(hold * static_cast<float>(M_PI)) * 1.2f : 0.0f);
+    const float ray_len = 9.0f * m_ease_out((t - 300.0f) / 1200.0f);
+    const float ray_rot = t / 1000.0f * 0.35f;
+    const float cloud_a = -60.0f + 124.0f * m_ease_out(t / 1800.0f) + std::max(0.0f, t - 1800.0f) / 1000.0f * 2.2f;
+    const float cloud_b = 300.0f - 126.0f * m_ease_out((t - 200.0f) / 1800.0f) - std::max(0.0f, t - 2000.0f) / 1000.0f * 1.6f;
+    const float k_title = m_ease_out((t - 600.0f) / 700.0f);
+    const float k_time = m_ease_out((t - 800.0f) / 700.0f);
+    const float k_line = m_ease_out((t - 1000.0f) / 700.0f);
+
+    // Sky: one line per row.
+    for (int y = 0; y < DISPLAY_HEIGHT; ++y)
+    {
+        screen.drawFastHLine(0, y, DISPLAY_WIDTH, m_565(m_sky_at(static_cast<float>(y))));
+    }
+
+    // Sun: two glow rings, rays, then the disc.
+    const Rgb sky = m_sky_at(sun_y);
+    const int32_t sy = static_cast<int32_t>(std::lround(sun_y));
+    screen.fillSmoothCircle(120, sy, static_cast<int32_t>(std::lround(sun_r + 12.0f)), m_565(m_mix(sky, MORNING_SUN, 0.18f)));
+    screen.fillSmoothCircle(120, sy, static_cast<int32_t>(std::lround(sun_r + 6.0f)), m_565(m_mix(sky, MORNING_SUN, 0.38f)));
+    if (ray_len > 0.5f)
+    {
+        const uint16_t ray = home_rgb(0xFFE58A);
+        const float r0 = sun_r + 10.0f;
+        for (int i = 0; i < 8; ++i)
+        {
+            const float a = ray_rot + i * static_cast<float>(M_PI) / 4.0f;
+            screen.drawWideLine(120.0f + std::cos(a) * r0, sun_y + std::sin(a) * r0,
+                                120.0f + std::cos(a) * (r0 + ray_len), sun_y + std::sin(a) * (r0 + ray_len), 2.0f, ray);
+        }
+    }
+    screen.fillSmoothCircle(120, sy, static_cast<int32_t>(std::lround(sun_r)), home_rgb(0xFFD45C));
+
+    m_cloud(cloud_a, 72.0f, 1.0f);
+    m_cloud(cloud_b, 60.0f, 0.8f);
+
+    // Text fades up from the sky colour behind it. Baseline = canvas "middle" + (ascent - descent) / 2.
+    screen.setTextSize(1);
+    screen.setTextDatum(lgfx::textdatum_t::baseline_center);
+    if (k_title > 0.04f)
+    {
+        screen.loadFont(home_font_title);
+        screen.setTextColor(m_565(m_mix(m_sky_at(110), MORNING_WHITE, k_title)));
+        screen.drawString("Good morning", 120, static_cast<int32_t>(std::lround(110.0f + 10.0f * (1.0f - k_title))) + 10);
+        screen.unloadFont();
+    }
+    std::tm tm_now = {};
+    localtime_r(&now, &tm_now);
+    if (k_time > 0.04f)
+    {
+        char text[8];
+        std::snprintf(text, sizeof(text), (tm_now.tm_sec % 2) ? "%02d.%02d" : "%02d:%02d", tm_now.tm_hour, tm_now.tm_min);
+        screen.loadFont(home_font_time);
+        screen.setTextColor(m_565(m_mix(m_sky_at(155), MORNING_WHITE, k_time)));
+        screen.drawString(text, 120, static_cast<int32_t>(std::lround(158.0f + 10.0f * (1.0f - k_time))) + 23);
+        screen.unloadFont();
+    }
+    if (k_line > 0.04f)
+    {
+        screen.loadFont(home_font_pill);
+        home_fit_text(MORNING_LINES[tm_now.tm_wday % 7], 120,
+                      static_cast<int32_t>(std::lround(196.0f + 8.0f * (1.0f - k_line))) + 6, 160,
+                      m_565(m_mix(m_sky_at(196), MORNING_LINE, k_line)));
+        screen.unloadFont();
+    }
+
+    // Round screen: black outside the circle (the panel hides it; keeps the mirror tidy).
+    screen.fillArc(120, 120, 120, 170, 0.0f, 360.0f, TFT_BLACK);
+
+    draw_ota_full_screen_progress_arc();
+    draw_action_log_overlay();
+    present_screen_frame(false);
+    normal_reminder_visible = false;
+    boot_transition_pending = false;
 }
 
 /* =========================================================

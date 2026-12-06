@@ -33,6 +33,7 @@ idf_component_register(
         "wifi_manager.cpp"
         "ota_manager.cpp"
         "demo_mode.cpp"
+        "morning_greeting.cpp"
         "onboarding.cpp"
 
     INCLUDE_DIRS
