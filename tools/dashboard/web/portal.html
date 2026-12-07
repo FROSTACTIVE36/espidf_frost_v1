@@ -1,4 +1,10 @@
 <!DOCTYPE html>
+<!--
+  MASTER COPY of the FROST Aura animation portal (Eyes & Reminder Expression Flow).
+  Since 2026-12-07 this file in tools/dashboard/web/ is where the portal is edited;
+  the claude.ai artifact (8Ct589N3cKVVBGG2BA6jKC) is no longer the source and is not copied back here.
+  Served by the FROST Console at /portal (Automate > Animation portal); server.py injects the console token.
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -24,6 +30,7 @@ p{margin:0 0 12px;color:#cfe3e0}
 .screen-wrap{display:flex;flex-direction:column;align-items:center;gap:12px}
 .bezel{width:300px;height:300px;border-radius:50%;padding:14px;background:radial-gradient(circle at 30% 25%,#2b4a5f,#0d1d29 70%);box-shadow:0 10px 40px rgba(0,0,0,.5),inset 0 0 0 1px #345a70}
 #screen{width:272px;height:272px;border-radius:50%;display:block;touch-action:manipulation;cursor:pointer}
+#homeCv,#morningCv{border-radius:50%;display:block}
 .readout{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;width:100%}
 .ro{background:var(--navy);border:1px solid var(--line);border-radius:10px;padding:7px 10px}
 .ro b{display:block;font:700 15px 'DM Sans',sans-serif;color:var(--fg)}
@@ -239,6 +246,9 @@ details.req>summary{cursor:pointer}
   <section class="sim" aria-label="Home screen">
     <div class="screen-wrap">
       <div class="bezel"><canvas id="homeCv" width="272" height="272" style="width:272px;height:272px" aria-label="Home screen preview: time, water today and next reminder"></canvas></div>
+      <div class="bezel"><canvas id="morningCv" width="272" height="272" style="width:272px;height:272px" aria-label="Morning greeting preview: Good morning, live time and the line for the day"></canvas></div>
+      <button type="button" id="morningReplay">↻ Replay Good morning</button>
+      <p class="hint" id="morningNote" aria-live="polite" style="max-width:300px;text-align:center"></p>
     </div>
     <div class="controls">
       <div class="fgrid">
@@ -249,6 +259,7 @@ details.req>summary{cursor:pointer}
         <label class="fld wide"><span>Water today <b id="homeWaterV"></b></span><input type="range" id="homeWater" min="0" max="3000" step="50" value="1200"></label>
       </div>
       <p class="hint" id="homeNext" aria-live="polite"></p>
+      <p class="hint"><b>Good morning</b> (second screen): shown once a day, the first time the bottle is lifted between 04:00 and 11:59 by the live clock, for 8 seconds, with the live time and a line for the weekday. The sun rises and clouds drift in over the first 2 seconds; it is drawn live, so it uses no image memory. It is not shown before the clock is set, and a reminder or the drink result takes over the screen.</p>
       <p class="hint">The next reminder is worked out from the device schedule in <i>Firmware traceability → Device config</i>, using the firmware's rules (days, date range, every-N-days, Do Not Disturb). One dot is about 250 ml (4 to 10 dots). The device uses the same DM Sans Bold, built in as fonts.</p>
     </div>
   </section>
@@ -3126,7 +3137,59 @@ function drawHome(ctx, now, o){
   ctx.textBaseline = 'alphabetic';
   return next;
 }
-/* Firmware files: images/home_bg.h and images/home_icons.h */
+/* ---------- Morning greeting: first lift of the day between 04:00 and 11:59 (firmware morning_greeting.cpp) ----------
+   Drawn live, no image data: blue sky gradient, a sun that rises, two clouds that drift in, text that fades up.
+   Same timeline and numbers as display_show_morning_greeting() in display.cpp. t = ms since the greeting started. */
+const MORNING = {start:4, end:12, ms:8000, lines:['Easy start today', 'Fresh week ahead', 'First sip first', 'Keep it steady', 'Small sips add up', 'Finish strong', 'Slow and easy'],
+  skyTop:[0x1A, 0x66, 0xD1], skyBottom:[0x4A, 0x9B, 0xE8], sun:'#FFD45C', ray:'#FFE58A', cloud:'#FFFFFF', cloudShade:'#CFE3F8'};
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const easeOut = v => 1 - Math.pow(1 - clamp01(v), 3);
+const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v)*k));
+const rgbS = c => 'rgb(' + c.join(',') + ')';
+const hexA = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function skyAt(y){ return mix(MORNING.skyTop, MORNING.skyBottom, Math.max(0, Math.min(239, y))/239); }
+function morningCloud(ctx, x, y, s){            // flat cloud: shade layer, then white
+  const blobs = [[-18, 2, 13], [0, -6, 17], [17, 0, 13], [8, 5, 11], [-6, 6, 11]];
+  [[MORNING.cloudShade, 3], [MORNING.cloud, 0]].forEach(([col, dy]) => { ctx.fillStyle = col;
+    blobs.forEach(([bx, by, r]) => { ctx.beginPath(); ctx.arc(x + bx*s, y + by*s + dy, r*s, 0, Math.PI*2); ctx.fill(); }); });
+}
+function morningState(t){                       // everything that moves, from t (ms)
+  const rise = easeOut(t/1400), hold = Math.max(0, t - 1400)/1000;
+  return {
+    sunY: 104 - 54*rise, sunR: 16 + 2*rise + Math.sin(hold*Math.PI)*1.2*(t > 1400 ? 1 : 0),
+    rayLen: 9*easeOut((t - 300)/1200), rayRot: t/1000*0.35,
+    cloudA: -60 + 124*easeOut(t/1800) + Math.max(0, t - 1800)/1000*2.2,
+    cloudB: 300 - 126*easeOut((t - 200)/1800) - Math.max(0, t - 2000)/1000*1.6,
+    title: easeOut((t - 600)/700), time: easeOut((t - 800)/700), line: easeOut((t - 1000)/700)
+  };
+}
+function morningWouldShow(now){ const h = now.getHours(); return now.getFullYear() >= 2025 && h >= MORNING.start && h < MORNING.end; }
+function drawMorning(ctx, now, t){
+  t = t == null ? 99999 : t;
+  const m = morningState(t);
+  ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, 240, 240);
+  ctx.save(); ctx.beginPath(); ctx.arc(120, 120, 120, 0, Math.PI*2); ctx.clip();
+  for (let y = 0; y < 240; y++){ ctx.fillStyle = rgbS(skyAt(y)); ctx.fillRect(0, y, 240, 1); }   // firmware: 240 fillRect lines from a 480-byte table
+  const sky = skyAt(m.sunY), sun = hexA(MORNING.sun);
+  ctx.fillStyle = rgbS(mix(sky, sun, .18)); ctx.beginPath(); ctx.arc(120, m.sunY, m.sunR + 12, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = rgbS(mix(sky, sun, .38)); ctx.beginPath(); ctx.arc(120, m.sunY, m.sunR + 6, 0, Math.PI*2); ctx.fill();
+  if (m.rayLen > .5){ ctx.strokeStyle = MORNING.ray; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    for (let i = 0; i < 8; i++){ const a = m.rayRot + i*Math.PI/4, r0 = m.sunR + 10;
+      ctx.beginPath(); ctx.moveTo(120 + Math.cos(a)*r0, m.sunY + Math.sin(a)*r0); ctx.lineTo(120 + Math.cos(a)*(r0 + m.rayLen), m.sunY + Math.sin(a)*(r0 + m.rayLen)); ctx.stroke(); } }
+  ctx.fillStyle = MORNING.sun; ctx.beginPath(); ctx.arc(120, m.sunY, m.sunR, 0, Math.PI*2); ctx.fill();
+  morningCloud(ctx, m.cloudA, 72, 1.0);
+  morningCloud(ctx, m.cloudB, 60, 0.8);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const fade = (k, y, rgb) => rgbS(mix(skyAt(y), rgb, k));
+  if (m.title > .04){ ctx.fillStyle = fade(m.title, 110, [255, 255, 255]); ctx.font = '700 30px "DM Sans", sans-serif'; ctx.fillText('Good morning', 120, 110 + 10*(1 - m.title)); }
+  if (m.time > .04){ ctx.fillStyle = fade(m.time, 155, [255, 255, 255]); ctx.font = '700 68px "DM Sans", sans-serif';
+    ctx.fillText(t2s(now).replace(':', now.getSeconds() % 2 ? '.' : ':'), 120, 158 + 10*(1 - m.time)); }
+  if (m.line > .04){ ctx.fillStyle = fade(m.line, 196, [0xEA, 0xF5, 0xFF]); ctx.font = '700 18px "DM Sans", sans-serif';
+    ctx.fillText(homeFit(ctx, MORNING.lines[now.getDay()], 160), 120, 196 + 8*(1 - m.line)); }
+  ctx.restore();
+  ctx.textBaseline = 'alphabetic';
+}
+/* Firmware files: images/home_bg.h and images/home_icons.h (the morning greeting is drawn live, no image) */
 function rgb565Rows(data, L){
   let row = [];
   for (let i = 0; i < data.length; i += 4){
@@ -3154,6 +3217,8 @@ function homeFirmwareHeaders(){
 function initHome(){
   const cv = document.getElementById('homeCv'); if (!cv) return;
   const ctx = setupCanvas(cv, 272), $h = id => document.getElementById(id);
+  const mcv = $h('morningCv'), mctx = mcv ? setupCanvas(mcv, 272) : null, mnote = $h('morningNote');
+  let mNow = new Date(), mStart = performance.now();
   const live = $h('homeLive'), tm = $h('homeTime'), dt = $h('homeDate'), water = $h('homeWater'), dnd = $h('homeDnd'), out = $h('homeNext'), wv = $h('homeWaterV');
   const pad = n => String(n).padStart(2, '0');
   const setInputs = d => { tm.value = pad(d.getHours()) + ':' + pad(d.getMinutes()); dt.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
@@ -3162,12 +3227,21 @@ function initHome(){
   const paint = () => { const now = when(); if (live.checked) setInputs(now);
     const ml = +water.value; wv.textContent = (ml/1000).toFixed(2) + ' L of ' + (GOAL_ML/1000).toFixed(1) + ' L';
     const next = drawHome(ctx, now, {ml, goal:GOAL_ML, dnd:dnd.checked, almostEmpty:false});
+    if (mctx){ mcv.style.opacity = morningWouldShow(now) ? '1' : '.35'; mNow = now;
+      mnote.textContent = morningWouldShow(now) ? 'If the bottle is lifted now for the first time today, Good morning shows for 8 s.' : 'At ' + t2s(now) + ' a first lift shows no greeting (only 04:00 to 11:59).'; }
     out.textContent = next ? 'Next on the device: ' + ((next.type === 'medication' || next.type === 'custom') && next.label ? next.label : HOME_NAME[next.type]) + ' · ' + homeWhen(next, now) + ' (' + next.due.toDateString().slice(0, 10) + ' ' + t2s(next.due) + ')'
                            : 'No reminder today or tomorrow in the device schedule' + (dnd.checked ? ' (Do Not Disturb hides all but medication)' : '') + '.'; };
   live.onchange = () => { tm.disabled = dt.disabled = live.checked; paint(); };
   [tm, dt, water, dnd].forEach(el => el.addEventListener('input', paint));
   setInputs(new Date()); tm.disabled = dt.disabled = true; paint();
   setInterval(() => { if (live.checked) paint(); }, 1000);
+  /* Morning greeting: plays its 8 s timeline, pauses 2 s, repeats (Replay restarts it). */
+  const mLoop = ts => { if (mctx){ const t = ts - mStart; if (t > MORNING.ms + 2000) mStart = ts;
+      drawMorning(mctx, live.checked ? new Date() : mNow, REDUCED_MOTION ? null : Math.min(t, MORNING.ms)); }
+    requestAnimationFrame(mLoop); };
+  requestAnimationFrame(mLoop);
+  const rb = $h('morningReplay'); if (rb) rb.onclick = () => { mStart = performance.now(); };
+  window.__morningFrame = (t, ms) => { const c = document.createElement('canvas'); c.width = c.height = 240; drawMorning(c.getContext('2d'), new Date(ms), t); return c.toDataURL(); };
   window.__homePaint = paint;
 }
 initHome();

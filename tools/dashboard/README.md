@@ -69,3 +69,7 @@ comment next to the code that implements a requirement:
 
 The generator counts tags per feature and lists unknown tags in `summary.json`,
 so coverage shows up on the dashboard as tags are added.
+
+## Animation portal (master copy)
+
+`web/portal.html` is the master copy of the FROST Aura animation portal (eyes, reminder cards, home screen, Good morning). Edit it here; it is served at `/portal` (Automate > Animation portal) and talks to the board through this console. The old claude.ai artifact is no longer the source and is not copied back.
