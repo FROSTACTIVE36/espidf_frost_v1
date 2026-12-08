@@ -38,6 +38,8 @@ import generate  # noqa: E402
 import mirror  # noqa: E402
 import ota  # noqa: E402
 import voices  # noqa: E402
+import sysmon  # noqa: E402
+import flasher  # noqa: E402
 
 try:
     import serial
@@ -47,7 +49,29 @@ except ImportError:  # board panel shows how to enable it
     list_ports = None
 
 ROOT = checkpoint.repo_root(HERE)
-TOKEN = secrets.token_urlsafe(24)
+def _load_token():
+    # Keep the page token across server restarts, so a Console tab that was
+    # already open keeps working after a restart (otherwise every button
+    # fails with 403 until the page is reloaded). Stored in out/ (gitignored).
+    path = os.path.join(HERE, "out", "console_token.txt")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            tok = fh.read().strip()
+        if len(tok) >= 24:
+            return tok
+    except OSError:
+        pass
+    tok = secrets.token_urlsafe(24)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(tok)
+    except OSError:
+        pass
+    return tok
+
+
+TOKEN = _load_token()
 # USB bridges seen on FROST boards: CH343/CH340 (WCH), CP210x, FTDI, native ESP32-S3 USB.
 ESP_VIDS = {0x1A86: "WCH CH34x", 0x10C4: "Silicon Labs CP210x", 0x0403: "FTDI", 0x303A: "Espressif USB"}
 JSON_GLOBS = ["tools/dashboard/out/*.json", "tools/dashboard/features.json", "main/**/*.json", "*.json",
@@ -90,6 +114,8 @@ class Board:
         self.config = config_sync.ConfigPush(self, os.path.join(HERE, "out"))
         self.voices = voices.Voices(self, HERE)
         self.eol = eol.Eol(self, os.path.join(HERE, "out"))
+        self.sysmon = sysmon.SysMon(self)
+        self.flasher = flasher.Flasher(self, ROOT, HERE)
         threading.Thread(target=self._loop, daemon=True).start()
 
     def ports(self):
@@ -225,6 +251,11 @@ class Board:
                 if line.startswith("FMIR "):  # display mirror frames stay out of the log
                     self.mirror.on_line(line)
                     continue
+                if "FROST_SYS: " in line:  # memory/CPU reports go to the Memory & CPU page, not the log
+                    self.info["last_line_at"] = time.time()
+                    self.sysmon.on_line(line)
+                    if " ERR " not in line and " ON " not in line and not line.rstrip().endswith("OFF"):
+                        continue
                 with self.lock:
                     self.lines.append({"t": time.time(), "line": line})
                     self.info["last_line_at"] = time.time()
@@ -258,7 +289,7 @@ class Board:
         else:
             status, detail = "silent", "Attached, but no log output in the last 15 s"
         return {"status": status, "detail": detail, "ports": ports, "port": self.port, "monitor": self.monitor,
-                "attached": attached, "pyserial": bool(serial), **info, "anim": dict(self.uploader.state), "ota": self.ota.status(),
+                "attached": attached, "pyserial": bool(serial), **info, "anim": dict(self.uploader.state), "ota": self.ota.status(), "flash": self.flasher.status(),
                 "lines": lines, "now": now}
 
 
@@ -459,6 +490,12 @@ def act(name, body, board):
             raise ValueError("Unknown demo mode")
         board.send_line(cmd)
         return {"ok": True, "output": f"Sent '{cmd}' to the board"}
+    elif name == "flash_start":
+        return {"ok": True, "output": board.flasher.start(flash=body.get("flash", True), head=body.get("head"))}
+    elif name == "sysmon_on":
+        return {"ok": True, "output": board.sysmon.start(body.get("period"))}
+    elif name == "sysmon_off":
+        return {"ok": True, "output": board.sysmon.stop()}
     elif name == "config_send":
         return {"ok": True, "output": board.config.start(body.get("config"), body.get("clock"))}
     elif name == "config_save":
@@ -562,6 +599,18 @@ def make_handler(board):
                     # Voice prompts: Google Text-to-Speech -> DFPlayer SD voice pack. The API key stays on the server.
                     with open(os.path.join(HERE, "web", "voices.html"), encoding="utf-8") as fh:
                         html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/sysmon":
+                    # Memory & CPU: heap types, fragmentation, task stacks and CPU per core/task (FROST_SYS reports).
+                    with open(os.path.join(HERE, "web", "sysmon.html"), encoding="utf-8") as fh:
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/sysmon":
+                    return self.send(200, board.sysmon.status())
+                if u.path == "/requirements":
+                    # Requirements: PRD, firmware and hardware requirement documents (static, diagram-first).
+                    with open(os.path.join(HERE, "web", "requirements.html"), encoding="utf-8") as fh:
+                        html = fh.read()
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
                 if u.path == "/eol":
                     # End-of-line production test station (one board at a time over USB serial).

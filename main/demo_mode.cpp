@@ -30,6 +30,7 @@
 #include "morning_greeting.hpp"
 #include "ota_manager.hpp"
 #include "reminder_types.hpp"
+#include "sys_monitor.hpp"
 
 namespace
 {
@@ -477,6 +478,12 @@ void handle_console_line(const char* line)
         return;
     }
 
+    /* FROST Console "Memory & CPU" page: FROST SYS ON [s] | OFF | ONCE */
+    if (sys_monitor_handle_line(line))
+    {
+        return;
+    }
+
     /* Bench: play the Good morning greeting now (idle screen only). */
     if (strcmp(line, "FROST MORNING") == 0)
     {
@@ -585,6 +592,7 @@ void console_task(void*)
 
 void demo_mode_init()
 {
+    sys_monitor_init();  /* FROST Console "Memory & CPU" page (FROST SYS ...) */
     active = false;
     step = 0;
     step_started_ms = 0;

@@ -149,6 +149,7 @@
     <div class="items" data-items="live">
       <button role="tab" data-tab="board">Board</button>
       <button role="tab" data-tab="mirror">Screen mirror</button>
+      <button role="tab" data-tab="sysmon">Memory &amp; CPU</button>
       <button role="tab" data-tab="ota">OTA update</button>
       <button role="tab" data-tab="json">JSON files</button>
     </div>
@@ -165,6 +166,7 @@
     </div>
     <button type="button" class="grp" data-grp="projectdata" aria-expanded="true"><span class="sw" style="background:var(--accent)"></span>Project data<span class="chev" aria-hidden="true">›</span></button>
     <div class="items" data-items="projectdata">
+      <button role="tab" data-tab="requirements">Requirements</button>
       <button role="tab" data-tab="features">Features</button>
       <button role="tab" data-tab="bugs">Bugs &amp; tests</button>
       <button role="tab" data-tab="git">Changes &amp; GitHub</button>
@@ -205,6 +207,14 @@
         </div>
         <div id="demo-status" class="muted" style="font-size:13px">Full journey: every reminder card (hydration at each water level), four reminders from alert to done, snoozed and missed, then every eye expression, about 3 minutes, no audio. Graphics demo: the quick tour of cards and built-in faces. Needs the serial monitor attached and firmware with the demo console (FROST_DEMO "Console listener ready" in the boot log).</div>
         <p class="muted" style="margin:0;font-size:12px">Release the port before running idf.py flash or monitor; only one program can hold a COM port.</p>
+        <h3>Flash latest code (USB)</h3>
+        <div id="flash-facts"></div>
+        <div class="row">
+          <button class="btn primary" id="btn-flash">Build &amp; flash latest code</button>
+          <button class="btn" id="btn-build">Build only</button>
+        </div>
+        <div id="flash-status" class="muted" style="font-size:13px">Builds this PC's working copy of the firmware (the current commit plus your uncommitted bench edits; nothing is pulled or discarded) and writes it to the board on USB. The serial monitor is released while writing and attached again afterwards. Takes 2 to 10 minutes.</div>
+        <pre class="log" id="flash-log" hidden style="max-height:220px"></pre>
       </div>
       <div class="card" style="grid-column: span 2; min-width: 0;">
         <div class="row" style="justify-content: space-between"><h2>Serial log</h2>
@@ -283,6 +293,24 @@
       <a class="muted" style="font-size:13px" href="/reminders" target="_blank" rel="noopener">Open in its own window ↗</a>
     </div>
     <iframe id="reminders-frame" title="Reminders and habits" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
+  </section>
+
+  <!-- Memory & CPU: heap types, fragmentation, task stacks, CPU per core and task (web/sysmon.html, firmware main/sys_monitor.cpp) -->
+  <section class="panel" id="tab-sysmon" hidden>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+      <span class="muted" style="font-size:13px">Live memory and CPU from the board, with warnings near the limits. Reports run only while this page is open.</span>
+      <a class="muted" style="font-size:13px" href="/sysmon" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="sysmon-frame" title="Memory and CPU" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
+  </section>
+
+  <!-- Requirements: PRD, firmware and hardware requirement documents (web/requirements.html) -->
+  <section class="panel" id="tab-requirements" hidden>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+      <span class="muted" style="font-size:13px">Product, firmware and hardware requirements, diagrams first. Switch documents at the top of the page.</span>
+      <a class="muted" style="font-size:13px" href="/requirements" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="requirements-frame" title="Requirements" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
   </section>
 
   <!-- EOL test: production end-of-line station, FROST EOL ... serial commands -->
@@ -480,6 +508,10 @@ function showTab(name) {
   if (name === 'reminders' && !$('#reminders-frame').src) $('#reminders-frame').src = '/reminders';
   if (name === 'voices' && !$('#voices-frame').src) $('#voices-frame').src = '/voices';
   if (name === 'eol' && !$('#eol-frame').src) $('#eol-frame').src = '/eol';
+  if (name === 'requirements' && !$('#requirements-frame').src) $('#requirements-frame').src = '/requirements';
+  // Memory & CPU: load while shown, unload when leaving so the board stops reporting (its lease runs out after 30 s).
+  if (name === 'sysmon' && !$('#sysmon-frame').getAttribute('src')) $('#sysmon-frame').src = '/sysmon';
+  if (name !== 'sysmon' && $('#sysmon-frame').getAttribute('src')) $('#sysmon-frame').removeAttribute('src');
   if (name === 'anim' && typeof renderAnim === 'function') api('/api/anim').then((r) => { if (r.bundle && r.bundle !== ANIM.bundle && JSON.stringify(r.bundle.expressions) !== JSON.stringify(ANIM.bundle?.expressions)) renderAnim(r); }).catch(() => {});
 }
 
@@ -495,7 +527,7 @@ async function tickLive() {
   $('#bar-sync').textContent = g.upstream ? (g.ahead || g.behind ? `${g.ahead} ahead, ${g.behind} behind ${g.upstream}` : `in sync with ${g.upstream}`) : 'not pushed yet';
   $('#bar-dirty').textContent = g.changes.length;
   $('#bar-time').textContent = 'Live · ' + new Date().toLocaleTimeString();
-  renderBoard(b); renderOta(b); renderGit(g); renderAnimBoard(b);
+  renderBoard(b); renderOta(b); renderFlash(b, g); renderGit(g); renderAnimBoard(b);
   if (g.head !== lastHead) { lastHead = g.head; loadData(); }
 }
 function facts(rows) { return el('table', {}, el('tbody', {}, rows.filter(Boolean).map(([k, v]) => el('tr', {}, el('td', { class: 'muted' }, k), el('td', {}, v))))); }
@@ -521,6 +553,28 @@ function renderBoard(b) {
   if (!b.lines.length) log.textContent = b.monitor ? 'Waiting for output…' : 'Attach the serial monitor to stream the board log here.';
   if ($('#log-follow').checked) log.scrollTop = log.scrollHeight;
 }
+function renderFlash(b, g) {
+  const f = b.flash; if (!f) return;
+  const running = ['building', 'flashing'].includes(f.phase);
+  const edits = (g.changes || []).filter((c) => c.path.startsWith('main/') || c.path.startsWith('components/') || c.path === 'sdkconfig.defaults' || c.path === 'CMakeLists.txt').length;
+  $('#flash-facts').replaceChildren(facts([
+    ['Code to flash', `${g.branch} @ ${g.head}${edits ? ` + ${edits} uncommitted firmware file${edits > 1 ? 's' : ''}` : ''}`],
+    ['GitHub', g.upstream ? (g.behind ? `${g.behind} newer commit${g.behind > 1 ? 's' : ''} on ${g.upstream}: pull them first (Changes & GitHub tab) to flash those too` : `nothing newer on ${g.upstream}`) : '—'],
+    ['Board port', b.port || 'no board found'],
+    ['Last run', f.finished_at ? `${f.phase === 'done' ? 'worked' : 'failed'}, ${ago(f.finished_at)}` : '—'],
+  ]));
+  if (f.phase !== 'idle') {
+    const label = { building: 'Building', flashing: 'Flashing', done: 'Done', error: 'Failed' }[f.phase] || f.phase;
+    $('#flash-status').replaceChildren(el('b', {}, label + ': '), f.message || '');
+    const fl = $('#flash-log'); fl.hidden = !f.lines.length;
+    fl.replaceChildren(...f.lines.map((l) => el('div', { class: /error|failed/i.test(l.line) ? 'e' : /warning/i.test(l.line) ? 'w' : '' }, l.line)));
+    fl.scrollTop = fl.scrollHeight;
+  }
+  $('#btn-flash').disabled = running || !b.port;
+  $('#btn-build').disabled = running;
+}
+$('#btn-flash').addEventListener('click', (e) => confirmInline(e.target, 'Click again to build & flash', () => act('flash_start', { flash: true, head: LIVE?.repo?.head }, e.target)));
+$('#btn-build').addEventListener('click', (e) => act('flash_start', { flash: false, head: LIVE?.repo?.head }, e.target));
 function renderOta(b) {
   const o = b.ota; if (!o) return;
   const img = o.build || {}, w = o.wifi || {};

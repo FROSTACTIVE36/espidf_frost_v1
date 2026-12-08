@@ -36,6 +36,7 @@ idf_component_register(
         "morning_greeting.cpp"
         "onboarding.cpp"
         "factory_eol.cpp"
+        "sys_monitor.cpp"
 
     INCLUDE_DIRS
         "."
