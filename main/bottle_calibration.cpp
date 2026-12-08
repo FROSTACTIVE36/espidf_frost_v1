@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "display.hpp"
+#include "frost_errors.hpp"
 #include "audio_manager.hpp"
 #include "consumption_tracker.hpp"
 #include "esp_log.h"
@@ -514,6 +515,7 @@ void bottle_calibration_update()
             }
             else if (timed_out())
             {
+                errors_raise(err::WEIGHT_NOT_SETTLED, "calibration timed out");
                 enter_state(BottleCalibrationState::ERROR);
             }
             break;
@@ -540,6 +542,7 @@ void bottle_calibration_update()
             {
                 if (empty_g < MIN_EMPTY_BOTTLE_G)
                 {
+                    errors_raise(err::BOTTLE_OUT_OF_RANGE, "empty bottle too light");
                     enter_state(BottleCalibrationState::ERROR);
                     break;
                 }
@@ -551,6 +554,7 @@ void bottle_calibration_update()
             }
             else if (timed_out())
             {
+                errors_raise(err::WEIGHT_NOT_SETTLED, "calibration timed out");
                 enter_state(BottleCalibrationState::ERROR);
             }
             break;
@@ -587,6 +591,7 @@ void bottle_calibration_update()
 
                 if (capacity < MIN_CAPACITY_G)
                 {
+                    errors_raise(err::BOTTLE_OUT_OF_RANGE, "capacity too small");
                     enter_state(BottleCalibrationState::ERROR);
                     break;
                 }
@@ -600,6 +605,7 @@ void bottle_calibration_update()
 
                 if (!save_calibration(working_calibration))
                 {
+                    errors_raise(err::CALIBRATION_FAILED, "could not save calibration");
                     enter_state(BottleCalibrationState::ERROR);
                     break;
                 }
@@ -611,10 +617,13 @@ void bottle_calibration_update()
                     capacity
                 );
 
+                errors_clear(err::BOTTLE_NOT_CALIBRATED);
+
                 enter_state(BottleCalibrationState::COMPLETE);
             }
             else if (timed_out())
             {
+                errors_raise(err::WEIGHT_NOT_SETTLED, "calibration timed out");
                 enter_state(BottleCalibrationState::ERROR);
             }
             break;

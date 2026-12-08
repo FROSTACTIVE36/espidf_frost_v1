@@ -37,6 +37,7 @@ idf_component_register(
         "onboarding.cpp"
         "factory_eol.cpp"
         "sys_monitor.cpp"
+        "frost_errors.cpp"
 
     INCLUDE_DIRS
         "."

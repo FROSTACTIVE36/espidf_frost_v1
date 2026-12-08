@@ -1,4 +1,5 @@
 #include "bluetooth.hpp"
+#include "frost_errors.hpp"
 
 // Developer test firmware only. Change this value before building.
 // The key is deliberately declared here so editing this source file forces
@@ -509,6 +510,9 @@ static void set_ble_status(
         "Status: %s",
         last_ble_status
     );
+
+    /* App/connection error codes E41-E47 (frost_errors). */
+    errors_from_ble_status(last_ble_status);
 }
 
 
@@ -1572,6 +1576,16 @@ static bool process_ble_command(
         );
 
         return false;
+    }
+
+    /* ERRORS:GET / ERRORS:ACK / ERRORS:CLEAR_LOG */
+    {
+        char error_reply[sizeof(last_ble_status)] = {};
+        if (errors_handle_ble(command, error_reply, sizeof(error_reply)))
+        {
+            set_ble_status(error_reply);
+            return true;
+        }
     }
 
     set_ble_status(

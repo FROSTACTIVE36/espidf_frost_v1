@@ -1,3 +1,4 @@
+#include "frost_errors.hpp"
 #include "ota_manager.hpp"
 
 #include <atomic>
@@ -513,6 +514,7 @@ esp_err_t ota_upload_handler(httpd_req_t* req)
 
     if (failure != nullptr)
     {
+        if (std::strcmp(failure, "Cancelled") != 0) errors_raise(err::OTA_FAILED, failure);
         finish_receive(-1);
         return reject_upload(req, HTTPD_500_INTERNAL_SERVER_ERROR, failure);
     }

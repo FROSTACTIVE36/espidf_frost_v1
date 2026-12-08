@@ -38,6 +38,7 @@
 #include "images/bottle_clean.h"
 #include "aura_face.hpp"
 #include "display_mirror.hpp"
+#include "frost_errors.hpp"
 
 
 static const char *TAG = "FROST_DISPLAY";
@@ -488,17 +489,22 @@ void display_show_service_error(uint8_t error_number)
 {
     if (!display_ready || !sprite_ready) return;
 
+    /* STOP error: red ring, code, what failed, what to do (frost_errors catalogue). */
+    const ErrInfo* info = errors_info(error_number);
     char code[8] = {};
     std::snprintf(code, sizeof(code), "E%02u", static_cast<unsigned>(error_number));
     screen.fillSprite(TFT_BLACK);
+    screen.fillArc(DISPLAY_WIDTH / 2, DISPLAY_HEIGHT / 2, 112, 118, 0.0f, 360.0f, TFT_RED);
     screen.setTextDatum(lgfx::textdatum_t::middle_center);
     screen.setTextColor(TFT_WHITE);
     screen.setTextSize(1);
     screen.loadFont(font);
-    screen.drawString(code, DISPLAY_WIDTH / 2, 96);
+    screen.drawString(code, DISPLAY_WIDTH / 2, 82);
     screen.unloadFont();
     screen.loadFont(font_small);
-    screen.drawString("Service needed", DISPLAY_WIDTH / 2, 151);
+    screen.drawString(info ? info->title : "Fault", DISPLAY_WIDTH / 2, 132);
+    screen.setTextColor(screen.color565(0xFF, 0xB0, 0x40));
+    screen.drawString(info ? info->action : "Service needed", DISPLAY_WIDTH / 2, 164);
     screen.unloadFont();
     present_screen_frame(false);
 }
@@ -2010,11 +2016,58 @@ void display_show_home(const HomeScreenState& s)
     }
     screen.unloadFont();
 
-    // Do Not Disturb moon.
+    // Error badge (amber "Exx" at the top) and 5 s error toast (over the reminder pill).
+    const uint8_t badge = errors_top_badge();
+    {
+        static uint8_t toast_code = 0;
+        static int64_t toast_until_us = 0;
+        const uint8_t fresh = errors_take_toast();
+        const int64_t now_us = esp_timer_get_time();
+        if (fresh)
+        {
+            toast_code = fresh;
+            toast_until_us = now_us + 5000000;
+        }
+        if (toast_code && now_us < toast_until_us)
+        {
+            const ErrInfo* info = errors_info(toast_code);
+            char line1[24];
+            std::snprintf(line1, sizeof(line1), "E%02u %s", toast_code, info ? info->title : "");
+            screen.fillSmoothRoundRect(HOME_PILL_X, HOME_PILL_Y, HOME_PILL_W, HOME_PILL_H, HOME_PILL_H / 2,
+                                       home_rgb(0x4A2A08));
+            screen.loadFont(home_font_pill);
+            screen.setTextSize(1);
+            screen.setTextDatum(lgfx::textdatum_t::baseline_center);
+            screen.setTextColor(home_rgb(0xFFC069));
+            screen.drawString(line1, 120, HOME_LINE1_BASELINE);
+            screen.setTextColor(TFT_WHITE);
+            screen.drawString(info ? info->action : "", 120, HOME_LINE2_BASELINE);
+            screen.unloadFont();
+        }
+        else
+        {
+            toast_code = 0;
+        }
+    }
+    if (badge)
+    {
+        char text[8];
+        std::snprintf(text, sizeof(text), "E%02u", badge);
+        screen.fillSmoothRoundRect(120 - 24, 18, 48, 24, 12, home_rgb(0xF2A65A));
+        screen.loadFont(home_font_pill);
+        screen.setTextSize(1);
+        screen.setTextDatum(lgfx::textdatum_t::middle_center);
+        screen.setTextColor(home_rgb(0x1A0E00));
+        screen.drawString(text, 120, 30);
+        screen.unloadFont();
+    }
+
+    // Do Not Disturb moon (moves left when an error badge holds the top centre).
     if (s.dnd)
     {
-        screen.fillSmoothCircle(120, 30, 8, TFT_WHITE);
-        screen.fillSmoothCircle(125, 27, 8, home_rgb(0x041828));
+        const int mx = badge ? 80 : 120;
+        screen.fillSmoothCircle(mx, 30, 8, TFT_WHITE);
+        screen.fillSmoothCircle(mx + 5, 27, 8, home_rgb(0x041828));
     }
 
     draw_ota_full_screen_progress_arc();

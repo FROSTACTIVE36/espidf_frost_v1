@@ -31,6 +31,7 @@
 #include "ota_manager.hpp"
 #include "reminder_types.hpp"
 #include "sys_monitor.hpp"
+#include "frost_errors.hpp"
 
 namespace
 {
@@ -480,6 +481,12 @@ void handle_console_line(const char* line)
 
     /* FROST Console "Memory & CPU" page: FROST SYS ON [s] | OFF | ONCE */
     if (sys_monitor_handle_line(line))
+    {
+        return;
+    }
+
+    /* Error codes: FROST ERR LIST | ACK | CLEARLOG | RAISE n | CLEAR n */
+    if (errors_handle_line(line))
     {
         return;
     }

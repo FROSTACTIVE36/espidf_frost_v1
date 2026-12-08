@@ -39,6 +39,8 @@
 #include "demo_mode.hpp"
 #include "aura_ui.hpp"
 #include "onboarding.hpp"
+#include "frost_errors.hpp"
+#include "esp_heap_caps.h"
 
 /* =========================================================
  * Logging
@@ -1416,6 +1418,7 @@ static bool load_startup_configuration()
             TAG,
             "Saved configuration is invalid; clearing it"
         );
+        errors_raise(err::CONFIG_CORRUPT, "saved configuration invalid");
 
         configuration_storage_clear();
     }
@@ -1942,6 +1945,32 @@ static void apply_dnd_state(bool enabled)
  * Initialize NVS
  * ========================================================= */
 
+static bool nvs_was_erased = false;
+
+/*
+ * Turn the health counters into error codes (frost_errors) and return the
+ * STOP code to show, 0 if none. Called at boot and every SERVICE_CHECK_INTERVAL_MS.
+ */
+static uint8_t refresh_health_errors()
+{
+    errors_set(err::SCALE_FAIL, scale_failures >= 3);
+    errors_set(err::RTC_MISSING, rtc_failures >= 3);
+    errors_set(err::AUDIO_NO_REPLY, audio_failures >= 3);
+    errors_set(err::WIFI_RADIO, wifi_manager_driver_init_failed());
+    errors_set(err::BT_RADIO, bluetooth_controller_init_failed());
+
+    /* Badges. Time before 2025 means the clock was never set. */
+    errors_set(err::RTC_TIME_INVALID, rtc_failures < 3 && time(nullptr) < 1735689600);
+    errors_set(err::BOTTLE_NOT_CALIBRATED, scale_failures < 3 && !scale_get_calibration().valid);
+
+    /* Low internal RAM, with hysteresis: raise under 16 KB, clear above 24 KB. */
+    const size_t free_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    if (free_internal < 16 * 1024) errors_raise(err::LOW_MEMORY, "internal heap under 16 KB");
+    else if (free_internal > 24 * 1024) errors_clear(err::LOW_MEMORY);
+
+    return errors_top_stop();
+}
+
 static bool initialize_nvs()
 {
     esp_err_t error =
@@ -1959,6 +1988,7 @@ static bool initialize_nvs()
 
         error =
             nvs_flash_erase();
+        nvs_was_erased = true;
 
         if (error != ESP_OK)
         {
@@ -2110,6 +2140,13 @@ extern "C" void app_main()
         return;
     }
 
+    /* Error codes (docs/ERROR_CODES.md): reset reason, crash loop, rollback. */
+    errors_init();
+    if (nvs_was_erased) errors_raise(err::NVS_ERASED, "NVS erased at boot");
+#if CONFIG_SPIRAM
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0) errors_raise(err::PSRAM_FAIL, "PSRAM not found");
+#endif
+
     const esp_err_t onboarding_result = onboarding_init();
     if (onboarding_result != ESP_OK)
     {
@@ -2126,6 +2163,7 @@ extern "C" void app_main()
     {
         ESP_LOGE(TAG, "Statistics history initialization failed: %s",
                  esp_err_to_name(history_result));
+        errors_raise(err::STATS_STORAGE, esp_err_to_name(history_result));
         /* Continue: today's NVS statistics still work. */
     }
 
@@ -2174,6 +2212,7 @@ extern "C" void app_main()
             TAG,
             "Display initialization failed"
         );
+        errors_raise(err::DISPLAY_FAIL, "display_init failed");
 
         return;
     }
@@ -2348,8 +2387,8 @@ extern "C" void app_main()
 #else
     audio_failures = dfplayer_is_healthy() ? 0 : 3;
 #endif
-    service_error = scale_failures >= 3 ? 1 : rtc_failures >= 3 ? 2 : audio_failures >= 3 ? 3
-                  : wifi_manager_driver_init_failed() ? 4 : bluetooth_controller_init_failed() ? 5 : 0;
+    if (onboarding_is_required()) errors_raise(err::NOT_PAIRED, "waiting for app pairing");
+    service_error = refresh_health_errors();
     if (service_error != 0)
     {
         ESP_LOGW(TAG, "Initial service error E%02u (scale_failures=%u rtc_failures=%u audio_failures=%u)",
@@ -2432,8 +2471,7 @@ extern "C" void app_main()
 #else
             audio_failures = audio_good ? 0 : static_cast<uint8_t>(audio_failures < 3 ? audio_failures + 1 : 3);
 #endif
-            const uint8_t new_error = scale_failures >= 3 ? 1 : rtc_failures >= 3 ? 2 : audio_failures >= 3 ? 3
-                                    : wifi_manager_driver_init_failed() ? 4 : bluetooth_controller_init_failed() ? 5 : 0;
+            const uint8_t new_error = refresh_health_errors();
             if (new_error != service_error)
             {
                 ESP_LOGW(TAG, "Service error: E%02u -> E%02u", service_error, new_error);
