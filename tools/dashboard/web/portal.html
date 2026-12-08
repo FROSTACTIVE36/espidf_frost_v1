@@ -257,8 +257,11 @@ details.req>summary{cursor:pointer}
         <label class="fld"><span>Date</span><input type="date" id="homeDate"></label>
         <label class="fld"><span>Time</span><input type="time" id="homeTime"></label>
         <label class="fld wide"><span>Water today <b id="homeWaterV"></b></span><input type="range" id="homeWater" min="0" max="3000" step="50" value="1200"></label>
+        <label class="fld wide"><span>Last drink <b id="homeLastV"></b></span><input type="range" id="homeLast" min="-1" max="8" step="0.5" value="0.5"></label>
+        <label class="fld"><span>Missed water reminders</span><select id="homeMissed"><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3 or more</option></select></label>
       </div>
       <p class="hint" id="homeNext" aria-live="polite"></p>
+      <p class="hint"><b>Status ring</b> (thin outer circle): <span style="color:#1D9E75;font-weight:700">green</span> after a drink, <span style="color:#A86400;font-weight:700">orange</span> after 1 missed water reminder or 2 hours without a drink, <span style="color:#C0392B;font-weight:700">red</span> after 2 missed reminders or 5 hours. No drink yet today and nothing missed shows only the faint track. A drink turns it green again. <b>Water dots</b> follow the ring along the bottom, so 10 dots never reach the edge.</p>
       <p class="hint"><b>Good morning</b> (second screen): shown once a day, the first time the bottle is lifted between 04:00 and 11:59 by the live clock, for 8 seconds, with the live time and a line for the weekday. The sun rises and clouds drift in over the first 2 seconds; it is drawn live, so it uses no image memory. It is not shown before the clock is set, and a reminder or the drink result takes over the screen.</p>
       <p class="hint">The next reminder is worked out from the device schedule in <i>Firmware traceability → Device config</i>, using the firmware's rules (days, date range, every-N-days, Do Not Disturb). One dot is about 250 ml (4 to 10 dots). The device uses the same DM Sans Bold, built in as fonts.</p>
     </div>
@@ -3046,7 +3049,17 @@ requestAnimationFrame(frame);
    Same layout as display_show_home_clock() in the firmware (feature/home-screen-v2):
    DND moon y 30 · time y 86 (DM Sans Bold 68) · water drop + dots y 136 · next-reminder pill y 156-200 (DM Sans Bold 18) · water ring r 113.
    The next reminder comes from the device schedule (Firmware traceability → device config), with the firmware's rules. */
-const HOME = {timeY:86, waterY:136, pill:[35, 156, 170, 44], dotMl:250, dotsMin:4, dotsMax:10, ring:113, pillCol:'#0C2B40', glow:'#1D9E75'};
+const HOME = {timeY:92, pill:[35, 116, 170, 44], dotMl:250, dotsMin:4, dotsMax:10, ring:113, ringW:3, dotArcR:101, dotPitch:15, pillCol:'#0C2B40', glow:'#1D9E75',
+  /* Status ring: how well water reminders are being acknowledged (firmware home_status). */
+  status:{good:'#5DCAA5', warn:'#F2A65A', bad:'#E5484D'}, warnH:2, badH:5, warnMissed:1, badMissed:2};
+/* none = no drink yet today and nothing missed (track only) · good = drank within 2 h, nothing missed
+   warn = 1 missed water reminder or 2 h without a drink · bad = 2 missed or 5 h without a drink */
+function homeStatus(o){
+  const missed = o.missed || 0, h = o.hoursSinceDrink;
+  if (missed >= HOME.badMissed || (h != null && h >= HOME.badH)) return 'bad';
+  if (missed >= HOME.warnMissed || (h != null && h >= HOME.warnH)) return 'warn';
+  return h == null ? 'none' : 'good';
+}
 const HOME_ICON_ORDER = ['hydration', 'stretch', 'eye', 'walk', 'meditation', 'medication', 'custom', 'bottle'];   // = firmware ReminderType order
 const HOME_NAME = {hydration:'Hydrate', stretch:'Stretch', eye:'Eye break', walk:'Walk', meditation:'Meditate', medication:'Medicine', custom:'Reminder', bottle:'Rinse bottle'};
 const HOME_ACCENT = {hydration:'#29ABE2', bottle:'#29ABE2', meditation:'#B49CF2', medication:'#F2A65A'};
@@ -3087,7 +3100,7 @@ function drawHomeBg(ctx){                      // = images/home_bg.h
   ctx.fillStyle = '#041828'; ctx.fillRect(0, 0, 240, 240);
   const g = ctx.createRadialGradient(120, 104, 0, 120, 104, 112); g.addColorStop(0, HOME.glow + '33'); g.addColorStop(1, HOME.glow + '00');
   ctx.fillStyle = g; ctx.fillRect(0, 0, 240, 240);
-  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(120, 120, HOME.ring, 0, Math.PI*2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = HOME.ringW; ctx.beginPath(); ctx.arc(120, 120, HOME.ring, 0, Math.PI*2); ctx.stroke();
   ctx.restore();
 }
 function drawHomeIcon(ctx, key, x, y, s){      // one 30 x 30 icon of images/home_icons.h, on the pill colour
@@ -3106,16 +3119,20 @@ function drawHome(ctx, now, o){
   o = o || {};
   drawHomeBg(ctx);
   const goal = o.goal || GOAL_ML, ml = Math.max(0, o.ml || 0);
-  if (ml > 0){ ctx.strokeStyle = '#29ABE2'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(120, 120, HOME.ring, -Math.PI/2, -Math.PI/2 + Math.min(1, ml/goal)*Math.PI*2); ctx.stroke(); }
+  { // status ring: one thin full circle, coloured by how water reminders are being acknowledged
+    const st = homeStatus(o);
+    if (st !== 'none'){ ctx.strokeStyle = HOME.status[st]; ctx.lineWidth = HOME.ringW; ctx.beginPath(); ctx.arc(120, 120, HOME.ring, 0, Math.PI*2); ctx.stroke(); }
+  }
   ctx.textBaseline = 'middle';
-  { // water today: a drop, then one dot per part of the goal (filled = drunk, dim = still to drink)
+  { // water today: a drop, then one dot per part of the goal, on an arc along the bottom of the ring
     const n = goal > 0 ? Math.max(HOME.dotsMin, Math.min(HOME.dotsMax, Math.floor((goal + HOME.dotMl/2)/HOME.dotMl))) : HOME.dotsMin*2;
-    const filled = goal > 0 ? Math.min(n, Math.floor(ml*n/goal)) : 0, DW = 14, GAP = 10, PITCH = 15, R = 5;
-    const x0 = 120 - Math.floor((DW + GAP + (n - 1)*PITCH + 2*R)/2), y = HOME.waterY;
+    const filled = goal > 0 ? Math.min(n, Math.floor(ml*n/goal)) : 0, R = 5, step = HOME.dotPitch/HOME.dotArcR;
+    const at = k => { const a = Math.PI/2 + (n/2 - k)*step; return [120 + HOME.dotArcR*Math.cos(a), 120 + HOME.dotArcR*Math.sin(a)]; };   // k = 0 (drop, left) .. n
+    const [dx, dy] = at(0);
     ctx.fillStyle = o.almostEmpty ? '#F2A65A' : '#29ABE2';
-    ctx.beginPath(); ctx.arc(x0 + DW/2, y + 3, DW/2, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x0, y + 2); ctx.lineTo(x0 + DW - 1, y + 2); ctx.lineTo(x0 + DW/2, y - 11); ctx.fill();
-    for (let i = 0; i < n; i++){ ctx.fillStyle = i < filled ? '#29ABE2' : '#1E3E54'; ctx.beginPath(); ctx.arc(x0 + DW + GAP + R + i*PITCH, y + 1, R, 0, Math.PI*2); ctx.fill(); }
+    ctx.beginPath(); ctx.arc(dx, dy + 2, 6, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(dx - 6, dy + 1); ctx.lineTo(dx + 6, dy + 1); ctx.lineTo(dx, dy - 10); ctx.fill();
+    for (let i = 0; i < n; i++){ const [x, y] = at(i + 1); ctx.fillStyle = i < filled ? '#29ABE2' : '#1E3E54'; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI*2); ctx.fill(); }
   }
   ctx.textAlign = 'center'; ctx.font = '700 68px "DM Sans", sans-serif'; ctx.fillStyle = '#FFFFFF';
   ctx.fillText(t2s(now).replace(':', now.getSeconds() % 2 ? '.' : ':'), 120, HOME.timeY + 3);
@@ -3220,19 +3237,21 @@ function initHome(){
   const mcv = $h('morningCv'), mctx = mcv ? setupCanvas(mcv, 272) : null, mnote = $h('morningNote');
   let mNow = new Date(), mStart = performance.now();
   const live = $h('homeLive'), tm = $h('homeTime'), dt = $h('homeDate'), water = $h('homeWater'), dnd = $h('homeDnd'), out = $h('homeNext'), wv = $h('homeWaterV');
+  const last = $h('homeLast'), lastV = $h('homeLastV'), missed = $h('homeMissed');
   const pad = n => String(n).padStart(2, '0');
   const setInputs = d => { tm.value = pad(d.getHours()) + ':' + pad(d.getMinutes()); dt.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
   const when = () => { if (live.checked) return new Date(); const [y, mo, d] = (dt.value || '').split('-').map(Number), [h, m] = (tm.value || '09:00').split(':').map(Number);
     return y ? new Date(y, mo - 1, d, h, m, 0) : new Date(); };
   const paint = () => { const now = when(); if (live.checked) setInputs(now);
     const ml = +water.value; wv.textContent = (ml/1000).toFixed(2) + ' L of ' + (GOAL_ML/1000).toFixed(1) + ' L';
-    const next = drawHome(ctx, now, {ml, goal:GOAL_ML, dnd:dnd.checked, almostEmpty:false});
+    const lh = +last.value; lastV.textContent = lh < 0 ? 'none yet today' : lh + ' h ago';
+    const next = drawHome(ctx, now, {ml, goal:GOAL_ML, dnd:dnd.checked, almostEmpty:false, hoursSinceDrink: lh < 0 ? null : lh, missed:+missed.value});
     if (mctx){ mcv.style.opacity = morningWouldShow(now) ? '1' : '.35'; mNow = now;
       mnote.textContent = morningWouldShow(now) ? 'If the bottle is lifted now for the first time today, Good morning shows for 8 s.' : 'At ' + t2s(now) + ' a first lift shows no greeting (only 04:00 to 11:59).'; }
     out.textContent = next ? 'Next on the device: ' + ((next.type === 'medication' || next.type === 'custom') && next.label ? next.label : HOME_NAME[next.type]) + ' · ' + homeWhen(next, now) + ' (' + next.due.toDateString().slice(0, 10) + ' ' + t2s(next.due) + ')'
                            : 'No reminder today or tomorrow in the device schedule' + (dnd.checked ? ' (Do Not Disturb hides all but medication)' : '') + '.'; };
   live.onchange = () => { tm.disabled = dt.disabled = live.checked; paint(); };
-  [tm, dt, water, dnd].forEach(el => el.addEventListener('input', paint));
+  [tm, dt, water, dnd, last, missed].forEach(el => el.addEventListener('input', paint));
   setInputs(new Date()); tm.disabled = dt.disabled = true; paint();
   setInterval(() => { if (live.checked) paint(); }, 1000);
   /* Morning greeting: plays its 8 s timeline, pauses 2 s, repeats (Replay restarts it). */
@@ -3243,6 +3262,8 @@ function initHome(){
   const rb = $h('morningReplay'); if (rb) rb.onclick = () => { mStart = performance.now(); };
   window.__morningFrame = (t, ms) => { const c = document.createElement('canvas'); c.width = c.height = 240; drawMorning(c.getContext('2d'), new Date(ms), t); return c.toDataURL(); };
   window.__homePaint = paint;
+  window.__homeHeaders = () => homeFirmwareHeaders();   // firmware export (home_bg.h, home_icons.h)
+  window.__drawHome = (c, now, o) => drawHome(c, now, Object.assign({goal:GOAL_ML}, o));   // previews and tests
 }
 initHome();
 

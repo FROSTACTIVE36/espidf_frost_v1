@@ -1,4 +1,5 @@
 #include "acknowledgement_input.hpp"
+#include "frost_tune.hpp"
 
 #include <cstdint>
 
@@ -121,7 +122,7 @@ void acknowledgement_input_update()
     if (
         raw_level == stable_level ||
         now_ms - raw_changed_ms <
-            static_cast<uint64_t>(input_config.debounce_ms)
+            static_cast<uint64_t>(tune_u(TuneId::IR_DEBOUNCE_MS))
     )
     {
         return;

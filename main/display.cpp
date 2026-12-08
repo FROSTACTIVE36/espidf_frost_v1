@@ -1,4 +1,5 @@
 #include "display.hpp"
+#include "frost_tune.hpp"
 #include "reminder_types.hpp"
 
 #include <algorithm>
@@ -175,8 +176,8 @@ static constexpr size_t FRAME_PIXEL_COUNT =
 static constexpr size_t FRAME_BYTES =
     FRAME_PIXEL_COUNT * sizeof(uint16_t);
 
-static constexpr uint8_t CROSSFADE_STEPS = 8;
-static constexpr uint32_t CROSSFADE_STEP_DELAY_MS = 12;
+#define CROSSFADE_STEPS (static_cast<uint8_t>(tune_u(TuneId::DISPLAY_FADE_STEPS)))  /* Macros tab (frost_tune) */
+#define CROSSFADE_STEP_DELAY_MS (tune_u(TuneId::DISPLAY_FADE_STEP_MS))
 
 static uint16_t* last_frame_buffer = nullptr;
 static uint16_t* blend_frame_buffer = nullptr;
@@ -1838,21 +1839,23 @@ void display_set_dnd_indicator(bool enabled)
  * Home screen (FROST Aura portal "Home screen")
  *
  * Same layout as the portal's drawHome(): navy background with glow and
- * ring track (home_bg.h), water ring r 113, time y 86 (DM Sans Bold 68),
- * water drop + dots y 136 (one dot ~250 ml, 4 to 10 dots), next-reminder
- * pill 35,156 170x44 with a 30x30 icon (home_icons.h) and two lines of
- * DM Sans Bold 18, DND moon y 30.
+ * ring track (home_bg.h), status ring r 113 3 px (green after a drink,
+ * orange after 1 missed water reminder or 2 h, red after 2 missed or 5 h,
+ * limits in dsp.ring_*), time y 92 (DM Sans Bold 68), water drop + dots on
+ * an arc r 101 along the bottom (one dot ~250 ml, 4 to 10 dots, pitch 15),
+ * next-reminder pill 35,116 170x44 with a 30x30 icon (home_icons.h) and two
+ * lines of DM Sans Bold 18, DND moon y 30.
  * ========================================================= */
 namespace
 {
-constexpr int HOME_TIME_BASELINE = 86 + 3 + 23;   // canvas "middle" at 89, font (ascent - descent) / 2 = 23
-constexpr int HOME_WATER_Y = 136;
-constexpr int HOME_PILL_X = 35, HOME_PILL_Y = 156, HOME_PILL_W = 170, HOME_PILL_H = 44;
+constexpr int HOME_TIME_BASELINE = 92 + 3 + 23;   // canvas "middle" at 95, font (ascent - descent) / 2 = 23
+constexpr int HOME_PILL_X = 35, HOME_PILL_Y = 116, HOME_PILL_W = 170, HOME_PILL_H = 44;
 constexpr int HOME_TEXT_X = HOME_PILL_X + 50;
 constexpr int HOME_TEXT_W = HOME_PILL_X + HOME_PILL_W - 12 - HOME_TEXT_X;
 constexpr int HOME_LINE1_BASELINE = HOME_PILL_Y + 12 + 6;   // canvas "middle" + 6
 constexpr int HOME_LINE2_BASELINE = HOME_PILL_Y + 32 + 6;
-constexpr int HOME_RING_R = 113, HOME_RING_HALF = 2;   // 5 px stroke
+constexpr float HOME_RING_R = 113.0f, HOME_RING_W = 3.0f;   // status ring, same circle as the track in home_bg.h
+constexpr float HOME_DOT_ARC_R = 101.0f, HOME_DOT_PITCH = 15.0f;
 
 uint16_t home_rgb(uint32_t hex)
 {
@@ -1935,19 +1938,30 @@ void display_show_home(const HomeScreenState& s)
     screen.setSwapBytes(true);
     screen.pushImage(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, home_bg_data);
 
-    // Water ring: from 12 o'clock, clockwise, share of today's goal.
+    // Status ring: one thin full circle, coloured by how water reminders are being acknowledged
+    // (portal homeStatus). No drink yet today and nothing missed: only the track shows.
     const uint32_t goal = s.goal_ml;
-    if (s.ml > 0 && goal > 0)
     {
-        const float frac = std::min(1.0f, static_cast<float>(s.ml) / static_cast<float>(goal));
-        screen.fillArc(120, 120, HOME_RING_R - HOME_RING_HALF, HOME_RING_R + HOME_RING_HALF,
-                       270.0f, 270.0f + frac * 360.0f, home_rgb(0x29ABE2));
+        const unsigned missed = s.missed;
+        const bool drank = s.last_drink > 0 && s.last_drink <= s.now;
+        const double hours = drank ? std::difftime(s.now, s.last_drink) / 3600.0 : 0.0;
+        uint32_t colour = 0;
+        if (missed >= tune_u(TuneId::DISPLAY_RING_BAD_MISSED) || (drank && hours >= tune_f(TuneId::DISPLAY_RING_BAD_H)))
+            colour = 0xE5484D;
+        else if (missed >= tune_u(TuneId::DISPLAY_RING_WARN_MISSED) || (drank && hours >= tune_f(TuneId::DISPLAY_RING_WARN_H)))
+            colour = 0xF2A65A;
+        else if (drank)
+            colour = 0x5DCAA5;
+        if (colour)
+        {
+            screen.fillArc(120, 120, HOME_RING_R - HOME_RING_W / 2, HOME_RING_R + HOME_RING_W / 2,
+                           0.0f, 360.0f, home_rgb(colour));
+        }
     }
 
-    // Water today: a drop, then one dot per ~250 ml of the goal.
+    // Water today: a drop, then one dot per ~250 ml of the goal, on an arc along the bottom of the ring.
     {
-        static constexpr int DOT_ML = 250, DOTS_MIN = 4, DOTS_MAX = 10;
-        static constexpr int DW = 14, GAP = 10, PITCH = 15, R = 5;
+        static constexpr int DOT_ML = 250, DOTS_MIN = 4, DOTS_MAX = 10, R = 5;
         int n = DOTS_MIN * 2;
         int filled = 0;
         if (goal > 0)
@@ -1955,15 +1969,23 @@ void display_show_home(const HomeScreenState& s)
             n = std::max(DOTS_MIN, std::min(DOTS_MAX, static_cast<int>((goal + DOT_ML / 2) / DOT_ML)));
             filled = std::min(n, static_cast<int>((static_cast<uint64_t>(s.ml) * n) / goal));
         }
-        const int x0 = 120 - (DW + GAP + (n - 1) * PITCH + 2 * R) / 2;
-        const int y = HOME_WATER_Y;
+        const float step = HOME_DOT_PITCH / HOME_DOT_ARC_R;
+        auto at = [&](int k, float& x, float& y) {   // k = 0 (drop, left) .. n, centred at 6 o'clock
+            const float a = static_cast<float>(M_PI) / 2.0f + (n / 2.0f - k) * step;
+            x = 120.0f + HOME_DOT_ARC_R * std::cos(a);
+            y = 120.0f + HOME_DOT_ARC_R * std::sin(a);
+        };
+        float dx, dy;
+        at(0, dx, dy);
         const uint16_t drop = home_rgb(s.almost_empty ? 0xF2A65A : 0x29ABE2);
-        screen.fillSmoothCircle(x0 + DW / 2, y + 3, DW / 2, drop);
-        screen.fillTriangle(x0, y + 2, x0 + DW - 1, y + 2, x0 + DW / 2, y - 11, drop);
+        screen.fillSmoothCircle(std::lround(dx), std::lround(dy + 2), 6, drop);
+        screen.fillTriangle(std::lround(dx - 6), std::lround(dy + 1), std::lround(dx + 6), std::lround(dy + 1),
+                            std::lround(dx), std::lround(dy - 10), drop);
         for (int i = 0; i < n; ++i)
         {
-            screen.fillSmoothCircle(x0 + DW + GAP + R + i * PITCH, y + 1, R,
-                                    home_rgb(i < filled ? 0x29ABE2 : 0x1E3E54));
+            float x, y;
+            at(i + 1, x, y);
+            screen.fillSmoothCircle(std::lround(x), std::lround(y), R, home_rgb(i < filled ? 0x29ABE2 : 0x1E3E54));
         }
     }
 
@@ -2026,7 +2048,7 @@ void display_show_home(const HomeScreenState& s)
         if (fresh)
         {
             toast_code = fresh;
-            toast_until_us = now_us + 5000000;
+            toast_until_us = now_us + static_cast<int64_t>(tune_u(TuneId::DISPLAY_TOAST_MS)) * 1000;
         }
         if (toast_code && now_us < toast_until_us)
         {
@@ -2096,6 +2118,8 @@ void display_show_home_clock(time_t current_time)
     s.goal_ml = consumption_tracker_daily_goal_ml();
     s.almost_empty = consumption_tracker_bottle_almost_empty();
     s.dnd = dnd_indicator_enabled;
+    s.last_drink = reminder_engine_last_drink_today(current_time);
+    s.missed = reminder_engine_hydration_missed_today(current_time);
     NextReminder next;
     if (reminder_engine_next(current_time, next))
     {

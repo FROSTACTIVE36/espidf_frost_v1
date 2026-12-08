@@ -63,6 +63,8 @@ struct HomeScreenState
     uint32_t goal_ml = 0;
     bool almost_empty = false;
     bool dnd = false;
+    std::time_t last_drink = 0;      // 0 = no drink yet today
+    unsigned missed = 0;             // water reminders missed since the last drink
     bool has_next = false;
     ReminderType next_type = ReminderType::HYDRATION;
     time_t next_due = 0;

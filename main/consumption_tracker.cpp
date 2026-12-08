@@ -1,4 +1,5 @@
 #include "consumption_tracker.hpp"
+#include "frost_tune.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "nvs.h"
+#include "reminder_engine.hpp"
 #include "scale.hpp"
 #include "user_statistics.hpp"
 
@@ -18,24 +20,24 @@ namespace
 const char* TAG = "CONSUMPTION";
 
 /* Mandatory physical settling period requested for bottle return. */
-constexpr uint32_t BOTTLE_SETTLING_DELAY_MS = 5000;
+#define BOTTLE_SETTLING_DELAY_MS (tune_u(TuneId::SCALE_SETTLE_MS))  /* Macros tab (frost_tune) */
 
 /* Separate hydration-consumption screen remains visible for 5 seconds. */
-constexpr uint32_t CONSUMPTION_SCREEN_DURATION_MS = 5000;
+#define CONSUMPTION_SCREEN_DURATION_MS (tune_u(TuneId::DISPLAY_DRINK_SCREEN_MS))
 
 /* Same Arduino classification thresholds. */
-constexpr float MIN_CONSUMPTION_ML = 10.0f;
-constexpr float REFILL_THRESHOLD_ML = -20.0f;
+#define MIN_CONSUMPTION_ML (tune_f(TuneId::SCALE_MIN_DRINK_ML))
+#define REFILL_THRESHOLD_ML (-tune_f(TuneId::SCALE_REFILL_ML))
 constexpr float CAPACITY_NOISE_ALLOWANCE_ML = 20.0f;
-constexpr float ALMOST_EMPTY_CAPACITY_FRACTION = 0.20f;
+#define ALMOST_EMPTY_CAPACITY_FRACTION (tune_f(TuneId::SCALE_ALMOST_EMPTY_PCT) / 100.0f)
 
 /* Non-blocking stable reading window. */
-constexpr uint32_t SAMPLE_INTERVAL_MS = 80;
+#define SAMPLE_INTERVAL_MS (tune_u(TuneId::SCALE_SAMPLE_MS))
 constexpr std::size_t SAMPLE_COUNT = 20;
-constexpr float MAX_TRIMMED_RANGE_G = 8.0f;
-constexpr float MAX_MEAN_DRIFT_G = 2.5f;
-constexpr uint32_t REQUIRED_STABLE_MS = 1400;
-constexpr uint32_t MEASUREMENT_TIMEOUT_MS = 15000;
+#define MAX_TRIMMED_RANGE_G (tune_f(TuneId::SCALE_RANGE_G))
+#define MAX_MEAN_DRIFT_G (tune_f(TuneId::SCALE_DRIFT_G))
+#define REQUIRED_STABLE_MS (tune_u(TuneId::SCALE_STABLE_MS))
+#define MEASUREMENT_TIMEOUT_MS (tune_u(TuneId::SCALE_MEASURE_TIMEOUT_MS))
 
 constexpr const char* NVS_NAMESPACE = "hydration";
 constexpr const char* NVS_KEY = "daily";
@@ -446,6 +448,7 @@ void process_weight(float total_grams)
     {
         last_consumed_ml = static_cast<uint32_t>(std::lround(consumed_ml));
         daily_consumed_ml += last_consumed_ml;
+        reminder_engine_note_drink(std::time(nullptr));
         user_statistics_add_hydration_ml(last_consumed_ml);
         save_daily();
 

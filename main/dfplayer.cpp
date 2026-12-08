@@ -1,4 +1,5 @@
 #include "dfplayer.hpp"
+#include "frost_tune.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -313,7 +314,7 @@ bool dfplayer_is_healthy()
     size_t used = 0;
     uint8_t raw[32] = {};  // diagnostic: every byte received during the query
     size_t raw_used = 0;
-    const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(350);
+    const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(tune_u(TuneId::AUDIO_REPLY_MS));  /* Macros tab (frost_tune) */
     while (static_cast<int32_t>(deadline - xTaskGetTickCount()) > 0)
     {
         uint8_t byte = 0;

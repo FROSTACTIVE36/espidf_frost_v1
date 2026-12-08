@@ -39,6 +39,7 @@ import mirror  # noqa: E402
 import ota  # noqa: E402
 import voices  # noqa: E402
 import sysmon  # noqa: E402
+import tune  # noqa: E402
 import flasher  # noqa: E402
 
 try:
@@ -115,6 +116,7 @@ class Board:
         self.voices = voices.Voices(self, HERE)
         self.eol = eol.Eol(self, os.path.join(HERE, "out"))
         self.sysmon = sysmon.SysMon(self)
+        self.tune = tune.Tune(self)
         self.flasher = flasher.Flasher(self, ROOT, HERE)
         threading.Thread(target=self._loop, daemon=True).start()
 
@@ -172,6 +174,8 @@ class Board:
             self.voices.on_line(line)
         if "FROST_EOL:" in line or "FROST_BLE:" in line or "Demo request ignored" in line:
             self.eol.on_line(line)
+        if "FROST_TUNE:" in line or "FROST_EOL:" in line or "FROST_ERR:" in line:
+            self.tune.on_line(line)
         for key, rx in self.RX.items():
             m = rx.search(line)
             if not m:
@@ -492,6 +496,16 @@ def act(name, body, board):
         return {"ok": True, "output": f"Sent '{cmd}' to the board"}
     elif name == "flash_start":
         return {"ok": True, "output": board.flasher.start(flash=body.get("flash", True), head=body.get("head"))}
+    elif name == "tune_list":
+        return {"ok": True, "output": board.tune.list()}
+    elif name == "tune_set":
+        return {"ok": True, "output": board.tune.set(body.get("key"), body.get("value"))}
+    elif name == "tune_save":
+        return {"ok": True, "output": board.tune.save()}
+    elif name == "tune_reset":
+        return {"ok": True, "output": board.tune.reset(body.get("which"))}
+    elif name == "tune_test":
+        return {"ok": True, "output": board.tune.test(body.get("cmd"))}
     elif name == "sysmon_on":
         return {"ok": True, "output": board.sysmon.start(body.get("period"))}
     elif name == "sysmon_off":
@@ -605,6 +619,13 @@ def make_handler(board):
                     with open(os.path.join(HERE, "web", "sysmon.html"), encoding="utf-8") as fh:
                         html = fh.read().replace("__FROST_TOKEN__", TOKEN)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/macros":
+                    # Macros: live tuning of firmware timing/threshold values per module (main/frost_tune.cpp).
+                    with open(os.path.join(HERE, "web", "macros.html"), encoding="utf-8") as fh:
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/macros":
+                    return self.send(200, board.tune.status())
                 if u.path == "/api/sysmon":
                     return self.send(200, board.sysmon.status())
                 if u.path == "/requirements":
@@ -682,7 +703,7 @@ def make_handler(board):
                     return self.send(404, {"error": "not found"})
                 name = u.path.rsplit("/", 1)[1]
                 result = act(name, body, board)
-                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_")):  # board-only actions: skip the slow git refresh
+                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_", "tune_", "sysmon_")):  # board-only actions: skip the slow git refresh
                     _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
                 return self.send(200, result)
             except Exception as exc:

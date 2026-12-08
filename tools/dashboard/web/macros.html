@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura &middot; Macros</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<style>
+  /* Same FROST web style as the Memory & CPU and EOL tabs. */
+  :root{
+    --blue:#3A9ED7; --blue-deep:#2A80B5; --blue-dark:#1E6FA0; --blue-tint:#EAF5FC; --blue-pale:#F5FAFE;
+    --ink:#12222B; --char:#3A4750; --mut:#6C7A85; --line:#E8EEF2; --bad:#C0392B; --warn:#A86400; --warn-bg:#FFF4E0;
+    --teal:#1D9E75; --d:'Syne',sans-serif; --b:'DM Sans',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box} [hidden]{display:none!important}
+  body{margin:0;font:14.5px/1.55 var(--b);color:var(--char);background:var(--blue-pale);min-height:100vh}
+  .wrap{max-width:1260px;margin:0 auto;padding:22px 24px 60px}
+  .kicker{font:700 12px var(--d);letter-spacing:.34em;text-transform:uppercase;color:var(--blue-deep);margin:0}
+  h1{font:800 clamp(26px,3.2vw,36px)/1.06 var(--d);color:var(--ink);margin:6px 0 4px}
+  h1 span{color:var(--blue)}
+  .lede{color:var(--mut);margin:0 0 14px;max-width:860px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+  .btn{font:700 12px var(--b);letter-spacing:.05em;text-transform:uppercase;padding:7px 14px;border-radius:999px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;white-space:nowrap}
+  .btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.sm{padding:4px 10px;font-size:11px}
+  .btn:disabled{opacity:.45;cursor:default}
+  .state{font-size:13px;color:var(--mut)} .state b{color:var(--ink)} .state.bad{color:var(--bad)}
+  .mods{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+  .mods button{font:700 13px var(--b);padding:8px 16px;border-radius:999px;border:1.5px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer}
+  .mods button[aria-selected=true]{background:var(--ink);color:#fff}
+  .mods button i{font-style:normal;font-size:11px;margin-left:6px;background:var(--warn-bg);color:var(--warn);border-radius:999px;padding:1px 7px}
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px}
+  @media (max-width:1100px){.grid{grid-template-columns:1fr}}
+  .card{background:rgba(255,255,255,.9);border:1px solid rgba(58,158,215,.14);border-radius:20px;padding:16px 18px;box-shadow:0 14px 40px rgba(6,30,46,.07);min-width:0}
+  .card h2{font:800 16px var(--d);color:var(--ink);margin:0 0 10px;display:flex;align-items:center;gap:10px}
+  .card h2 .sp{flex:1}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;font:700 11px var(--b);letter-spacing:.08em;text-transform:uppercase;color:var(--mut);border-bottom:2px solid var(--line);padding:6px 8px}
+  td{border-bottom:1px solid var(--line);padding:7px 8px;vertical-align:middle}
+  td.k{font:600 12px ui-monospace,Consolas,monospace;color:var(--blue-dark);min-width:220px}
+  td .d{display:block;font:400 12.5px/1.4 var(--b);color:var(--char);white-space:normal;margin-top:2px}
+  td.v{white-space:nowrap}
+  #table{overflow-x:auto}
+  td.r{white-space:nowrap;color:var(--mut);font-size:12px}
+  input[type=number]{width:84px;font:inherit;font-size:13px;padding:4px 8px;border-radius:8px;border:1.5px solid var(--line);background:#fff}
+  input.dirty{border-color:var(--blue)}
+  tr.changed td.k:after{content:"changed";margin-left:6px;font:700 10px var(--b);background:var(--warn-bg);color:var(--warn);border-radius:999px;padding:1px 6px}
+  tr.saved td.k:after{content:"saved";margin-left:6px;font:700 10px var(--b);background:#E3F6EF;color:var(--teal);border-radius:999px;padding:1px 6px}
+  .tests{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  pre.log{font:12px/1.5 ui-monospace,Consolas,monospace;background:#041828;color:#CFE9F8;border-radius:12px;padding:12px;margin:0;max-height:430px;overflow:auto;white-space:pre-wrap}
+  .empty{color:var(--mut);font-size:13.5px;padding:10px 0}
+  .note{font-size:12.5px;color:var(--mut);margin:10px 0 0}
+  #toast{position:fixed;right:18px;bottom:18px;background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .2s;max-width:420px}
+  #toast.on{opacity:1} #toast.bad{background:var(--bad)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="kicker">FROST Aura</p>
+  <h1>Macros <span>· fine tuning</span></h1>
+  <p class="lede">Timing and threshold values in the firmware, per module. A change applies on the board at once. <b>Save to board</b> keeps changed values after a restart (NVS). <b>Reset</b> goes back to the firmware defaults. Use the test buttons to check the effect, before or during the EOL test.</p>
+  <div class="toolbar">
+    <button class="btn blue" id="refresh">Read values from board</button>
+    <button class="btn" id="save">Save to board</button>
+    <button class="btn" id="reset-all">Reset all to defaults</button>
+    <span class="state" id="state">…</span>
+  </div>
+  <div class="mods" id="mods" role="tablist"></div>
+  <div class="grid">
+    <div class="card">
+      <h2><span id="mod-title">Values</span><span class="sp"></span><button class="btn sm" id="reset-mod">Reset module</button></h2>
+      <div id="table"></div>
+      <p class="note">Values outside the range are clamped by the firmware. Changed but not saved values are lost at the next restart.</p>
+    </div>
+    <div class="card">
+      <h2>Test</h2>
+      <div class="tests" id="tests"></div>
+      <h2 style="margin-top:6px">Board replies</h2>
+      <pre class="log" id="log">No replies yet.</pre>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+const TOKEN = "__FROST_TOKEN__";
+const LABEL = { RTC: 'RTC', SCALE: 'Scale', AUDIO: 'Audio', DISPLAY: 'Display', IR: 'IR' };
+let S = null, mod = (location.hash.slice(1) || 'RTC').toUpperCase(), edits = {};
+const $ = (q) => document.querySelector(q);
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function toast(t, bad) { const e = $('#toast'); e.textContent = t; e.className = 'on' + (bad ? ' bad' : ''); clearTimeout(e._t); e._t = setTimeout(() => e.className = '', 3200); }
+async function act(name, body) {
+  const r = await fetch('/api/act/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Frost-Token': TOKEN }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  toast(j.output || j.error || (j.ok ? 'Done' : 'Failed'), !j.ok);
+  setTimeout(load, 600);
+  return j;
+}
+const fmt = (v) => v == null ? '–' : (Math.abs(v) >= 100 || Number.isInteger(v) ? String(Math.round(v * 100) / 100) : String(v));
+function render() {
+  const items = S ? S.items : [];
+  const mods = S ? S.modules : Object.keys(LABEL);
+  if (!mods.includes(mod)) mod = mods[0];
+  $('#mods').innerHTML = mods.map(m => {
+    const n = items.filter(i => i.mod === m && i.val !== i.def).length;
+    return `<button role="tab" data-m="${m}" aria-selected="${m === mod}">${LABEL[m] || m}${n ? `<i>${n} changed</i>` : ''}</button>`;
+  }).join('');
+  $('#mods').querySelectorAll('button').forEach(b => b.onclick = () => { mod = b.dataset.m; history.replaceState(null, '', '#' + mod); render(); });
+  $('#mod-title').textContent = (LABEL[mod] || mod) + ' values';
+  const rows = items.filter(i => i.mod === mod);
+  if (!rows.length) {
+    $('#table').innerHTML = `<div class="empty">${S && S.attached ? 'No values yet. Click <b>Read values from board</b>. The board needs firmware with FROST TUNE (Macros).' : 'Connect the board first (Connect board button at the top of the Console).'}</div>`;
+  } else {
+    $('#table').innerHTML = `<table><thead><tr><th>Value</th><th>Now</th><th>Default</th><th>Range</th><th></th></tr></thead><tbody>${rows.map(i => {
+      const cls = i.val !== i.def ? (i.saved ? 'saved' : 'changed') : (i.saved ? 'saved' : '');
+      const v = edits[i.key] ?? fmt(i.val);
+      return `<tr class="${cls}"><td class="k">${esc(i.key)}<span class="d">${esc(i.desc)}</span></td>
+        <td class="v"><input type="number" data-k="${esc(i.key)}" value="${esc(v)}" min="${i.min}" max="${i.max}" step="any" class="${edits[i.key] != null ? 'dirty' : ''}"> <span class="r">${esc(i.unit)}</span></td>
+        <td class="r">${fmt(i.def)}</td><td class="r">${fmt(i.min)}–${fmt(i.max)}</td>
+        <td class="v"><button class="btn sm" data-set="${esc(i.key)}">Apply</button> <button class="btn sm" data-def="${esc(i.key)}" ${i.val === i.def && !i.saved ? 'disabled' : ''}>Default</button></td></tr>`;
+    }).join('')}</tbody></table>`;
+    $('#table').querySelectorAll('input').forEach(inp => {
+      inp.oninput = () => { edits[inp.dataset.k] = inp.value; inp.classList.add('dirty'); };
+      inp.onkeydown = (e) => { if (e.key === 'Enter') apply(inp.dataset.k); };
+    });
+    $('#table').querySelectorAll('[data-set]').forEach(b => b.onclick = () => apply(b.dataset.set));
+    $('#table').querySelectorAll('[data-def]').forEach(b => b.onclick = () => { delete edits[b.dataset.def]; act('tune_reset', { which: b.dataset.def }); });
+  }
+  const tests = S ? [...(S.tests[mod] || []), ...(S.tests.ALL || [])] : [];
+  $('#tests').innerHTML = tests.map(([l, c]) => `<button class="btn sm" data-c="${esc(c)}" title="${esc(c)}">${esc(l)}</button>`).join('');
+  $('#tests').querySelectorAll('button').forEach(b => b.onclick = () => act('tune_test', { cmd: b.dataset.c }));
+  const reps = S ? S.replies : [];
+  $('#log').textContent = reps.length ? reps.slice().reverse().map(r => new Date(r.t * 1000).toLocaleTimeString() + '  ' + r.line).join('\n') : 'No replies yet.';
+  const st = $('#state');
+  if (!S || !S.attached) { st.className = 'state bad'; st.textContent = 'Board not connected'; }
+  else { st.className = 'state'; const ch = items.filter(i => i.val !== i.def).length;
+    st.innerHTML = S.listed_at ? `<b>${items.length}</b> values read ${new Date(S.listed_at * 1000).toLocaleTimeString()} · <b>${ch}</b> changed from default` : 'Connected · values not read yet'; }
+  ['#refresh', '#save', '#reset-all', '#reset-mod'].forEach(q => $(q).disabled = !(S && S.attached));
+}
+function apply(key) {
+  const v = edits[key]; if (v == null || v === '') { toast('Type a new value first', true); return; }
+  delete edits[key]; act('tune_set', { key, value: v });
+}
+async function load() {
+  try { S = await (await fetch('/api/macros', { cache: 'no-store' })).json(); } catch (e) { S = null; }
+  const focused = document.activeElement && document.activeElement.tagName === 'INPUT';
+  if (!focused) render(); else { const st = $('#state'); if (st && S) st.title = 'Updated ' + new Date().toLocaleTimeString(); }
+}
+$('#refresh').onclick = () => act('tune_list');
+$('#save').onclick = () => act('tune_save');
+$('#reset-all').onclick = (e) => { const b = e.target; if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = 'Click again to reset all'; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Reset all to defaults'; }, 4000); return; } delete b.dataset.armed; b.textContent = 'Reset all to defaults'; edits = {}; act('tune_reset', { which: '' }); };
+$('#reset-mod').onclick = () => { edits = {}; act('tune_reset', { which: mod }); };
+(async () => { await load(); if (S && S.attached && !S.items.length) act('tune_list'); setInterval(load, 2000); })();
+</script>
+</body>
+</html>

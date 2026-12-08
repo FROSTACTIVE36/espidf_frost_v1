@@ -1,4 +1,5 @@
 #include "bottle_calibration.hpp"
+#include "frost_tune.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -21,22 +22,22 @@ const char* TAG = "BOTTLE_CAL";
 constexpr const char* NVS_NAMESPACE = "bottle_cal";
 constexpr const char* NVS_KEY = "values";
 
-constexpr uint32_t SAMPLE_INTERVAL_MS = 80;
+#define SAMPLE_INTERVAL_MS (tune_u(TuneId::SCALE_SAMPLE_MS))  /* Macros tab (frost_tune) */
 constexpr std::size_t WINDOW_SIZE = 20;
-constexpr uint32_t REQUIRED_STABLE_MS = 1400;
-constexpr uint32_t STEP_TIMEOUT_MS = 30000;
-constexpr uint32_t CALIBRATION_COMPLETE_DISPLAY_MS = 10000;
-constexpr uint32_t CALIBRATION_OTHER_RESULT_DISPLAY_MS = 3000;
+#define REQUIRED_STABLE_MS (tune_u(TuneId::SCALE_STABLE_MS))
+#define STEP_TIMEOUT_MS (tune_u(TuneId::SCALE_CAL_STEP_TIMEOUT_MS))
+#define CALIBRATION_COMPLETE_DISPLAY_MS (tune_u(TuneId::DISPLAY_CAL_DONE_MS))
+#define CALIBRATION_OTHER_RESULT_DISPLAY_MS (tune_u(TuneId::DISPLAY_CAL_RESULT_MS))
 
 /*
  * ADC values fluctuate continuously. We accept a window when:
  * - the middle 80% span is within this tolerance
  * - consecutive trimmed means drift slowly
  */
-constexpr float MAX_TRIMMED_RANGE_G = 8.0f;
-constexpr float MAX_MEAN_DRIFT_G = 2.5f;
-constexpr float MIN_EMPTY_BOTTLE_G = 5.0f;
-constexpr float MIN_CAPACITY_G = 50.0f;
+#define MAX_TRIMMED_RANGE_G (tune_f(TuneId::SCALE_RANGE_G))
+#define MAX_MEAN_DRIFT_G (tune_f(TuneId::SCALE_DRIFT_G))
+#define MIN_EMPTY_BOTTLE_G (tune_f(TuneId::SCALE_CAL_MIN_EMPTY_G))
+#define MIN_CAPACITY_G (tune_f(TuneId::SCALE_CAL_MIN_CAPACITY_G))
 
 struct StoredCalibration
 {

@@ -1,4 +1,5 @@
 #include "audio_manager.hpp"
+#include "frost_tune.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -381,7 +382,7 @@ bool update_voice_prompt()
     const int64_t elapsed = current_ms - prompt.command_ms;
 
     /* Prompts are a few seconds long; never let a stuck BUSY line hold the player. */
-    constexpr int64_t PROMPT_MAX_MS = 20000;
+    const int64_t PROMPT_MAX_MS = tune_u(TuneId::AUDIO_PROMPT_MAX_MS);  /* Macros tab (frost_tune) */
     const bool timed_out = elapsed >= PROMPT_MAX_MS;
 
     if (dfplayer_is_playing())

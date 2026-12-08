@@ -58,3 +58,14 @@ struct NextReminder
     char label[REMINDER_LABEL_LENGTH] = {};
 };
 bool reminder_engine_next(std::time_t now, NextReminder& out);
+
+/*
+ * Hydration status for the home ring. A drink (scale) or an acknowledged
+ * water reminder calls reminder_engine_note_drink(): it stores the time and
+ * clears the missed count. A water reminder that times out adds one miss.
+ * Both read as "none" on a new day. last_drink is 0 before the first drink
+ * of the day.
+ */
+void reminder_engine_note_drink(std::time_t now);
+std::time_t reminder_engine_last_drink_today(std::time_t now);
+unsigned reminder_engine_hydration_missed_today(std::time_t now);

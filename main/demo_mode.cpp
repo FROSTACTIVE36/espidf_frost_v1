@@ -1,4 +1,5 @@
 #include "demo_mode.hpp"
+#include "frost_tune.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -487,6 +488,12 @@ void handle_console_line(const char* line)
 
     /* Error codes: FROST ERR LIST | ACK | CLEARLOG | RAISE n | CLEAR n */
     if (errors_handle_line(line))
+    {
+        return;
+    }
+
+    /* Macros tab: FROST TUNE LIST | GET | SET | SAVE | RESET */
+    if (tune_handle_line(line))
     {
         return;
     }

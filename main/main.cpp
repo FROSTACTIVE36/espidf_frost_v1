@@ -1,4 +1,5 @@
 #include <cstddef>
+#include "frost_tune.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -89,7 +90,12 @@ static bool service_bypass_active(uint64_t now_ms)
 }
 
 static uint64_t last_service_check_ms = 0;
-static constexpr uint32_t SERVICE_CHECK_INTERVAL_MS = 5000;
+#define SERVICE_CHECK_INTERVAL_MS (tune_u(TuneId::HEALTH_CHECK_MS))  /* Macros tab (frost_tune) */
+#define SCALE_FAIL_LIMIT (tune_u(TuneId::SCALE_FAIL_LIMIT))
+#define RTC_FAIL_LIMIT (tune_u(TuneId::RTC_FAIL_LIMIT))
+#define AUDIO_FAIL_LIMIT (tune_u(TuneId::AUDIO_FAIL_LIMIT))
+/* Health failure counters saturate here (above any fail limit). */
+static constexpr uint8_t FAIL_COUNT_CAP = 250;
 static uint8_t scale_failures = 0;
 static uint8_t rtc_failures = 0;
 static uint8_t audio_failures = 0;
@@ -570,7 +576,7 @@ static void log_system_diagnostics()
 
 static constexpr gpio_num_t SHARED_IR_PIN = GPIO_NUM_7;
 static constexpr bool SHARED_IR_ACTIVE_LOW = true;
-static constexpr uint64_t DOCK_STABLE_TIME_MS = 1200;
+#define DOCK_STABLE_TIME_MS (static_cast<uint64_t>(tune_u(TuneId::IR_DOCK_STABLE_MS)))
 
 static bool dock_filter_initialized = false;
 static bool dock_candidate_state = false;
@@ -589,8 +595,8 @@ static bool dock_stability_pending = false;
 static bool last_raw_ir_docked = false;
 static uint64_t last_ir_poll_ms = 0;
 
-static constexpr uint32_t IR_POLL_INTERVAL_MS = 20;
-static constexpr uint32_t IDLE_DISPLAY_INTERVAL_MS = 250;
+#define IR_POLL_INTERVAL_MS (tune_u(TuneId::IR_POLL_MS))
+#define IDLE_DISPLAY_INTERVAL_MS (tune_u(TuneId::DISPLAY_IDLE_REFRESH_MS))
 static constexpr uint32_t ACTION_LOG_DISPLAY_INTERVAL_MS = 50;
 static constexpr uint32_t REMINDER_ENGINE_INTERVAL_MS = 100;
 static constexpr uint32_t STATISTICS_INTERVAL_MS = 1000;
@@ -623,9 +629,9 @@ static uint8_t ir_tap_count = 0;
 static uint64_t ir_first_tap_ms = 0;
 static uint64_t ir_last_tap_ms = 0;
 
-static constexpr uint64_t IR_MULTI_TAP_MIN_MS = 120;
-static constexpr uint64_t IR_MULTI_TAP_MAX_GAP_MS = 800;
-static constexpr uint64_t IR_MULTI_TAP_TOTAL_WINDOW_MS = 1800;
+#define IR_MULTI_TAP_MIN_MS (static_cast<uint64_t>(tune_u(TuneId::IR_TAP_MIN_MS)))
+#define IR_MULTI_TAP_MAX_GAP_MS (static_cast<uint64_t>(tune_u(TuneId::IR_TAP_GAP_MS)))
+#define IR_MULTI_TAP_TOTAL_WINDOW_MS (static_cast<uint64_t>(tune_u(TuneId::IR_TAP_WINDOW_MS)))
 
 static uint64_t application_millis()
 {
@@ -1953,15 +1959,15 @@ static bool nvs_was_erased = false;
  */
 static uint8_t refresh_health_errors()
 {
-    errors_set(err::SCALE_FAIL, scale_failures >= 3);
-    errors_set(err::RTC_MISSING, rtc_failures >= 3);
-    errors_set(err::AUDIO_NO_REPLY, audio_failures >= 3);
+    errors_set(err::SCALE_FAIL, scale_failures >= SCALE_FAIL_LIMIT);
+    errors_set(err::RTC_MISSING, rtc_failures >= RTC_FAIL_LIMIT);
+    errors_set(err::AUDIO_NO_REPLY, audio_failures >= AUDIO_FAIL_LIMIT);
     errors_set(err::WIFI_RADIO, wifi_manager_driver_init_failed());
     errors_set(err::BT_RADIO, bluetooth_controller_init_failed());
 
     /* Badges. Time before 2025 means the clock was never set. */
-    errors_set(err::RTC_TIME_INVALID, rtc_failures < 3 && time(nullptr) < 1735689600);
-    errors_set(err::BOTTLE_NOT_CALIBRATED, scale_failures < 3 && !scale_get_calibration().valid);
+    errors_set(err::RTC_TIME_INVALID, rtc_failures < RTC_FAIL_LIMIT && time(nullptr) < 1735689600);
+    errors_set(err::BOTTLE_NOT_CALIBRATED, scale_failures < SCALE_FAIL_LIMIT && !scale_get_calibration().valid);
 
     /* Low internal RAM, with hysteresis: raise under 16 KB, clear above 24 KB. */
     const size_t free_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
@@ -2139,6 +2145,9 @@ extern "C" void app_main()
     {
         return;
     }
+
+    /* Macros (frost_tune): saved tuning values, before anything reads them. */
+    tune_init();
 
     /* Error codes (docs/ERROR_CODES.md): reset reason, crash loop, rollback. */
     errors_init();
@@ -2371,13 +2380,13 @@ extern "C" void app_main()
 
     // Take an initial measurement before entering the screen state machine.
     // A failed scale sample is retried on subsequent checks.
-    scale_failures = scale_is_healthy() ? 0 : 3;
+    scale_failures = scale_is_healthy() ? 0 : FAIL_COUNT_CAP;
 #ifdef FROST_IGNORE_RTC_ERROR
     // Bench-test builds only: a missing DS3231 does not raise service error E02.
     rtc_failures = 0;
     ESP_LOGW(TAG, "FROST_IGNORE_RTC_ERROR build: RTC failures will not block the UI");
 #else
-    rtc_failures = rtc_ds3231_is_healthy() ? 0 : 3;
+    rtc_failures = rtc_ds3231_is_healthy() ? 0 : FAIL_COUNT_CAP;
 #endif
 #ifdef FROST_IGNORE_AUDIO_ERROR
     // Bench-test builds only: no DFPlayer status reply does not raise service error E03.
@@ -2385,7 +2394,7 @@ extern "C" void app_main()
     audio_failures = 0;
     ESP_LOGW(TAG, "FROST_IGNORE_AUDIO_ERROR build: DFPlayer health failures will not block the UI");
 #else
-    audio_failures = dfplayer_is_healthy() ? 0 : 3;
+    audio_failures = dfplayer_is_healthy() ? 0 : FAIL_COUNT_CAP;
 #endif
     if (onboarding_is_required()) errors_raise(err::NOT_PAIRED, "waiting for app pairing");
     service_error = refresh_health_errors();
@@ -2455,21 +2464,21 @@ extern "C" void app_main()
             if (!bottle_calibration_is_active())
             {
                 const bool good = scale_is_healthy();
-                scale_failures = good ? 0 : static_cast<uint8_t>(scale_failures < 3 ? scale_failures + 1 : 3);
+                scale_failures = good ? 0 : static_cast<uint8_t>(scale_failures < FAIL_COUNT_CAP ? scale_failures + 1 : FAIL_COUNT_CAP);
             }
             const bool rtc_good = rtc_ds3231_is_healthy();
 #ifdef FROST_IGNORE_RTC_ERROR
             (void)rtc_good;
             rtc_failures = 0;
 #else
-            rtc_failures = rtc_good ? 0 : static_cast<uint8_t>(rtc_failures < 3 ? rtc_failures + 1 : 3);
+            rtc_failures = rtc_good ? 0 : static_cast<uint8_t>(rtc_failures < FAIL_COUNT_CAP ? rtc_failures + 1 : FAIL_COUNT_CAP);
 #endif
             const bool audio_good = dfplayer_is_healthy();
 #ifdef FROST_IGNORE_AUDIO_ERROR
             if (!audio_good) ESP_LOGW(TAG, "DFPlayer status query got no reply (ignored in this build)");
             audio_failures = 0;
 #else
-            audio_failures = audio_good ? 0 : static_cast<uint8_t>(audio_failures < 3 ? audio_failures + 1 : 3);
+            audio_failures = audio_good ? 0 : static_cast<uint8_t>(audio_failures < FAIL_COUNT_CAP ? audio_failures + 1 : FAIL_COUNT_CAP);
 #endif
             const uint8_t new_error = refresh_health_errors();
             if (new_error != service_error)

@@ -101,6 +101,53 @@ static ActiveReminder active_reminder;
 static ReminderTriggerCallback trigger_callback = nullptr;
 static ReminderFinishedCallback finished_callback = nullptr;
 
+/* Home ring: last drink and missed water reminders (RAM, today only). */
+static std::time_t hydration_last_drink = 0;
+static unsigned hydration_missed = 0;
+static int hydration_missed_day = -1;   // tm_year * 400 + tm_yday of the misses
+
+static int hydration_day_key(std::time_t t)
+{
+    std::tm d = {};
+    localtime_r(&t, &d);
+    return d.tm_year * 400 + d.tm_yday;
+}
+
+void reminder_engine_note_drink(std::time_t now)
+{
+    hydration_last_drink = now;
+    hydration_missed = 0;
+    hydration_missed_day = -1;
+}
+
+std::time_t reminder_engine_last_drink_today(std::time_t now)
+{
+    if (hydration_last_drink <= 0 || hydration_last_drink > now ||
+        hydration_day_key(hydration_last_drink) != hydration_day_key(now))
+    {
+        return 0;
+    }
+    return hydration_last_drink;
+}
+
+unsigned reminder_engine_hydration_missed_today(std::time_t now)
+{
+    return hydration_missed_day == hydration_day_key(now) ? hydration_missed : 0;
+}
+
+static void hydration_note_miss()
+{
+    const std::time_t now = std::time(nullptr);
+    const int day = hydration_day_key(now);
+    if (hydration_missed_day != day)
+    {
+        hydration_missed = 0;
+        hydration_missed_day = day;
+    }
+    if (hydration_missed < 9) ++hydration_missed;
+    ESP_LOGI(TAG, "Water reminder missed; %u today", hydration_missed);
+}
+
 static QueuedReminder reminder_queue[REMINDER_QUEUE_SIZE];
 
 static std::size_t queue_head = 0;
@@ -1372,6 +1419,10 @@ void reminder_engine_update(
 
         if (timed_out)
         {
+            if (active_reminder.type == ReminderType::HYDRATION)
+            {
+                hydration_note_miss();
+            }
             if (active_reminder.require_ack)
             {
                 user_statistics_record_miss(
@@ -1461,6 +1512,11 @@ void reminder_engine_acknowledge_active()
     {
         ESP_LOGW(TAG, "No active reminder to acknowledge");
         return;
+    }
+
+    if (active_reminder.type == ReminderType::HYDRATION)
+    {
+        reminder_engine_note_drink(std::time(nullptr));
     }
 
     user_statistics_record_ack(

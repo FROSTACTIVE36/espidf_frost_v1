@@ -1,4 +1,5 @@
 #include "rtc_ds3231.hpp"
+#include "frost_tune.hpp"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,7 +26,7 @@ static const char *TAG = "FROST_RTC";
 #define DS3231_SCL_PIN        GPIO_NUM_9
 #define DS3231_I2C_ADDRESS    0x68
 #define DS3231_I2C_FREQUENCY  100000
-#define DS3231_TIMEOUT_MS     1000
+#define DS3231_TIMEOUT_MS     (tune_u(TuneId::RTC_I2C_TIMEOUT_MS))  /* Macros tab (frost_tune) */
 
 #define DS3231_REG_TIME       0x00
 #define DS3231_REG_STATUS     0x0F

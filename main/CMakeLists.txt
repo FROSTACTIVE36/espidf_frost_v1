@@ -38,6 +38,7 @@ idf_component_register(
         "factory_eol.cpp"
         "sys_monitor.cpp"
         "frost_errors.cpp"
+        "frost_tune.cpp"
 
     INCLUDE_DIRS
         "."

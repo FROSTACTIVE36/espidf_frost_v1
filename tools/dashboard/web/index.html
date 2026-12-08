@@ -134,7 +134,7 @@
   <div class="bar-in">
     <button id="menu-btn" type="button" aria-label="Open menu" aria-controls="side-nav" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <div class="brand">FROST Aura<small>firmware console</small></div>
-    <div class="stat" id="bar-board"><span class="dot" id="board-dot"></span><span><b id="board-status">Board</b> <span class="muted" id="board-detail">checking…</span></span></div>
+    <div class="stat" id="bar-board"><span class="dot" id="board-dot"></span><span><b id="board-status">Board</b> <span class="muted" id="board-detail">checking…</span></span><button class="btn primary" id="btn-connect" type="button" title="Attach the serial monitor to the board on USB (finds the port by itself)">Connect board</button></div>
     <div class="stat"><span class="mono" id="bar-branch">…</span><span class="muted" id="bar-sync"></span></div>
     <div class="stat"><span class="muted">Uncommitted</span><b id="bar-dirty">–</b></div>
     <div class="stat muted" id="bar-time">connecting…</div>
@@ -156,6 +156,7 @@
     <button type="button" class="grp" data-grp="production" aria-expanded="true"><span class="sw" style="background:var(--bad, #C0392B)"></span>Production<span class="chev" aria-hidden="true">›</span></button>
     <div class="items" data-items="production">
       <button role="tab" data-tab="eol">EOL test</button>
+      <button role="tab" data-tab="macros">Macros</button>
     </div>
     <button type="button" class="grp" data-grp="automate" aria-expanded="true"><span class="sw" style="background:var(--warn)"></span>Automate<span class="chev" aria-hidden="true">›</span></button>
     <div class="items" data-items="automate">
@@ -314,6 +315,13 @@
   </section>
 
   <!-- EOL test: production end-of-line station, FROST EOL ... serial commands -->
+  <!-- Macros: live tuning of firmware timing/threshold values per module (web/macros.html, firmware main/frost_tune.cpp) -->
+  <section class="panel" id="tab-macros" hidden>
+    <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
+      <a class="muted" style="font-size:13px" href="/macros" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="macros-frame" title="Macros" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
+  </section>
   <section class="panel" id="tab-eol" hidden>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
       <span class="muted" style="font-size:13px">One board at a time: read MAC, assign its name, test display, speaker, dock sensor and scale, then save the record.</span>
@@ -510,6 +518,7 @@ function showTab(name) {
   if (name === 'eol' && !$('#eol-frame').src) $('#eol-frame').src = '/eol';
   if (name === 'requirements' && !$('#requirements-frame').src) $('#requirements-frame').src = '/requirements';
   // Memory & CPU: load while shown, unload when leaving so the board stops reporting (its lease runs out after 30 s).
+  if (name === 'macros' && !$('#macros-frame').getAttribute('src')) $('#macros-frame').src = '/macros';
   if (name === 'sysmon' && !$('#sysmon-frame').getAttribute('src')) $('#sysmon-frame').src = '/sysmon';
   if (name !== 'sysmon' && $('#sysmon-frame').getAttribute('src')) $('#sysmon-frame').removeAttribute('src');
   if (name === 'anim' && typeof renderAnim === 'function') api('/api/anim').then((r) => { if (r.bundle && r.bundle !== ANIM.bundle && JSON.stringify(r.bundle.expressions) !== JSON.stringify(ANIM.bundle?.expressions)) renderAnim(r); }).catch(() => {});
@@ -517,6 +526,27 @@ function showTab(name) {
 
 // Live status (every 2 s)
 const BOARD_DOT = { running: 'ok live', connected: 'ok', booting: 'warn live', silent: 'warn', busy: 'warn', service_error: 'bad live', crashed: 'bad', error: 'bad', disconnected: '', unknown: '' };
+/* Header "Connect board" button: one click attaches (or re-attaches) the serial monitor. */
+function renderConnect(b) {
+  const c = $('#btn-connect'); if (!c || c.dataset.busy) return;
+  const noPort = !(b.ports && b.ports.length);
+  if (b.attached) { c.textContent = 'Disconnect'; c.className = 'btn'; c.disabled = false; c.title = 'Release ' + (b.port || 'the port') + ' (for idf.py flash or monitor)'; }
+  else { c.textContent = noPort ? 'No board on USB' : 'Connect board'; c.className = 'btn ' + (noPort ? '' : 'primary'); c.disabled = !b.pyserial; c.title = noPort ? 'Plug the board in with a USB data cable, then click to retry' : 'Attach the serial monitor to ' + b.ports[0].device; }
+}
+async function connectBoard(button) {
+  const b = LIVE && LIVE.board;
+  button.dataset.busy = '1'; button.disabled = true;
+  try {
+    if (b && b.attached) { button.textContent = 'Disconnecting…'; await act('monitor', { on: false }); return; }
+    button.textContent = 'Connecting…';
+    /* Release first so a stuck or stale handle is dropped, then attach; the server picks the ESP port. */
+    await fetch('/api/act/monitor', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Frost-Token': TOKEN }, body: JSON.stringify({ on: false }) });
+    await new Promise(res => setTimeout(res, 1500));
+    await act('monitor', { on: true });
+    for (let i = 0; i < 8 && !(LIVE && LIVE.board.attached); i++) { await new Promise(res => setTimeout(res, 1000)); await tickLive(); }
+    if (!(LIVE && LIVE.board.attached)) toast('Board not attached yet: check the USB cable, or close other programs using the port (idf.py monitor, Arduino, PuTTY).', true);
+  } finally { delete button.dataset.busy; button.disabled = false; if (LIVE) renderConnect(LIVE.board); }
+}
 async function tickLive() {
   try { LIVE = await api('/api/live'); } catch (e) { $('#bar-time').textContent = 'Dashboard server not reachable'; $('#board-dot').className = 'dot bad'; return; }
   const b = LIVE.board, g = LIVE.repo;
@@ -527,6 +557,7 @@ async function tickLive() {
   $('#bar-sync').textContent = g.upstream ? (g.ahead || g.behind ? `${g.ahead} ahead, ${g.behind} behind ${g.upstream}` : `in sync with ${g.upstream}`) : 'not pushed yet';
   $('#bar-dirty').textContent = g.changes.length;
   $('#bar-time').textContent = 'Live · ' + new Date().toLocaleTimeString();
+  renderConnect(b);
   renderBoard(b); renderOta(b); renderFlash(b, g); renderGit(g); renderAnimBoard(b);
   if (g.head !== lastHead) { lastHead = g.head; loadData(); }
 }
@@ -603,6 +634,7 @@ $('#btn-ota-wifi').addEventListener('click', async (e) => {
   const r = await act('ota_wifi', { ssid: $('#ota-ssid').value, password: $('#ota-pass').value }, e.target);
   if (r && r.ok) $('#ota-pass').value = '';
 });
+$('#btn-connect').addEventListener('click', (e) => connectBoard(e.currentTarget));
 $('#btn-monitor').addEventListener('click', (e) => act('monitor', { on: !LIVE?.board.monitor }, e.target));
 $('#btn-journey').addEventListener('click', (e) => act('demo', { mode: 'journey' }, e.target));
 $('#btn-gallery').addEventListener('click', (e) => act('demo', { mode: 'gallery' }, e.target));
