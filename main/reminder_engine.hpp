@@ -69,3 +69,5 @@ bool reminder_engine_next(std::time_t now, NextReminder& out);
 void reminder_engine_note_drink(std::time_t now);
 std::time_t reminder_engine_last_drink_today(std::time_t now);
 unsigned reminder_engine_hydration_missed_today(std::time_t now);
+/* Reminders of this type that timed out since its last acknowledge, today (card status ring). */
+unsigned reminder_engine_missed_since_ack(ReminderType type, std::time_t now);

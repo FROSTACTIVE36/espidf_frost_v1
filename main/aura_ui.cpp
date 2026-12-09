@@ -233,6 +233,13 @@ void fill_card(Reminder& r)
     if (st.plan < st.done + 1U) st.plan = clamp16(st.done + 1U);
 
     const std::time_t t = std::time(nullptr);
+    st.missed = static_cast<uint8_t>(std::min(9U, reminder_engine_missed_since_ack(r.type, t)));
+    st.hours_since = -1;
+    if (r.type == ReminderType::HYDRATION)
+    {
+        const std::time_t last = reminder_engine_last_drink_today(t);
+        if (last > 0) st.hours_since = static_cast<int16_t>((t - last) / 3600);
+    }
     std::tm lt{};
     localtime_r(&t, &lt);
     snprintf(r.time_text, sizeof(r.time_text), "%02d:%02d", lt.tm_hour, lt.tm_min);

@@ -135,6 +135,37 @@ unsigned reminder_engine_hydration_missed_today(std::time_t now)
     return hydration_missed_day == hydration_day_key(now) ? hydration_missed : 0;
 }
 
+/* Card status ring: per type, misses since the last acknowledge (today only). */
+static unsigned type_missed[static_cast<int>(ReminderType::COUNT)] = {};
+static int type_missed_day[static_cast<int>(ReminderType::COUNT)] = {};
+
+unsigned reminder_engine_missed_since_ack(ReminderType type, std::time_t now)
+{
+    if (type == ReminderType::HYDRATION) return reminder_engine_hydration_missed_today(now);
+    const int i = static_cast<int>(type);
+    if (i < 0 || i >= static_cast<int>(ReminderType::COUNT)) return 0;
+    return type_missed_day[i] == hydration_day_key(now) ? type_missed[i] : 0;
+}
+
+static void type_note_miss(ReminderType type)
+{
+    const int i = static_cast<int>(type);
+    if (i < 0 || i >= static_cast<int>(ReminderType::COUNT)) return;
+    const int day = hydration_day_key(std::time(nullptr));
+    if (type_missed_day[i] != day)
+    {
+        type_missed[i] = 0;
+        type_missed_day[i] = day;
+    }
+    if (type_missed[i] < 9) ++type_missed[i];
+}
+
+static void type_note_ack(ReminderType type)
+{
+    const int i = static_cast<int>(type);
+    if (i >= 0 && i < static_cast<int>(ReminderType::COUNT)) type_missed[i] = 0;
+}
+
 static void hydration_note_miss()
 {
     const std::time_t now = std::time(nullptr);
@@ -1423,6 +1454,10 @@ void reminder_engine_update(
             {
                 hydration_note_miss();
             }
+            else
+            {
+                type_note_miss(active_reminder.type);
+            }
             if (active_reminder.require_ack)
             {
                 user_statistics_record_miss(
@@ -1518,6 +1553,7 @@ void reminder_engine_acknowledge_active()
     {
         reminder_engine_note_drink(std::time(nullptr));
     }
+    type_note_ack(active_reminder.type);
 
     user_statistics_record_ack(
         active_reminder.type,

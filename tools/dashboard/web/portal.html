@@ -1032,8 +1032,21 @@ const fmtTpl = (t, v) => String(t == null ? '' : t).replace(/\{(\w+)\}/g, (m, k)
 function cardStats(key, st){                     // card text comes from the schema templates (Reminder text tab)
   const c = (HABITS[key] && HABITS[key].card) || {}, v = tplVars(key, st);
   const frac = c.ring === 'water' ? v.pct/100 : c.ring === 'rinse' ? Math.min(1, st.rinseDays/3) : (v.plan ? v.done/v.plan : 0);
-  return {big:fmtTpl(c.big, v), unit:fmtTpl(c.unit, v), line2:fmtTpl(c.line2, v), done:v.done, plan:v.plan, frac, level:v.pct};
+  return {big:fmtTpl(c.big, v), unit:fmtTpl(c.unit, v), line2:fmtTpl(c.line2, v), done:v.done, plan:v.plan, frac, level:v.pct,
+          missed:st.missed || 0, hoursSince:st.hoursSince};
 }
+/* Card ring = the same status ring as the home screen, for this habit: red after HOME.badMissed missed reminders,
+   orange after HOME.warnMissed, green once one is done today, else only the track. Water also turns orange / red
+   after HOME.warnH / HOME.badH hours without a drink. */
+function cardStatus(key, c){
+  const h = key === 'hydration' ? c.hoursSince : null;
+  if (c.missed >= RING.badMissed || (h != null && h >= RING.badH)) return 'bad';
+  if (c.missed >= RING.warnMissed || (h != null && h >= RING.warnH)) return 'warn';
+  return c.done > 0 || h != null ? 'good' : 'none';
+}
+/* Status ring shared by the home screen and every reminder card (firmware: dsp.ring_* tunables). */
+const RING = {r:113, w:3, status:{good:'#5DCAA5', warn:'#F2A65A', bad:'#E5484D'}, warnH:2, badH:5, warnMissed:1, badMissed:2};
+const CARD_DOTS = {y:224, r:3.8, pitch:12.5, arcR:104};   // dot row on an arc centred at 6 o'clock (centre dot at y 224)
 Object.keys(HABITS).forEach(k => { if (!ILL_DESC[k] && HABITS[k].ill) ILL_DESC[k] = ILL_DESC[HABITS[k].ill] + ' (shared art)'; });
 function drawIll(ctx, key, st){ ILL[key](ctx, 120, 104, st, cardStats(key, st)); }
 function drawCard(ctx, key, st, msg, tstr, show, opt){
@@ -1055,26 +1068,28 @@ function drawCard(ctx, key, st, msg, tstr, show, opt){
   if (!art && sh.detail && c.line2) lines.push('detail');
   const LH = {title:21, number:23, detail:15}, H = lines.reduce((a, l) => a + LH[l], 0);
   const lay = art ? ['title'] : lines, layDots = art || dotsOn, LHt = lay.reduce((a, l) => a + LH[l], 0);   // art-only keeps the room the firmware writes into
-  const base = dotsOn ? 209 : 215, artTop = (!art && sh.tag) ? 38 : 14, artBot = lay.length ? (layDots ? 209 : 215) - LHt + 2 : (dotsOn ? 214 : 232);
+  const base = dotsOn ? 205 : 215, artTop = (!art && sh.tag) ? 38 : 14, artBot = lay.length ? (layDots ? 209 : 215) - LHt + 2 : (dotsOn ? 214 : 232);
   const k = Math.min(lay.length ? 1 : 1.12, (artBot - artTop - 4)/150), cy = (artTop + artBot)/2;
   const gl = ctx.createRadialGradient(120, cy, 0, 120, cy, 110*k); gl.addColorStop(0, hb.col + '38'); gl.addColorStop(1, hb.col + '00');
   ctx.fillStyle = gl; ctx.fillRect(0, 0, 240, 240);
   ctx.save(); ctx.translate(120, cy); ctx.scale(k, k); ctx.translate(-120, -104);
   ILL[key](ctx, 120, 104, st, c);
   ctx.restore();
-  if (!art && !(opt && opt.noRing)){                // progress ring on top of the picture
-    ctx.lineCap = 'round'; ctx.lineWidth = 5;
-    ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.arc(120, 120, 113, 0, Math.PI*2); ctx.stroke();
-    if (c.frac > 0.005){ ctx.strokeStyle = hb.col; ctx.beginPath(); ctx.arc(120, 120, 113, -Math.PI/2, -Math.PI/2 + Math.min(1, c.frac)*Math.PI*2); ctx.stroke(); } }
+  if (!art && !(opt && opt.noRing)){                // thin status ring on top of the picture (same as the home screen)
+    ctx.lineWidth = RING.w;
+    ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.arc(120, 120, RING.r, 0, Math.PI*2); ctx.stroke();
+    const stc = cardStatus(key, c);
+    if (stc !== 'none'){ ctx.strokeStyle = RING.status[stc]; ctx.beginPath(); ctx.arc(120, 120, RING.r, 0, Math.PI*2); ctx.stroke(); } }
   ctx.textAlign = 'center';
   let y = base - H;
   lines.forEach(l => { y += LH[l];
     if (l === 'title') fitText(ctx, msg, 120, y - 2, 160, 19, '800', '#F2FBF8');
     if (l === 'number') fitText(ctx, c.big, 120, y - 2, 140, 21, '800', hb.col);
     if (l === 'detail') fitText(ctx, c.line2, 120, y - 3, 150, 12, '500', '#8FB0B8'); });
-  if (dotsOn){
-    const n = Math.min(10, c.plan), sp = 12.5, x = 120 - (n - 1)*sp/2;
-    for (let i = 0; i < n; i++){ ctx.beginPath(); ctx.arc(x + i*sp, 224, 3.8, 0, Math.PI*2);
+  if (dotsOn){                                       // done / planned today, on an arc that follows the ring
+    const n = Math.min(10, c.plan), D = CARD_DOTS, step = D.pitch/D.arcR, cy0 = D.y - D.arcR;
+    for (let i = 0; i < n; i++){ const a = Math.PI/2 + ((n - 1)/2 - i)*step;
+      ctx.beginPath(); ctx.arc(120 + D.arcR*Math.cos(a), cy0 + D.arcR*Math.sin(a), D.r, 0, Math.PI*2);
       if (i < c.done){ ctx.fillStyle = hb.col; ctx.fill(); } else { ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.fill(); } }
   }
   ctx.restore();
@@ -1137,7 +1152,7 @@ function ack(src, ml){
   const wasSlushy = S.moodBase === 'slushy';
   S.acked++; S.hc[a.key].done++; S.misses = 0; S.active = null;
   let l1 = hb.ack, l2 = S.acked + ' of ' + PLANNED + ' today', extra = '';
-  if (src === 'sip'){ S.ml += ml; l2 = '+' + ml + ' ml · ' + litres(); }
+  if (src === 'sip'){ S.ml += ml; S.lastDrinkMin = S.min; l2 = '+' + ml + ' ml · ' + litres(); }
   if (S.acked >= PLANNED){ S.refrostUntil = S.min + TIMING.refrost_goal_min; l1 = 'Day complete!'; extra = ' → Re-frosted (goal)'; }
   else if (wasSlushy){ S.refrostUntil = S.min + TIMING.refrost_back_min; l1 = 'Back on track!'; extra = ' → Re-frosted (comeback)'; }
   rx('ack', {tag:hb.tag, l1:l1, l2:l2, col:hb.col});
@@ -1170,7 +1185,7 @@ function sip(){
   S.idle = false;
   const ml = 80 + Math.round(Math.random()*17)*10;      // exact load-cell reading, rounded to 10 ml
   if (S.active && S.active.key === 'hydration'){ ack('sip', ml); return; }
-  S.ml += ml;
+  S.ml += ml; S.lastDrinkMin = S.min;
   rx('sip', {tag:'HYDRATION', l1:'+' + ml + ' ml', l2:litres() + ' today', col:'#29ABE2'});
   log('Sip ' + ml + ' ml, no reminder open → Gulp');
 }
@@ -1252,7 +1267,8 @@ function update(dt){
   computeMood();
 }
 
-function liveStats(k){ return {done:S.hc[k].done, plan:PLAN[k], ml:S.ml, goal:GOAL_ML, streak:S.streak, weekMin:S.weekMin + 5*S.hc.meditation.done, focusMin:25*S.hc.pomodoro.done, rinseDays:S.hc.bottle.done ? 0 : 2}; }
+function liveStats(k){ return {done:S.hc[k].done, plan:PLAN[k], missed:Math.max(0, S.hc[k].due - S.hc[k].done - 1),
+  hoursSince:k === 'hydration' ? (S.lastDrinkMin == null ? null : (S.min - S.lastDrinkMin)/60) : null, ml:S.ml, goal:GOAL_ML, streak:S.streak, weekMin:S.weekMin + 5*S.hc.meditation.done, focusMin:25*S.hc.pomodoro.done, rinseDays:S.hc.bottle.done ? 0 : 2}; }
 function poseName(){
   if (reacting()) return S.react.pose;
   if (S.active) return pkey(S.active.phase === 'alert' ? evx('reminder_due') : (S.active.phase === 'nudge' ? evx('nudge') : evx('ask')));
@@ -2643,7 +2659,7 @@ async function reminderImageFiles(){
   const keep = PROFILE, files = [], cv = document.createElement('canvas'); cv.width = cv.height = 240; const ctx = cv.getContext('2d');
   const png = () => new Promise(r => cv.toBlob(b => b.arrayBuffer().then(a => r(new Uint8Array(a))), 'image/png'));
   const keys = Object.keys(HABITS), lines = ['FROST Aura reminder images, 240 x 240 PNG, round screen (corners outside the circle are background).',
-    'art/<reminder>.png  picture only (the same in every edition), no text, ring or dots: the firmware draws those on top (title centred, baseline y=207, 19 px bold; dots centred at y=224, r=3.8, 12.5 px apart; ring r=113, 5 px).', 'card/<edition>/<reminder>.png  the full card as previewed in that edition (title + dots).', ''];
+    'art/<reminder>.png  picture only (the same in every edition), no text, ring or dots: the firmware draws those on top (title centred, baseline y=203, 19 px bold; dots on an arc r=104 centred at y=224, r=3.8, 12.5 px apart; status ring r=113, 3 px).', 'card/<edition>/<reminder>.png  the full card as previewed in that edition (title + dots).', ''];
   for (const h of keys){ ctx.clearRect(0, 0, 240, 240); drawCard(ctx, h, sampleStats(h), '', '', null, {artOnly:true}); files.push({name:'art/' + h + '.png', data:await png()}); }
   for (const ed of Object.keys(PROFILES)){ applyEdition(ed); const Q = PROFILES[ed];
     lines.push(PROFILES[ed].name + ': ' + Q.habits.join(', '));
@@ -3049,9 +3065,9 @@ requestAnimationFrame(frame);
    Same layout as display_show_home_clock() in the firmware (feature/home-screen-v2):
    DND moon y 30 · time y 86 (DM Sans Bold 68) · water drop + dots y 136 · next-reminder pill y 156-200 (DM Sans Bold 18) · water ring r 113.
    The next reminder comes from the device schedule (Firmware traceability → device config), with the firmware's rules. */
-const HOME = {timeY:92, pill:[35, 116, 170, 44], dotMl:250, dotsMin:4, dotsMax:10, ring:113, ringW:3, dotArcR:101, dotPitch:15, pillCol:'#0C2B40', glow:'#1D9E75',
+const HOME = {timeY:92, pill:[35, 116, 170, 44], dotMl:250, dotsMin:4, dotsMax:10, ring:RING.r, ringW:RING.w, dotArcR:101, dotPitch:15, pillCol:'#0C2B40', glow:'#1D9E75',
   /* Status ring: how well water reminders are being acknowledged (firmware home_status). */
-  status:{good:'#5DCAA5', warn:'#F2A65A', bad:'#E5484D'}, warnH:2, badH:5, warnMissed:1, badMissed:2};
+  status:RING.status, warnH:RING.warnH, badH:RING.badH, warnMissed:RING.warnMissed, badMissed:RING.badMissed};
 /* none = no drink yet today and nothing missed (track only) · good = drank within 2 h, nothing missed
    warn = 1 missed water reminder or 2 h without a drink · bad = 2 missed or 5 h without a drink */
 function homeStatus(o){
@@ -3263,6 +3279,8 @@ function initHome(){
   window.__morningFrame = (t, ms) => { const c = document.createElement('canvas'); c.width = c.height = 240; drawMorning(c.getContext('2d'), new Date(ms), t); return c.toDataURL(); };
   window.__homePaint = paint;
   window.__homeHeaders = () => homeFirmwareHeaders();   // firmware export (home_bg.h, home_icons.h)
+  window.__drawCard = (c, k, o) => drawCard(c, k, Object.assign(sampleStats(k), o || {}), copyFor(k).due[0], CARD_TIME[k] || '10:00');   // previews and tests
+  window.__cardKeys = () => Object.keys(HABITS);
   window.__drawHome = (c, now, o) => drawHome(c, now, Object.assign({goal:GOAL_ML}, o));   // previews and tests
 }
 initHome();

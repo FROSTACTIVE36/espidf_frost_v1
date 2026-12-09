@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "frost_tune.hpp"
+
 /*
  * FROST Aura eyes and reminder cards.
  *
@@ -1258,8 +1260,9 @@ void draw_card_classic(lgfx::LovyanGFX& g, AuraCard card, const AuraCardStats& s
  * Bold reminder cards from the FROST Aura portal: one big flat picture per
  * reminder (240x240 PNG, exported with the portal's "art only" option), with
  * the firmware drawing the progress ring, the title and the progress dots on
- * top, at the positions the portal uses (title baseline y=207, dots y=224,
- * r=3.8, 12.5 px apart; ring r=113, 5 px). Hydration has five pictures for the
+ * top, at the positions the portal uses (title baseline y=203, dots on an arc
+ * r=104 centred at y=224, r=3.8, 12.5 px apart; status ring r=113, 3 px, green /
+ * orange / red as on the home screen). Hydration has five pictures for the
  * glass's water level. */
 #define CARD_PNG(n) extern const uint8_t card_##n##_start[] asm("_binary_card_" #n "_png_start");                     extern const uint8_t card_##n##_end[] asm("_binary_card_" #n "_png_end");
 CARD_PNG(hydration_0) CARD_PNG(hydration_25) CARD_PNG(hydration_50) CARD_PNG(hydration_75) CARD_PNG(hydration_100)
@@ -1307,19 +1310,33 @@ void aura_draw_card(lgfx::LovyanGFX& g, AuraCard card, const AuraCardStats& stat
         return;
     }
 
-    // Progress ring on top of the picture.
-    ring(g, 120, 120, 113, 5, over_bg(WHITE, 0.08f));
-    if (c.frac > 0.005f) arc_stroke(g, 120, 120, 113, 5, -90, -90 + std::min(1.0f, c.frac) * 360.0f, col);
+    // Status ring on top of the picture (portal cardStatus): red / orange by missed reminders of this
+    // habit since its last acknowledge (water also by hours since the last drink), green once one is done.
+    ring(g, 120, 120, 113, 3, over_bg(WHITE, 0.08f));
+    {
+        const unsigned miss = stats.missed;
+        const bool water = card == AuraCard::HYDRATION && stats.hours_since >= 0;
+        const float h = water ? static_cast<float>(stats.hours_since) : 0.0f;
+        uint32_t sc = 0;  // 0 = no status yet (track only)
+        if (miss >= tune_u(TuneId::DISPLAY_RING_BAD_MISSED) || (water && h >= tune_f(TuneId::DISPLAY_RING_BAD_H))) sc = 0xE5484D;
+        else if (miss >= tune_u(TuneId::DISPLAY_RING_WARN_MISSED) || (water && h >= tune_f(TuneId::DISPLAY_RING_WARN_H))) sc = 0xF2A65A;
+        else if (c.done > 0 || water) sc = 0x5DCAA5;
+        if (sc) ring(g, 120, 120, 113, 3, c565(hex_rgb(sc)));
+    }
 
     // Title: the medicine / custom label when given, else the reminder's line.
     static const lgfx::IFont* const TITLE_FONTS[] = {&lgfx::fonts::FreeSansBold12pt7b, &lgfx::fonts::FreeSansBold9pt7b, &lgfx::fonts::DejaVu12};
-    fit_text(g, (message && message[0]) ? message : def.msg, 120, 207, 160, TITLE_FONTS, 3, c565(TEXT_MAIN));
+    fit_text(g, (message && message[0]) ? message : def.msg, 120, c.plan >= 1 ? 203 : 213, 160, TITLE_FONTS, 3, c565(TEXT_MAIN));
 
-    // Dots: one per planned reminder (max 10), filled when done.
+    // Dots: one per planned reminder (max 10), filled when done, on an arc that follows the ring.
     if (c.plan >= 1)
     {
         const int n = std::min<int>(10, c.plan);
-        const float sp = 12.5f, x = 120 - (n - 1) * sp / 2;
-        for (int i = 0; i < n; ++i) circle(g, x + i * sp, 224, 3.8f, i < c.done ? col : over_bg(WHITE, 0.16f));
+        constexpr float ARC_R = 104.0f, CY = 224.0f - ARC_R, STEP = 12.5f / ARC_R;
+        for (int i = 0; i < n; ++i)
+        {
+            const float a = static_cast<float>(M_PI) / 2.0f + ((n - 1) / 2.0f - i) * STEP;
+            circle(g, 120 + ARC_R * std::cos(a), CY + ARC_R * std::sin(a), 3.8f, i < c.done ? col : over_bg(WHITE, 0.16f));
+        }
     }
 }

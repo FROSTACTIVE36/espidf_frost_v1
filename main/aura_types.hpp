@@ -58,4 +58,6 @@ struct AuraCardStats
     uint16_t week_min;    // meditation minutes this week
     uint16_t focus_min;   // focused minutes today
     uint16_t rinse_days;  // days since last bottle rinse
+    uint8_t missed;       // reminders of this habit missed since its last acknowledge (status ring)
+    int16_t hours_since;  // water: whole hours since the last drink today, -1 = none yet
 };
