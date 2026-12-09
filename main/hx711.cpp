@@ -2,6 +2,7 @@
 
 #include "esp_log.h"
 #include "esp_rom_sys.h"
+#include "freertos/FreeRTOS.h"
 
 namespace
 {
@@ -9,20 +10,30 @@ const char* TAG = "HX711";
 
 Hx711Config hx_config = {};
 bool initialized = false;
+portMUX_TYPE clock_mux = portMUX_INITIALIZER_UNLOCKED;
 
-bool wait_until_ready()
+bool wait_until_ready(uint32_t timeout_us)
 {
     uint32_t waited_us = 0;
 
     while (gpio_get_level(hx_config.dout_gpio) != 0)
     {
-        if (waited_us >= hx_config.ready_timeout_us)
+        if (waited_us >= timeout_us)
         {
             return false;
         }
 
-        esp_rom_delay_us(10);
-        waited_us += 10;
+        /* Long waits yield to other tasks; short ones spin. */
+        if (timeout_us - waited_us >= 2000)
+        {
+            vTaskDelay(1);
+            waited_us += portTICK_PERIOD_MS * 1000;
+        }
+        else
+        {
+            esp_rom_delay_us(10);
+            waited_us += 10;
+        }
     }
 
     return true;
@@ -89,12 +100,20 @@ bool hx711_is_ready()
 
 bool hx711_read_raw(int32_t& raw_value)
 {
-    if (!initialized || !wait_until_ready())
+    return hx711_read_raw_wait(raw_value, hx_config.ready_timeout_us);
+}
+
+bool hx711_read_raw_wait(int32_t& raw_value, uint32_t timeout_us)
+{
+    if (!initialized || !wait_until_ready(timeout_us))
     {
         return false;
     }
 
     uint32_t value = 0;
+
+    /* No interrupt may stretch an SCK high phase (60 us powers the HX711 down). */
+    portENTER_CRITICAL(&clock_mux);
 
     /*
      * Keep the 24 clock pulses tight so SCK never remains HIGH long
@@ -121,6 +140,7 @@ bool hx711_read_raw(int32_t& raw_value)
     esp_rom_delay_us(1);
     gpio_set_level(hx_config.sck_gpio, 0);
     esp_rom_delay_us(1);
+    portEXIT_CRITICAL(&clock_mux);
 
     if ((value & 0x00800000U) != 0)
     {

@@ -15,6 +15,8 @@
  *   FROST EOL SCALE RAW            mean + spread of 16 raw HX711 samples
  *   FROST EOL SCALE TARE           remember the empty-dock raw value
  *   FROST EOL SCALE CAL <grams>    known weight on the dock: compute + save grams/raw-unit
+ *                                  (refused when not steady, or when the load cell is reversed)
+ *   FROST EOL SCALE CHECK <grams>  second known weight: grams read and error % (linearity)
  *   FROST EOL SCALE READ           grams on the dock with the current factor and tare
  *   FROST EOL RESULT <PASS|FAIL> <note>   stamp the result in NVS (frost_factory/eol)
  *   FROST EOL RESULT CLEAR         erase the stamped result

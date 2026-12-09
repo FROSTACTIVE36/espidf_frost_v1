@@ -17,7 +17,7 @@ MODULES = ["RTC", "SCALE", "AUDIO", "DISPLAY", "IR"]
 # Test commands the page may send (module -> list of (label, command)).
 TESTS = {
     "RTC": [("Read clock", "FROST EOL RTC"), ("Health check", "FROST EOL HEALTH")],
-    "SCALE": [("Raw reading", "FROST EOL SCALE RAW"), ("Weight (g)", "FROST EOL SCALE READ"), ("Tare (empty dock)", "FROST EOL SCALE TARE")],
+    "SCALE": [("Raw reading", "FROST EOL SCALE RAW"), ("Weight (g)", "FROST EOL SCALE READ"), ("Tare (empty dock)", "FROST EOL SCALE TARE"), ("Health (stuck / no data / overload)", "FROST EOL HEALTH")],
     "AUDIO": [("Play test tone", "FROST EOL AUDIO"), ("Volume max", "FROST BLE SET VOLUME 30"), ("Volume 20", "FROST BLE SET VOLUME 20")],
     "DISPLAY": [("Red", "FROST EOL DISPLAY 0"), ("Green", "FROST EOL DISPLAY 1"), ("Blue", "FROST EOL DISPLAY 2"),
                 ("White", "FROST EOL DISPLAY 3"), ("Grid", "FROST EOL DISPLAY 5"), ("Back to normal", "FROST EOL DISPLAY OFF")],

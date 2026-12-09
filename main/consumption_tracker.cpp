@@ -12,7 +12,9 @@
 #include "esp_timer.h"
 #include "nvs.h"
 #include "reminder_engine.hpp"
+#include "frost_errors.hpp"
 #include "scale.hpp"
+#include "scale_window.hpp"
 #include "user_statistics.hpp"
 
 namespace
@@ -31,9 +33,16 @@ const char* TAG = "CONSUMPTION";
 constexpr float CAPACITY_NOISE_ALLOWANCE_ML = 20.0f;
 #define ALMOST_EMPTY_CAPACITY_FRACTION (tune_f(TuneId::SCALE_ALMOST_EMPTY_PCT) / 100.0f)
 
-/* Non-blocking stable reading window. */
+/* Non-blocking stable reading window (scale_window.hpp, sized in time). */
 #define SAMPLE_INTERVAL_MS (tune_u(TuneId::SCALE_SAMPLE_MS))
-constexpr std::size_t SAMPLE_COUNT = 20;
+#define WINDOW_MS (tune_u(TuneId::SCALE_WINDOW_MS))
+/* Level changes under this re-zero the baseline; between this and MIN_CONSUMPTION_ML they add up. */
+#define NOISE_ML (tune_f(TuneId::SCALE_NOISE_ML))
+/* Auto-zero on an empty dock. */
+#define AUTOZERO_WAIT_MS (tune_u(TuneId::SCALE_AZ_WAIT_MS))
+#define AUTOZERO_MAX_G (tune_f(TuneId::SCALE_AZ_MAX_G))
+constexpr uint32_t AUTOZERO_REPEAT_MS = 60000;   // one correction a minute at most
+constexpr float AUTOZERO_STEP_MAX_G = 1.0f;     // largest correction per pass
 #define MAX_TRIMMED_RANGE_G (tune_f(TuneId::SCALE_RANGE_G))
 #define MAX_MEAN_DRIFT_G (tune_f(TuneId::SCALE_DRIFT_G))
 #define REQUIRED_STABLE_MS (tune_u(TuneId::SCALE_STABLE_MS))
@@ -56,7 +65,8 @@ enum class TrackerState : uint8_t
 {
     IDLE,
     SETTLING,
-    MEASURING
+    MEASURING,
+    ZEROING   // dock empty: check the zero point
 };
 
 TrackerState state = TrackerState::IDLE;
@@ -69,13 +79,12 @@ bool docked = false;
 uint64_t settling_started_ms = 0;
 uint64_t measuring_started_ms = 0;
 uint64_t last_sample_ms = 0;
-uint64_t stable_since_ms = 0;
+StableWindow window;
 
-float samples[SAMPLE_COUNT] = {};
-std::size_t sample_count = 0;
-std::size_t sample_index = 0;
-float previous_mean = 0.0f;
-bool previous_mean_valid = false;
+/* Auto-zero: when the dock became empty, the last zero check, and the correction applied since setup. */
+uint64_t undocked_since_ms = 0;
+uint64_t last_autozero_ms = 0;
+float autozero_total_g = 0.0f;
 
 float last_remaining_ml = 0.0f;
 // Valid only after the actual bottle level has been measured this boot/session.
@@ -96,7 +105,7 @@ uint64_t now_ms()
 
 bool is_bottle_almost_empty(float remaining_ml)
 {
-    const ScaleCalibration& calibration = scale_get_calibration();
+    const ScaleCalibration calibration = scale_get_calibration();
     return calibration.valid && calibration.capacity_ml > 0.0f &&
            remaining_ml < calibration.capacity_ml * ALMOST_EMPTY_CAPACITY_FRACTION;
 }
@@ -123,13 +132,8 @@ uint32_t current_yyyymmdd()
 
 void reset_measurement_window()
 {
-    std::memset(samples, 0, sizeof(samples));
-    sample_count = 0;
-    sample_index = 0;
+    window.reset();
     last_sample_ms = 0;
-    stable_since_ms = 0;
-    previous_mean = 0.0f;
-    previous_mean_valid = false;
 }
 
 void save_daily()
@@ -284,101 +288,57 @@ void reset_for_new_day_if_needed()
     );
 }
 
-float trimmed_mean_and_range(float& range)
-{
-    float ordered[SAMPLE_COUNT] = {};
-
-    for (std::size_t i = 0; i < sample_count; ++i)
-    {
-        ordered[i] = samples[i];
-    }
-
-    std::sort(ordered, ordered + sample_count);
-
-    const std::size_t trim = sample_count / 10;
-    const std::size_t begin = trim;
-    const std::size_t end = sample_count - trim;
-
-    double sum = 0.0;
-
-    for (std::size_t i = begin; i < end; ++i)
-    {
-        sum += ordered[i];
-    }
-
-    range = ordered[end - 1] - ordered[begin];
-
-    return static_cast<float>(
-        sum / static_cast<double>(end - begin)
-    );
-}
-
 bool collect_stable_weight(float& accepted_grams)
 {
     const uint64_t current = now_ms();
 
-    if (
-        last_sample_ms != 0 &&
-        current - last_sample_ms < SAMPLE_INTERVAL_MS
-    )
+    if (last_sample_ms != 0 && current - last_sample_ms < SAMPLE_INTERVAL_MS)
     {
         return false;
     }
 
-    last_sample_ms = current;
-
     float grams = 0.0f;
 
+    /* Non-blocking: no conversion waiting yet means try again next loop. */
     if (!scale_read_weight_g(grams))
     {
         return false;
     }
 
-    samples[sample_index] = grams;
-    sample_index = (sample_index + 1) % SAMPLE_COUNT;
+    last_sample_ms = current;
+    return window.add(grams, current, WINDOW_MS, MAX_TRIMMED_RANGE_G, MAX_MEAN_DRIFT_G, REQUIRED_STABLE_MS,
+                      accepted_grams);
+}
 
-    if (sample_count < SAMPLE_COUNT)
+/*
+ * Dock empty and steady: the reading should be 0 g. Follow slow HX711 and
+ * temperature drift (at most 1 g a pass, once a minute), up to AUTOZERO_MAX_G
+ * in total since the bottle setup. Past that the zero point has moved too far
+ * to be drift: raise E35 (re-run bottle setup) and leave the offset alone.
+ */
+void apply_autozero(float empty_g)
+{
+    const ScaleCalibration calibration = scale_get_calibration();
+    if (!calibration.valid || calibration.grams_per_raw_unit <= 0.0f)
     {
-        ++sample_count;
+        return;
     }
-
-    if (sample_count < SAMPLE_COUNT)
+    if (std::fabs(empty_g) > AUTOZERO_MAX_G || std::fabs(autozero_total_g + empty_g) > AUTOZERO_MAX_G)
     {
-        return false;
+        errors_raise(err::TARE_DRIFT, "empty dock reads off zero");
+        ESP_LOGW(TAG, "Zero point off by %.1f g (corrected %.1f g so far); E35", empty_g, autozero_total_g);
+        return;
     }
-
-    float range_g = 0.0f;
-    const float mean = trimmed_mean_and_range(range_g);
-
-    const float drift_g = previous_mean_valid
-        ? std::fabs(mean - previous_mean)
-        : 0.0f;
-
-    previous_mean = mean;
-    previous_mean_valid = true;
-
-    if (
-        range_g > MAX_TRIMMED_RANGE_G ||
-        drift_g > MAX_MEAN_DRIFT_G
-    )
+    errors_clear(err::TARE_DRIFT);
+    const float step = std::clamp(empty_g, -AUTOZERO_STEP_MAX_G, AUTOZERO_STEP_MAX_G);
+    const int32_t delta = static_cast<int32_t>(std::lround(step / calibration.grams_per_raw_unit));
+    if (delta != 0)
     {
-        stable_since_ms = 0;
-        return false;
+        scale_adjust_offset(delta);
+        autozero_total_g += step;
+        ESP_LOGI(TAG, "Auto-zero: empty dock %.2f g, offset %+ld (total %.2f g)", empty_g,
+                 static_cast<long>(delta), autozero_total_g);
     }
-
-    if (stable_since_ms == 0)
-    {
-        stable_since_ms = current;
-        return false;
-    }
-
-    if (current - stable_since_ms < REQUIRED_STABLE_MS)
-    {
-        return false;
-    }
-
-    accepted_grams = mean;
-    return true;
 }
 
 void trigger_screen()
@@ -395,7 +355,7 @@ void trigger_screen()
 
 void process_weight(float total_grams)
 {
-    const ScaleCalibration& calibration = scale_get_calibration();
+    const ScaleCalibration calibration = scale_get_calibration();
 
     if (
         !calibration.valid ||
@@ -471,16 +431,26 @@ void process_weight(float total_grams)
             water_ml
         );
     }
+    else if (consumed_ml > 0.0f && consumed_ml >= NOISE_ML)
+    {
+        /*
+         * A sip too small to count yet: keep the old baseline so the next
+         * sips add up until together they pass MIN_CONSUMPTION_ML.
+         */
+        ESP_LOGI(TAG, "Small sip %.1fml pending (counts at %.0fml)", consumed_ml, MIN_CONSUMPTION_ML);
+        bottle_almost_empty = is_bottle_almost_empty(water_ml);
+        return;
+    }
     else
     {
         ESP_LOGI(
             TAG,
-            "Change %.1fml ignored by Arduino thresholds",
+            "Change %.1fml inside the noise band; baseline re-zeroed",
             consumed_ml
         );
     }
 
-    /* Arduino always updates the baseline after classification. */
+    /* A counted drink, a refill or noise moves the baseline. */
     last_remaining_ml = water_ml;
     bottle_almost_empty = is_bottle_almost_empty(water_ml);
     if (bottle_almost_empty && announce_low_water_on_measurement)
@@ -551,6 +521,8 @@ void consumption_tracker_set_initial_remaining(float remaining_ml)
     last_remaining_ml = remaining_ml;
     remaining_baseline_valid = true;
     bottle_almost_empty = is_bottle_almost_empty(remaining_ml);
+    autozero_total_g = 0.0f;   // a new or reloaded bottle setup is the zero point again
+    errors_clear(err::TARE_DRIFT);
     ESP_LOGI(TAG, "Consumption baseline set to %.1f ml", last_remaining_ml);
 }
 
@@ -565,6 +537,7 @@ void consumption_tracker_set_docked(bool new_docked)
     {
         dock_state_known = true;
         docked = new_docked;
+        undocked_since_ms = docked ? 0 : now_ms();
 
         // If the bottle is already docked after reboot, measure it once to
         // establish the real baseline without recording consumption.
@@ -595,6 +568,7 @@ void consumption_tracker_set_docked(bool new_docked)
         /* Bottle removed: cancel a pending return measurement. */
         state = TrackerState::IDLE;
         reset_measurement_window();
+        undocked_since_ms = now_ms();
         ESP_LOGI(TAG, "Bottle removed");
         return;
     }
@@ -634,6 +608,41 @@ void consumption_tracker_update()
         screen_active = false;
     }
 
+    /* Empty dock for a while: check the zero point (auto-zero, E35). */
+    if (state == TrackerState::IDLE && dock_state_known && !docked && undocked_since_ms != 0 &&
+        current - undocked_since_ms >= AUTOZERO_WAIT_MS &&
+        (last_autozero_ms == 0 || current - last_autozero_ms >= AUTOZERO_REPEAT_MS))
+    {
+        state = TrackerState::ZEROING;
+        measuring_started_ms = current;
+        reset_measurement_window();
+    }
+
+    if (state == TrackerState::ZEROING)
+    {
+        if (docked)
+        {
+            state = TrackerState::IDLE;
+            reset_measurement_window();
+            return;
+        }
+        float empty_g = 0.0f;
+        if (collect_stable_weight(empty_g))
+        {
+            last_autozero_ms = current;
+            state = TrackerState::IDLE;
+            reset_measurement_window();
+            apply_autozero(empty_g);
+        }
+        else if (current - measuring_started_ms >= MEASUREMENT_TIMEOUT_MS)
+        {
+            last_autozero_ms = current;   // something on or touching the dock: try again later
+            state = TrackerState::IDLE;
+            reset_measurement_window();
+        }
+        return;
+    }
+
     if (state == TrackerState::IDLE)
     {
         return;
@@ -667,7 +676,9 @@ void consumption_tracker_update()
     if (current - measuring_started_ms >= MEASUREMENT_TIMEOUT_MS)
     {
         announce_low_water_on_measurement = false;
-        ESP_LOGW(TAG, "Stable weight timeout; measurement cancelled");
+        errors_raise(err::WEIGHT_MOVING, "no steady weight after docking");
+        ESP_LOGW(TAG, "Stable weight timeout (spread %.1f g, drift %.1f g); measurement cancelled",
+                 window.last_range, window.last_drift);
         state = TrackerState::IDLE;
         reset_measurement_window();
         return;
@@ -682,6 +693,7 @@ void consumption_tracker_update()
 
     state = TrackerState::IDLE;
     reset_measurement_window();
+    errors_clear(err::WEIGHT_MOVING);
     process_weight(total_grams);
     announce_low_water_on_measurement = false;
 }

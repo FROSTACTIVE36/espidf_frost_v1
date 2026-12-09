@@ -22,6 +22,7 @@
 #include "audio_manager.hpp"
 #include "bluetooth.hpp"
 #include "demo_mode.hpp"
+#include "frost_tune.hpp"
 #include "rtc_ds3231.hpp"
 #include "scale.hpp"
 
@@ -63,7 +64,7 @@ bool collect_raw(RawStats& out)
            (xTaskGetTickCount() - start) < pdMS_TO_TICKS(SAMPLE_TIMEOUT_MS))
     {
         int32_t raw = 0;
-        if (scale_read_raw(raw))
+        if (scale_read_raw_wait(raw, 150))
         {
             if (out.count == 0)
             {
@@ -170,10 +171,12 @@ void cmd_info()
 void cmd_health()
 {
     const bool scale_ok = scale_is_healthy();
+    const ScaleHealth sh = scale_health();
     const bool rtc_ok = rtc_ds3231_is_healthy();
     const bool ble_ok = bluetooth_is_initialized() && !bluetooth_controller_init_failed();
-    ESP_LOGI(TAG, "FROST_EOL: HEALTH scale=%d rtc=%d ble=%d", scale_ok ? 1 : 0, rtc_ok ? 1 : 0,
-             ble_ok ? 1 : 0);
+    ESP_LOGI(TAG, "FROST_EOL: HEALTH scale=%d rtc=%d ble=%d scale_stuck=%d scale_nodata=%d scale_overload=%d",
+             scale_ok ? 1 : 0, rtc_ok ? 1 : 0, ble_ok ? 1 : 0, sh.stuck ? 1 : 0, sh.no_data ? 1 : 0,
+             sh.overload ? 1 : 0);
 }
 
 void cmd_display(const char* arg)
@@ -238,6 +241,9 @@ void cmd_scale(const char* arg)
      * HX711 or load cell not connected.
      */
     const bool stuck = spread == 0 || s.min <= -8388607 || s.max >= 8388607;
+    /* CAL and CHECK need a steady load: one bump during CAL would store a wrong factor for life. */
+    const float steady_max_g = tune_f(TuneId::SCALE_EOL_NOISE_G);
+    const float spread_ref_g = static_cast<float>(spread) * DEFAULT_SCALE_CALIB_G_PER_UNIT;
     if (stuck && std::strcmp(arg, "RAW") != 0)
     {
         ESP_LOGW(TAG, "FROST_EOL: ERR SCALE stuck at raw=%ld (HX711 or load cell not connected?)",
@@ -285,10 +291,22 @@ void cmd_scale(const char* arg)
             ESP_LOGW(TAG, "FROST_EOL: ERR CAL tare first (FROST EOL SCALE TARE)");
             return;
         }
+        if (spread_ref_g > steady_max_g)
+        {
+            ESP_LOGW(TAG, "FROST_EOL: ERR CAL not steady spread_g=%.2f (max %.1f g), keep the weight still",
+                     static_cast<double>(spread_ref_g), static_cast<double>(steady_max_g));
+            return;
+        }
         const double delta = s.mean - tare_raw;
         if (std::fabs(delta) < 100.0)
         {
             ESP_LOGW(TAG, "FROST_EOL: ERR CAL no load change (delta=%.1f)", delta);
+            return;
+        }
+        if (delta < 0.0)
+        {
+            ESP_LOGW(TAG, "FROST_EOL: ERR CAL load cell reversed (raw fell by %.0f under load): swap the "
+                          "load cell signal wires (A+/A-)", -delta);
             return;
         }
         const float new_gpu = static_cast<float>(known_g / delta);
@@ -310,7 +328,35 @@ void cmd_scale(const char* arg)
         return;
     }
 
-    ESP_LOGW(TAG, "FROST_EOL: ERR SCALE (RAW | TARE | CAL <g> | READ)");
+    /* Second-weight check after CAL: linearity with another known weight (the station judges the %). */
+    if (std::strncmp(arg, "CHECK ", 6) == 0)
+    {
+        const float known_g = std::strtof(arg + 6, nullptr);
+        if (!(known_g >= 10.0f && known_g <= 5000.0f))
+        {
+            ESP_LOGW(TAG, "FROST_EOL: ERR CHECK weight (10..5000 g)");
+            return;
+        }
+        if (!tare_valid)
+        {
+            ESP_LOGW(TAG, "FROST_EOL: ERR CHECK tare first (FROST EOL SCALE TARE)");
+            return;
+        }
+        if (spread_ref_g > steady_max_g)
+        {
+            ESP_LOGW(TAG, "FROST_EOL: ERR CHECK not steady spread_g=%.2f (max %.1f g), keep the weight still",
+                     static_cast<double>(spread_ref_g), static_cast<double>(steady_max_g));
+            return;
+        }
+        const double grams = (s.mean - tare_raw) * gpu;
+        const double err_pct = std::fabs(grams - known_g) / known_g * 100.0;
+        ESP_LOGI(TAG, "FROST_EOL: SCALE CHECK grams=%.1f known_g=%.1f err_pct=%.2f gpu=%.6f spread_g=%.2f",
+                 grams, static_cast<double>(known_g), err_pct, static_cast<double>(gpu),
+                 static_cast<double>(spread * gpu));
+        return;
+    }
+
+    ESP_LOGW(TAG, "FROST_EOL: ERR SCALE (RAW | TARE | CAL <g> | CHECK <g> | READ)");
 }
 
 void cmd_result(const char* arg)

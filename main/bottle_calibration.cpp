@@ -14,6 +14,7 @@
 #include "esp_timer.h"
 #include "nvs.h"
 #include "scale.hpp"
+#include "scale_window.hpp"
 
 namespace
 {
@@ -23,16 +24,17 @@ constexpr const char* NVS_NAMESPACE = "bottle_cal";
 constexpr const char* NVS_KEY = "values";
 
 #define SAMPLE_INTERVAL_MS (tune_u(TuneId::SCALE_SAMPLE_MS))  /* Macros tab (frost_tune) */
-constexpr std::size_t WINDOW_SIZE = 20;
+#define WINDOW_MS (tune_u(TuneId::SCALE_WINDOW_MS))
+#define WAIT_TIMEOUT_MS (tune_u(TuneId::SCALE_CAL_WAIT_TIMEOUT_MS))
 #define REQUIRED_STABLE_MS (tune_u(TuneId::SCALE_STABLE_MS))
 #define STEP_TIMEOUT_MS (tune_u(TuneId::SCALE_CAL_STEP_TIMEOUT_MS))
 #define CALIBRATION_COMPLETE_DISPLAY_MS (tune_u(TuneId::DISPLAY_CAL_DONE_MS))
 #define CALIBRATION_OTHER_RESULT_DISPLAY_MS (tune_u(TuneId::DISPLAY_CAL_RESULT_MS))
 
 /*
- * ADC values fluctuate continuously. We accept a window when:
+ * ADC values fluctuate continuously. We accept a window (scale_window.hpp) when:
  * - the middle 80% span is within this tolerance
- * - consecutive trimmed means drift slowly
+ * - the trimmed mean moves less than MAX_MEAN_DRIFT_G over 1 s
  */
 #define MAX_TRIMMED_RANGE_G (tune_f(TuneId::SCALE_RANGE_G))
 #define MAX_MEAN_DRIFT_G (tune_f(TuneId::SCALE_DRIFT_G))
@@ -54,17 +56,16 @@ bool docked = false;
 
 uint64_t state_started_ms = 0;
 uint64_t last_sample_ms = 0;
-uint64_t stable_since_ms = 0;
+StableWindow window;
 
-int32_t raw_samples[WINDOW_SIZE] = {};
-float gram_samples[WINDOW_SIZE] = {};
-std::size_t sample_count = 0;
-std::size_t sample_index = 0;
-
-float previous_mean = 0.0f;
-bool previous_mean_valid = false;
-
+/*
+ * Setup works on a private copy. The live calibration is only replaced at
+ * COMPLETE; on cancel, timeout or error the calibration from before the
+ * setup is put back, so tracking keeps working.
+ */
 ScaleCalibration working_calibration = {};
+ScaleCalibration previous_calibration = {};
+bool setup_running = false;
 
 uint64_t now_ms()
 {
@@ -73,13 +74,18 @@ uint64_t now_ms()
 
 void reset_window()
 {
-    sample_count = 0;
-    sample_index = 0;
-    stable_since_ms = 0;
-    previous_mean = 0.0f;
-    previous_mean_valid = false;
-    std::memset(raw_samples, 0, sizeof(raw_samples));
-    std::memset(gram_samples, 0, sizeof(gram_samples));
+    window.reset();
+}
+
+void restore_previous_calibration(const char* why)
+{
+    if (!setup_running)
+    {
+        return;
+    }
+    setup_running = false;
+    scale_set_calibration(previous_calibration);
+    ESP_LOGI(TAG, "Bottle setup %s; previous calibration kept (valid=%d)", why, previous_calibration.valid ? 1 : 0);
 }
 
 void enter_state(BottleCalibrationState next)
@@ -144,6 +150,7 @@ void enter_state(BottleCalibrationState next)
             break;
 
         case BottleCalibrationState::ERROR:
+            restore_previous_calibration("failed");
             display_show_calibration_error("Calibration failed");
             audio_manager_play_calibration_announcement(
                 CalibrationAnnouncement::CALIBRATION_FAILED
@@ -151,6 +158,7 @@ void enter_state(BottleCalibrationState next)
             break;
 
         case BottleCalibrationState::CANCELLED:
+            restore_previous_calibration("cancelled");
             display_show_calibration_error("Calibration cancelled");
             break;
 
@@ -165,7 +173,11 @@ void enter_state(BottleCalibrationState next)
 bool save_calibration(const ScaleCalibration& calibration)
 {
     StoredCalibration stored = {};
-    stored.version = 1;
+    /*
+     * Version 2: grams_per_raw_unit is the factor the weights were measured
+     * with, so a later factory re-calibration rescales them on load.
+     */
+    stored.version = 2;
     stored.offset_raw = calibration.offset_raw;
     stored.grams_per_raw_unit = calibration.grams_per_raw_unit;
     stored.empty_bottle_g = calibration.empty_bottle_g;
@@ -229,7 +241,7 @@ bool load_calibration()
     if (
         error != ESP_OK ||
         size != sizeof(stored) ||
-        stored.version != 1
+        (stored.version != 1 && stored.version != 2)
     )
     {
         return false;
@@ -243,9 +255,21 @@ bool load_calibration()
     loaded.full_bottle_g = stored.full_bottle_g;
     loaded.capacity_ml = stored.capacity_ml;
 
+    if (stored.version == 1)
+    {
+        /*
+         * Version 1 always stored the design default factor, but the weights
+         * were measured with the factor in use at the time (factory when set).
+         * Take them as they are and store them again as version 2.
+         */
+        loaded.grams_per_raw_unit = scale_grams_per_raw_unit();
+        save_calibration(loaded);
+        ESP_LOGI(TAG, "Calibration record upgraded to version 2 (factor %.6f)", loaded.grams_per_raw_unit);
+    }
+
     scale_set_calibration(loaded);
-    working_calibration = loaded;
-    consumption_tracker_set_initial_remaining(loaded.capacity_ml);
+    working_calibration = scale_get_calibration();   // rescaled when the factory factor changed
+    consumption_tracker_set_initial_remaining(working_calibration.capacity_ml);
 
     ESP_LOGI(
         TAG,
@@ -258,68 +282,19 @@ bool load_calibration()
     return true;
 }
 
-void add_sample(int32_t raw, float grams)
-{
-    raw_samples[sample_index] = raw;
-    gram_samples[sample_index] = grams;
-
-    sample_index = (sample_index + 1) % WINDOW_SIZE;
-
-    if (sample_count < WINDOW_SIZE)
-    {
-        ++sample_count;
-    }
-}
-
-template <typename T>
-float trimmed_mean_and_range(
-    const T* source,
-    std::size_t count,
-    float& trimmed_range
-)
-{
-    T values[WINDOW_SIZE] = {};
-
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        values[i] = source[i];
-    }
-
-    std::sort(values, values + count);
-
-    const std::size_t trim = count / 10;
-    const std::size_t begin = trim;
-    const std::size_t end = count - trim;
-
-    double sum = 0.0;
-
-    for (std::size_t i = begin; i < end; ++i)
-    {
-        sum += static_cast<double>(values[i]);
-    }
-
-    trimmed_range =
-        static_cast<float>(values[end - 1]) -
-        static_cast<float>(values[begin]);
-
-    return static_cast<float>(
-        sum / static_cast<double>(end - begin)
-    );
-}
-
-bool collect_stable_raw(int32_t& accepted_raw)
+/*
+ * One steady reading for setup, in grams of the setup's own tare
+ * (working_calibration), or in raw counts for the tare itself. Reads only
+ * when a conversion is waiting; the sample clock moves on a good read only.
+ */
+bool collect_stable(bool tare, float& accepted)
 {
     const uint64_t current = now_ms();
 
-    if (
-        last_sample_ms != 0 &&
-        current - last_sample_ms < SAMPLE_INTERVAL_MS
-    )
+    if (last_sample_ms != 0 && current - last_sample_ms < SAMPLE_INTERVAL_MS)
     {
         return false;
     }
-
-    last_sample_ms = current;
 
     int32_t raw = 0;
 
@@ -328,124 +303,38 @@ bool collect_stable_raw(int32_t& accepted_raw)
         return false;
     }
 
-    add_sample(raw, 0.0f);
-
-    if (sample_count < WINDOW_SIZE)
-    {
-        return false;
-    }
-
-    float raw_range = 0.0f;
-    const float mean_raw =
-        trimmed_mean_and_range(raw_samples, sample_count, raw_range);
-
-    const float range_g =
-        raw_range * DEFAULT_SCALE_CALIB_G_PER_UNIT;
-
-    const float drift_g =
-        previous_mean_valid
-            ? std::fabs(
-                (mean_raw - previous_mean) *
-                DEFAULT_SCALE_CALIB_G_PER_UNIT
-              )
-            : 0.0f;
-
-    previous_mean = mean_raw;
-    previous_mean_valid = true;
-
-    const bool acceptable =
-        range_g <= MAX_TRIMMED_RANGE_G &&
-        drift_g <= MAX_MEAN_DRIFT_G;
-
-    if (!acceptable)
-    {
-        stable_since_ms = 0;
-        return false;
-    }
-
-    if (stable_since_ms == 0)
-    {
-        stable_since_ms = current;
-        return false;
-    }
-
-    if (current - stable_since_ms < REQUIRED_STABLE_MS)
-    {
-        return false;
-    }
-
-    accepted_raw = static_cast<int32_t>(std::lround(mean_raw));
-    return true;
-}
-
-bool collect_stable_grams(float& accepted_grams)
-{
-    const uint64_t current = now_ms();
-
-    if (
-        last_sample_ms != 0 &&
-        current - last_sample_ms < SAMPLE_INTERVAL_MS
-    )
-    {
-        return false;
-    }
-
     last_sample_ms = current;
 
-    float grams = 0.0f;
+    /* Steadiness limits are in grams with the factor in use (factory when set). */
+    const float gpu = working_calibration.grams_per_raw_unit;
+    const float grams = tare
+        ? static_cast<float>(raw) * gpu
+        : static_cast<float>(raw - working_calibration.offset_raw) * gpu;
 
-    if (!scale_read_weight_g(grams))
+    float mean_g = 0.0f;
+    if (!window.add(grams, current, WINDOW_MS, MAX_TRIMMED_RANGE_G, MAX_MEAN_DRIFT_G, REQUIRED_STABLE_MS, mean_g))
     {
         return false;
     }
-
-    add_sample(0, grams);
-
-    if (sample_count < WINDOW_SIZE)
-    {
-        return false;
-    }
-
-    float range_g = 0.0f;
-    const float mean =
-        trimmed_mean_and_range(gram_samples, sample_count, range_g);
-
-    const float drift_g =
-        previous_mean_valid
-            ? std::fabs(mean - previous_mean)
-            : 0.0f;
-
-    previous_mean = mean;
-    previous_mean_valid = true;
-
-    const bool acceptable =
-        range_g <= MAX_TRIMMED_RANGE_G &&
-        drift_g <= MAX_MEAN_DRIFT_G;
-
-    if (!acceptable)
-    {
-        stable_since_ms = 0;
-        return false;
-    }
-
-    if (stable_since_ms == 0)
-    {
-        stable_since_ms = current;
-        return false;
-    }
-
-    if (current - stable_since_ms < REQUIRED_STABLE_MS)
-    {
-        return false;
-    }
-
-    accepted_grams = mean;
+    accepted = tare ? mean_g / gpu : mean_g;
     return true;
 }
 
 bool timed_out()
 {
     return now_ms() - state_started_ms >= STEP_TIMEOUT_MS;
+}
+
+/* A WAIT_ step the user walks away from ends the setup (BUG-04). */
+bool wait_timed_out()
+{
+    if (now_ms() - state_started_ms < WAIT_TIMEOUT_MS)
+    {
+        return false;
+    }
+    ESP_LOGW(TAG, "Bottle setup: no action for %lu s; cancelled", static_cast<unsigned long>(WAIT_TIMEOUT_MS / 1000));
+    enter_state(BottleCalibrationState::CANCELLED);
+    return true;
 }
 }
 
@@ -467,9 +356,10 @@ bool bottle_calibration_start()
         return false;
     }
 
+    previous_calibration = scale_get_calibration();
+    setup_running = true;
     working_calibration = {};
-    working_calibration.grams_per_raw_unit =
-        DEFAULT_SCALE_CALIB_G_PER_UNIT;
+    working_calibration.grams_per_raw_unit = scale_grams_per_raw_unit();
 
     enter_state(BottleCalibrationState::WAIT_REMOVE_FOR_TARE);
     return true;
@@ -499,17 +389,21 @@ void bottle_calibration_update()
             {
                 enter_state(BottleCalibrationState::TARING);
             }
+            else
+            {
+                wait_timed_out();
+            }
             break;
 
         case BottleCalibrationState::TARING:
         {
-            int32_t tare_raw = 0;
+            float tare_mean = 0.0f;
 
-            if (collect_stable_raw(tare_raw))
+            if (collect_stable(true, tare_mean))
             {
+                const int32_t tare_raw = static_cast<int32_t>(std::lround(tare_mean));
                 working_calibration.offset_raw = tare_raw;
                 working_calibration.valid = false;
-                scale_set_calibration(working_calibration);
 
                 ESP_LOGI(TAG, "Tare raw=%ld", static_cast<long>(tare_raw));
                 enter_state(BottleCalibrationState::WAIT_EMPTY_BOTTLE);
@@ -527,6 +421,10 @@ void bottle_calibration_update()
             {
                 enter_state(BottleCalibrationState::MEASURE_EMPTY);
             }
+            else
+            {
+                wait_timed_out();
+            }
             break;
 
         case BottleCalibrationState::MEASURE_EMPTY:
@@ -539,7 +437,7 @@ void bottle_calibration_update()
 
             float empty_g = 0.0f;
 
-            if (collect_stable_grams(empty_g))
+            if (collect_stable(false, empty_g))
             {
                 if (empty_g < MIN_EMPTY_BOTTLE_G)
                 {
@@ -566,12 +464,20 @@ void bottle_calibration_update()
             {
                 enter_state(BottleCalibrationState::WAIT_FULL_BOTTLE);
             }
+            else
+            {
+                wait_timed_out();
+            }
             break;
 
         case BottleCalibrationState::WAIT_FULL_BOTTLE:
             if (docked)
             {
                 enter_state(BottleCalibrationState::MEASURE_FULL);
+            }
+            else
+            {
+                wait_timed_out();
             }
             break;
 
@@ -585,7 +491,7 @@ void bottle_calibration_update()
 
             float full_g = 0.0f;
 
-            if (collect_stable_grams(full_g))
+            if (collect_stable(false, full_g))
             {
                 const float capacity =
                     full_g - working_calibration.empty_bottle_g;
@@ -601,15 +507,17 @@ void bottle_calibration_update()
                 working_calibration.capacity_ml = capacity;
                 working_calibration.valid = true;
 
-                scale_set_calibration(working_calibration);
-                consumption_tracker_set_initial_remaining(capacity);
-
                 if (!save_calibration(working_calibration))
                 {
                     errors_raise(err::CALIBRATION_FAILED, "could not save calibration");
                     enter_state(BottleCalibrationState::ERROR);
                     break;
                 }
+
+                /* Only now does the new calibration go live. */
+                setup_running = false;
+                scale_set_calibration(working_calibration);
+                consumption_tracker_set_initial_remaining(capacity);
 
                 ESP_LOGI(
                     TAG,
@@ -672,7 +580,7 @@ void bottle_calibration_get_status(
         return;
     }
 
-    const ScaleCalibration& calibration =
+    const ScaleCalibration calibration =
         scale_get_calibration();
 
     std::snprintf(

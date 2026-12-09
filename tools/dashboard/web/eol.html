@@ -86,7 +86,8 @@
         <div class="state" id="linkState" role="status">Checking&hellip;</div>
         <div class="toolbar"><span class="lbl">Operator</span><input type="text" id="operator" maxlength="40" placeholder="Your name"></div>
         <div class="toolbar"><span class="lbl">Name prefix</span><input type="text" id="prefix" maxlength="16" style="width:140px"></div>
-        <div class="toolbar"><span class="lbl">Test weight</span><input type="number" id="weight" min="10" max="5000" step="1"> g</div>
+        <div class="toolbar"><span class="lbl">Test weight</span><input type="number" id="weight" min="10" max="5000" step="1"> g
+          <span class="lbl" style="margin-left:6px">2nd weight</span><input type="number" id="weight2" min="0" max="5000" step="1"> g (0 = skip)</div>
         <div class="toolbar"><span class="lbl">Tolerance</span><input type="number" id="tol" min="0.2" max="20" step="0.1"> %
           <span class="lbl" style="margin-left:6px">Noise max</span><input type="number" id="noise" min="0.5" max="50" step="0.5"> g</div>
         <div class="toolbar"><button class="btn sm" id="saveStation">Save settings</button></div>
@@ -160,11 +161,14 @@
           <li>Empty dock, nothing touching it: <b>Tare</b> (also checks the noise).</li>
           <li>Put the <b id="wLabel">500 g</b> test weight in the middle of the dock: <b>Calibrate</b>. The factor is saved in the board.</li>
           <li>Lift the weight off, put it back: <b>Verify</b>. Must read within the tolerance.</li>
+          <li id="w2Step">Swap to the <b id="w2Label">1000 g</b> weight: <b>Check 2nd weight</b> (linearity, same tolerance).</li>
         </ol>
+        <p class="note">Calibrate is refused while the weight moves, and names a reversed load cell (swap A+ and A-).</p>
         <div class="toolbar">
           <button class="btn" id="scTare">Tare</button>
           <button class="btn" id="scCal" disabled>Calibrate</button>
           <button class="btn" id="scVerify" disabled>Verify</button>
+          <button class="btn" id="scCheck" disabled>Check 2nd weight</button>
         </div>
         <dl class="kv" id="scaleInfo" hidden></dl>
       </section>
@@ -344,6 +348,7 @@ function scaleShow() {
   if (scale.tare) rows.push(["Tare (raw)", `${scale.tare.raw}, noise ${scale.tare.spread_g} g`]);
   if (scale.cal) rows.push(["Factor", `${scale.cal.gpu} g/unit (${scale.cal.known_g} g)`]);
   if (scale.verify) rows.push(["Verify", `${scale.verify.grams} g, error ${scale.verify.err_pct.toFixed(2)} %`]);
+  if (scale.check) rows.push(["2nd weight", `${scale.check.grams} g for ${scale.check.known_g} g, error ${(+scale.check.err_pct).toFixed(2)} %`]);
   kv($("#scaleInfo"), rows);
 }
 $("#scTare").onclick = async (e) => {
@@ -368,10 +373,24 @@ $("#scVerify").onclick = async (e) => {
     const d = (await eol("SCALE READ", e.target)).data, w = S.station.known_weight_g;
     const g = parseFloat(d.grams), errPct = Math.abs(g - w) / w * 100;
     scale.verify = { grams: d.grams, err_pct: errPct }; scaleShow();
-    const ok = errPct <= S.station.tolerance_pct;
-    mark("scale", ok ? "pass" : "fail", { gpu: scale.cal.gpu, tare_raw: scale.tare.raw, noise_g: scale.tare.spread_g, known_g: w, verify_g: d.grams, err_pct: +errPct.toFixed(2) });
+    const ok = errPct <= S.station.tolerance_pct, w2 = +S.station.check_weight_g || 0;
+    const info = { gpu: scale.cal.gpu, tare_raw: scale.tare.raw, noise_g: scale.tare.spread_g, known_g: w, verify_g: d.grams, err_pct: +errPct.toFixed(2) };
+    if (ok && w2 > 0) { scale.info = info; $("#scCheck").disabled = false; toast(`Verified. Now put the ${w2} g weight on and press Check 2nd weight.`); return; }
+    mark("scale", ok ? "pass" : "fail", info);
     if (!ok) toast(`Read ${d.grams} g for ${w} g (${errPct.toFixed(1)} % > ${S.station.tolerance_pct} %). Re-tare and calibrate again.`, true);
   } catch (err) { mark("scale", "fail", { stage: "verify", error: err.message }); toast(err.message, true); }
+};
+
+$("#scCheck").onclick = async (e) => {
+  const w2 = +S.station.check_weight_g;
+  try {
+    const r = await eol("SCALE CHECK " + w2, e.target);
+    if (!r.ok) throw new Error(r.reply);
+    scale.check = r.data; scaleShow();
+    const errPct = parseFloat(r.data.err_pct), ok = errPct <= S.station.tolerance_pct;
+    mark("scale", ok ? "pass" : "fail", Object.assign({}, scale.info, { check_g: w2, check_read_g: r.data.grams, check_err_pct: errPct }));
+    if (!ok) toast(`2nd weight read ${r.data.grams} g for ${w2} g (${errPct.toFixed(1)} % > ${S.station.tolerance_pct} %). The load cell is not linear or was bumped.`, true);
+  } catch (err) { mark("scale", "fail", { stage: "check", error: err.message }); toast(err.message, true); }
 };
 
 /* ---- 7 finish ---- */
@@ -395,7 +414,7 @@ $("#nextUnit").onclick = async () => {
   unit = null; results = {}; scale = {}; pat = -1; drawSwatches();
   STEPS.forEach((s) => mark(s, "run")); STEPS.forEach((s) => { const b = $("#b-" + s); b.className = "badge"; b.textContent = "to do"; });
   ["#devInfo", "#nameRow", "#healthInfo", "#scaleInfo", "#resultText", "#printBtn"].forEach((s) => ($(s).hidden = true));
-  ["#dispOk", "#dispFail", "#audOk", "#audFail", "#scCal", "#scVerify"].forEach((s) => ($(s).disabled = true));
+  ["#dispOk", "#dispFail", "#audOk", "#audFail", "#scCal", "#scVerify", "#scCheck"].forEach((s) => ($(s).disabled = true));
   ["#nameNote", "#dispNote", "#irNote", "#finishNote"].forEach((s) => ($(s).textContent = ""));
   $("#notes").value = ""; window.scrollTo(0, 0);
 };
@@ -403,7 +422,7 @@ $("#nextUnit").onclick = async () => {
 /* ---- station ---- */
 $("#saveStation").onclick = async (e) => {
   try {
-    await act("eol_station", { prefix: $("#prefix").value.trim(), known_weight_g: $("#weight").value, tolerance_pct: $("#tol").value, max_noise_g: $("#noise").value, operator: $("#operator").value.trim() }, e.target);
+    await act("eol_station", { prefix: $("#prefix").value.trim(), known_weight_g: $("#weight").value, check_weight_g: $("#weight2").value, tolerance_pct: $("#tol").value, max_noise_g: $("#noise").value, operator: $("#operator").value.trim() }, e.target);
     toast("Station settings saved"); refresh(true);
   } catch (err) { toast(err.message, true); }
 };
@@ -412,11 +431,12 @@ async function refresh(fill) {
   try { S = await fetch("/api/eol", { cache: "no-store" }).then((r) => r.json()); } catch (err) { $("#linkState").textContent = "Console not reachable"; return; }
   const st = S.station;
   if (fill || !refresh.done) {
-    $("#prefix").value = st.prefix; $("#weight").value = st.known_weight_g; $("#tol").value = st.tolerance_pct; $("#noise").value = st.max_noise_g;
+    $("#prefix").value = st.prefix; $("#weight").value = st.known_weight_g; $("#weight2").value = st.check_weight_g ?? 0; $("#tol").value = st.tolerance_pct; $("#noise").value = st.max_noise_g;
     if (st.operator && !$("#operator").value) $("#operator").value = st.operator;
     refresh.done = true;
   }
   $("#wLabel").textContent = st.known_weight_g + " g";
+  $("#w2Label").textContent = (st.check_weight_g || 0) + " g"; $("#w2Step").hidden = !(+st.check_weight_g > 0); $("#scCheck").hidden = !(+st.check_weight_g > 0);
   const ls = $("#linkState");
   ls.className = "state " + (S.attached ? "good" : "bad");
   ls.innerHTML = S.attached ? `Board attached on <b>${esc(S.port)}</b>.` : `Serial monitor not attached. Attach it on the <b>Board</b> page first.`;

@@ -29,8 +29,8 @@ static const TuneDef DEFS[] = {
 
     {TuneId::SCALE_SAMPLE_MS, "scl.sample_ms", "SCALE", 80, 20, 500, "ms", "Time between HX711 samples while measuring"},
     {TuneId::SCALE_STABLE_MS, "scl.stable_ms", "SCALE", 1400, 200, 10000, "ms", "Weight must stay steady this long to count"},
-    {TuneId::SCALE_RANGE_G, "scl.range_g", "SCALE", 8.0f, 0.5f, 50, "g", "Max spread of the 20-sample window (trimmed) to call it steady"},
-    {TuneId::SCALE_DRIFT_G, "scl.drift_g", "SCALE", 2.5f, 0.2f, 20, "g", "Max drift of the window mean to call it steady"},
+    {TuneId::SCALE_RANGE_G, "scl.range_g", "SCALE", 8.0f, 0.5f, 50, "g", "Max spread of the sample window (trimmed 10 %) to call it steady"},
+    {TuneId::SCALE_DRIFT_G, "scl.drift_g", "SCALE", 2.5f, 0.2f, 20, "g", "Max change of the window mean over 1 s to call it steady"},
     {TuneId::SCALE_SETTLE_MS, "scl.settle_ms", "SCALE", 5000, 0, 30000, "ms", "Wait after the bottle is docked before measuring"},
     {TuneId::SCALE_MEASURE_TIMEOUT_MS, "scl.meas_ms", "SCALE", 15000, 2000, 60000, "ms", "Give up a drink measurement after this long"},
     {TuneId::SCALE_MIN_DRINK_ML, "scl.drink_ml", "SCALE", 10, 1, 200, "ml", "Smallest drop in weight counted as a drink"},
@@ -40,6 +40,12 @@ static const TuneDef DEFS[] = {
     {TuneId::SCALE_CAL_MIN_EMPTY_G, "cal.empty_g", "SCALE", 5, 1, 500, "g", "Bottle setup: lightest accepted empty bottle (E33)"},
     {TuneId::SCALE_CAL_MIN_CAPACITY_G, "cal.cap_g", "SCALE", 50, 10, 3000, "g", "Bottle setup: smallest accepted full minus empty (E33)"},
     {TuneId::SCALE_FAIL_LIMIT, "scl.fail_n", "SCALE", 3, 1, 20, "checks", "Failed health checks in a row before E01"},
+    {TuneId::SCALE_WINDOW_MS, "scl.window_ms", "SCALE", 1000, 300, 5000, "ms", "Length of the steady-weight sample window"},
+    {TuneId::SCALE_NOISE_ML, "scl.noise_ml", "SCALE", 3, 0, 20, "ml", "Changes smaller than this re-zero the bottle level; larger sips add up"},
+    {TuneId::SCALE_AZ_WAIT_MS, "scl.az_wait_ms", "SCALE", 10000, 2000, 120000, "ms", "Empty dock this long before the zero point is checked (0 drift)"},
+    {TuneId::SCALE_AZ_MAX_G, "scl.az_max_g", "SCALE", 5, 0.5f, 50, "g", "Zero point may follow drift up to this much, beyond it E35"},
+    {TuneId::SCALE_CAL_WAIT_TIMEOUT_MS, "cal.wait_ms", "SCALE", 180000, 30000, 900000, "ms", "Bottle setup: cancel when the user does not act this long"},
+    {TuneId::SCALE_EOL_NOISE_G, "scl.eol_noise_g", "SCALE", 5, 0.5f, 50, "g", "EOL: max spread of 16 samples for SCALE CAL and CHECK"},
 
     {TuneId::AUDIO_REPLY_MS, "aud.reply_ms", "AUDIO", 350, 50, 2000, "ms", "Wait for the DFPlayer status reply (health check, E03)"},
     {TuneId::AUDIO_PROMPT_MAX_MS, "aud.prompt_ms", "AUDIO", 20000, 2000, 120000, "ms", "Longest a voice prompt may hold the player"},

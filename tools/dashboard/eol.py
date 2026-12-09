@@ -112,6 +112,7 @@ class Eol:
         st.setdefault("digits", 4)
         st.setdefault("station", os.environ.get("COMPUTERNAME", "station"))
         st.setdefault("known_weight_g", 500)
+        st.setdefault("check_weight_g", 1000)   # second weight for the linearity check, 0 = skip
         st.setdefault("tolerance_pct", 2.0)
         st.setdefault("max_noise_g", 5.0)
         return st
@@ -122,10 +123,14 @@ class Eol:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_\-]{0,15}", prefix):
             raise ValueError("Name prefix: 1-16 letters, digits, - or _")
         st["prefix"] = prefix
-        for key, lo, hi in (("known_weight_g", 10, 5000), ("tolerance_pct", 0.2, 20), ("max_noise_g", 0.5, 50)):
+        for key, lo, hi in (("known_weight_g", 10, 5000), ("check_weight_g", 0, 5000), ("tolerance_pct", 0.2, 20),
+                            ("max_noise_g", 0.5, 50)):
             if body.get(key) not in (None, ""):
                 v = float(body[key])
-                if not lo <= v <= hi:
+                if key == "check_weight_g" and v == 0:
+                    st[key] = 0
+                    continue
+                if not lo <= v <= hi or (key == "check_weight_g" and v < 10):
                     raise ValueError(f"{key} must be {lo}-{hi}")
                 st[key] = v
         if body.get("operator") is not None:
@@ -194,9 +199,9 @@ class Eol:
             if not n.isdigit() or int(n) > 5:
                 raise ValueError("DISPLAY 0-5")
             got = self._ask(f"FROST EOL DISPLAY {n}", f"DISPLAY {n} shown", timeout=4)
-        elif command.startswith("SCALE CAL "):
-            grams = float(command.split()[2])
-            got = self._ask(f"FROST EOL SCALE CAL {grams:.1f}", "SCALE CAL", timeout=10)
+        elif command.startswith("SCALE CAL ") or command.startswith("SCALE CHECK "):
+            verb, grams = command.split()[1], float(command.split()[2])
+            got = self._ask(f"FROST EOL SCALE {verb} {grams:.1f}", f"SCALE {verb}", timeout=10)
         elif command in COMMANDS:
             want, count = COMMANDS[command]
             got = self._ask(f"FROST EOL {command}", want, count=count,
@@ -223,7 +228,7 @@ class Eol:
         report_name = f"{safe}_{bt_mac.replace(':', '')}_{stamp}.json"
         report = {"result": result, "failed": failed, "time": now.isoformat(timespec="seconds"), "name": name,
                   "device": dev, "steps": steps, "operator": body.get("operator") or st.get("operator", ""),
-                  "station": st["station"], "limits": {k: st[k] for k in ("known_weight_g", "tolerance_pct", "max_noise_g")},
+                  "station": st["station"], "limits": {k: st.get(k) for k in ("known_weight_g", "check_weight_g", "tolerance_pct", "max_noise_g")},
                   "notes": body.get("notes", "")}
         # Stamp the board first, so a board that drops off mid-way is not recorded as finished.
         note = f"{result} {now.strftime('%Y-%m-%d %H:%M')} {name}" + (f" failed:{','.join(failed)}" if failed else "")

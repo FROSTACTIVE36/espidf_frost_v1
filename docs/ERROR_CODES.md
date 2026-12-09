@@ -32,7 +32,7 @@ TOAST and APP codes are events: they are logged at most once a minute per code.
 
 | Code | Title on screen | Shown as | Cause | Detected by | Acknowledge | How to clear |
 |---|---|---|---|---|---|---|
-| E01 | Scale fault | STOP | HX711 load cell gives no reading (wiring, HX711, load cell) | `scale_is_healthy()` fails 3 checks in a row (15 s) | Not possible | Auto once readings return. Restart. If it repeats, **Service** (load cell / HX711). |
+| E01 | Scale fault | STOP | HX711 gives no new reading for 1 s, a value that never moves (stuck DOUT) or all readings on a 24-bit rail | `scale_is_healthy()` (last 16 raw readings) fails 3 checks in a row (15 s) | Not possible | Auto once readings return. Restart. If it repeats, **Service** (load cell / HX711). |
 | E02 | Clock fault | STOP | DS3231 RTC does not answer on I2C | `rtc_ds3231_is_healthy()` fails 3 checks | Not possible | Auto. Restart. If it repeats, **Service** (RTC module / I2C). Bench builds with `FROST_IGNORE_RTC_ERROR` skip it. |
 | E03 | Speaker fault | STOP | DFPlayer does not answer its status query (no UART reply, no SD card, no power) | `dfplayer_is_healthy()` fails 3 checks | Not possible | Auto. Check the speaker board and SD card, then restart. If it repeats, **Service**. Bench builds with `FROST_IGNORE_AUDIO_ERROR` skip it. |
 | E04 | Wi-Fi fault | STOP | Wi-Fi driver did not start | `wifi_manager_driver_init_failed()` at boot | Not possible | **Restart**. If it repeats, **Reflash**, then **Service**. |
@@ -45,7 +45,7 @@ TOAST and APP codes are events: they are logged at most once a minute per code.
 | E11 | Memory fault | STOP | PSRAM not found | `heap_caps_get_total_size(SPIRAM) == 0` at boot | Not possible | **Restart**. If it repeats, **Service** (module fault). |
 | E12 | Settings reset | TOAST | NVS was full or from a newer layout and was erased at boot | `initialize_nvs()` erased NVS | – | **App**: set up again (pairing, reminders, bottle). |
 | E13 | Power dips | BADGE | 2 brown-out resets within 10 min (weak USB power or cable) | Reset reason at boot | ERRORS:ACK | Use a proper 5 V / 1 A supply and cable. It clears after a restart that has no brown-out. |
-| E14 | Too heavy | TOAST | Weight above the scale's range | *Defined, detection not wired yet* | – | Remove the weight. |
+| E14 | Too heavy | TOAST | Readings at the HX711 24-bit limit while the value still moves | `scale_is_healthy()`: a recent reading at ±8388000 | – | Remove the weight. |
 | E15 | Speaker busy | BADGE | DFPlayer BUSY line stuck | *Defined, detection not wired yet* | ERRORS:ACK | **Restart**; **Service** if it stays. |
 
 ## Software (E20–E29)
@@ -72,8 +72,8 @@ TOAST and APP codes are events: they are logged at most once a minute per code.
 | E32 | Not steady | TOAST | Weight never settled during calibration (moving, uneven surface) | Calibration step timed out | – | Place on a level surface, keep still, **Calibrate** again. |
 | E33 | Check bottle | TOAST | Empty bottle too light, or full minus empty too small | Calibration range checks | – | Use the right bottle (empty, then full) and **Calibrate** again. |
 | E34 | Dock blocked | BADGE | Dock sensor and scale disagree (object on the dock) | *Defined, detection not wired yet* | ERRORS:ACK | Clear the dock. |
-| E35 | Scale drift | BADGE | Empty-dock weight drifted away from zero | *Defined, detection not wired yet* | ERRORS:ACK | Re-tare (**Calibrate**). |
-| E36 | Bottle moving | TOAST | Weight keeps changing during a reading | *Defined, detection not wired yet* | – | Keep the bottle still. |
+| E35 | Scale drift | BADGE | Empty-dock weight drifted away from zero | Auto-zero on an empty dock: reading over `scl.az_max_g` (5 g) off zero, or more than 5 g followed since the setup | ERRORS:ACK | Clears when the empty dock reads near zero or after a new setup; otherwise re-tare (**Calibrate**). |
+| E36 | Bottle moving | TOAST | Weight keeps changing during a reading | No steady weight within `scl.meas_ms` (15 s) after docking; cleared by the next steady reading | – | Keep the bottle still. |
 
 ## App and connection (E40–E47)
 
