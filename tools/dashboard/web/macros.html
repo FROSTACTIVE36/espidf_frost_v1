@@ -51,6 +51,10 @@
   pre.log{font:12px/1.5 ui-monospace,Consolas,monospace;background:#041828;color:#CFE9F8;border-radius:12px;padding:12px;margin:0;max-height:430px;overflow:auto;white-space:pre-wrap}
   .empty{color:var(--mut);font-size:13.5px;padding:10px 0}
   .note{font-size:12.5px;color:var(--mut);margin:10px 0 0}
+  .hw{display:flex;flex-wrap:wrap;gap:8px}
+  .hw button{font:700 13px var(--b);padding:7px 14px;border-radius:999px;border:1.5px solid var(--teal);background:#E3F6EF;color:var(--teal);cursor:pointer}
+  .hw button.off{border-color:var(--bad);background:#FBE9E7;color:var(--bad)}
+  .hw button:disabled{opacity:.45;cursor:default}
   #toast{position:fixed;right:18px;bottom:18px;background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .2s;max-width:420px}
   #toast.on{opacity:1} #toast.bad{background:var(--bad)}
 </style>
@@ -65,6 +69,11 @@
     <button class="btn" id="save">Save to board</button>
     <button class="btn" id="reset-all">Reset all to defaults</button>
     <span class="state" id="state">…</span>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <h2>Hardware modules<span class="sp"></span><button class="btn sm" id="hw-read">Read</button><button class="btn sm" id="hw-all">All on</button></h2>
+    <div class="hw" id="hw"></div>
+    <p class="note">Switch a module off when it is not fitted on this test board. Its errors are then ignored: no error screen, badge or log entry. The module itself still runs. Saved on the board, so it lasts after a restart. Turn everything back on before shipping.</p>
   </div>
   <div class="mods" id="mods" role="tablist"></div>
   <div class="grid">
@@ -135,7 +144,15 @@ function render() {
   if (!S || !S.attached) { st.className = 'state bad'; st.textContent = 'Board not connected'; }
   else { st.className = 'state'; const ch = items.filter(i => i.val !== i.def).length;
     st.innerHTML = S.listed_at ? `<b>${items.length}</b> values read ${new Date(S.listed_at * 1000).toLocaleTimeString()} · <b>${ch}</b> changed from default` : 'Connected · values not read yet'; }
-  ['#refresh', '#save', '#reset-all', '#reset-mod'].forEach(q => $(q).disabled = !(S && S.attached));
+  ['#refresh', '#save', '#reset-all', '#reset-mod', '#hw-read', '#hw-all'].forEach(q => $(q).disabled = !(S && S.attached));
+  const HWL = { SCALE: 'Scale (HX711)', RTC: 'Clock (DS3231)', AUDIO: 'Audio / DF Mini', SD: 'SD card', WIFI: 'Wi-Fi', BLE: 'BLE',
+                IR: 'IR sensor', DISPLAY: 'Display', OTA: 'OTA', USB: 'USB port', SERIAL: 'Serial port' };
+  const off = S && S.hw_off, all = (S && S.hw_all) || Object.keys(HWL);
+  $('#hw').innerHTML = all.map(m => {
+    const isOff = off && off.includes(m);
+    return `<button data-hw="${esc(m)}" class="${isOff ? 'off' : ''}" ${!(S && S.attached) || off == null ? 'disabled' : ''} title="${isOff ? 'Off: errors ignored. Click to turn on' : 'On: errors reported. Click to turn off'}">${esc(HWL[m] || m)}: ${off == null ? '?' : isOff ? 'OFF' : 'ON'}</button>`;
+  }).join('') + (off == null ? '<span class="state">&nbsp;Click <b>Read</b> (needs current firmware).</span>' : '');
+  $('#hw').querySelectorAll('[data-hw]').forEach(b => b.onclick = () => act('module_set', { name: b.dataset.hw, on: b.classList.contains('off') }));
 }
 function apply(key) {
   const v = edits[key]; if (v == null || v === '') { toast('Type a new value first', true); return; }
@@ -147,10 +164,12 @@ async function load() {
   if (!focused) render(); else { const st = $('#state'); if (st && S) st.title = 'Updated ' + new Date().toLocaleTimeString(); }
 }
 $('#refresh').onclick = () => act('tune_list');
+$('#hw-read').onclick = () => act('modules_list');
+$('#hw-all').onclick = () => act('module_set', { name: 'ALL', on: true });
 $('#save').onclick = () => act('tune_save');
 $('#reset-all').onclick = (e) => { const b = e.target; if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = 'Click again to reset all'; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Reset all to defaults'; }, 4000); return; } delete b.dataset.armed; b.textContent = 'Reset all to defaults'; edits = {}; act('tune_reset', { which: '' }); };
 $('#reset-mod').onclick = () => { edits = {}; act('tune_reset', { which: mod }); };
-(async () => { await load(); if (S && S.attached && !S.items.length) act('tune_list'); setInterval(load, 2000); })();
+(async () => { await load(); if (S && S.attached && !S.items.length) act('tune_list'); if (S && S.attached && S.hw_off == null) act('modules_list'); setInterval(load, 2000); })();
 </script>
 </body>
 </html>

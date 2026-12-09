@@ -22,6 +22,13 @@
  *     ERRORS:CLEAR_LOG  erase the NVS log
  *   USB serial (bench / Console):
  *     FROST ERR LIST | ACK | CLEARLOG | RAISE <n> | CLEAR <n>
+ *
+ * Module switches (bench boards without every part fitted): an "off" module's
+ * errors are ignored: not raised, not shown, not logged. Saved in NVS.
+ *   USB serial: FROST MOD LIST | OFF <module> | ON <module> | ALL ON
+ *   BLE:        MODULES:GET | MODULES:OFF:<module> | MODULES:ON:<module>
+ *   Reply:      FROST_ERR: MODULES off=SCALE,RTC (or off=none)
+ *   Modules: SCALE RTC AUDIO SD WIFI BLE IR DISPLAY OTA USB SERIAL
  */
 
 #include <cstddef>
@@ -105,6 +112,10 @@ uint8_t errors_top_badge();
 uint8_t errors_take_toast();
 /* Hide current badges/toasts until they are raised again. */
 void errors_ack();
+
+/* Module switches (see above). */
+bool errors_module_ignored_for(uint8_t code);
+void errors_format_modules(char* out, std::size_t out_size);
 
 /* "active=03,30" style list into out. */
 void errors_format_active(char* out, std::size_t out_size);

@@ -97,3 +97,27 @@ TOAST and APP codes are events: they are logged at most once a minute per code.
 | BLE (app) | `ERRORS:CLEAR_LOG` | `OK:ERRORS_LOG_CLEARED` |
 | USB serial (Console / bench) | `FROST ERR LIST` / `ACK` / `CLEARLOG` | Same as the BLE commands, printed as `FROST_ERR: …` |
 | USB serial (bench) | `FROST ERR RAISE <n>` / `FROST ERR CLEAR <n>` | Raise or clear a code to test the screens. Health codes (E01–E06, E22, E30) are re-checked every 5 s, so a test raise of those is cleared again if the hardware is fine. |
+
+## Module switches (test boards)
+
+A test board may not have every part fitted. Switch the missing module off in the
+Console (Macros tab, "Hardware modules") and its errors are ignored: not raised, not
+shown, not logged. The setting is saved on the board (NVS key `frost_err/mod_off`) and
+logged at every boot as `FROST_ERR: Bench setting: MODULES off=...`.
+
+| Module | Codes ignored when off |
+|---|---|
+| SCALE | E01, E14, E30–E36 |
+| RTC | E02, E06, E07, E47 |
+| AUDIO (DFPlayer, speaker) | E03, E15 |
+| SD | E08 |
+| WIFI | E04, E42 |
+| BLE | E05, E40, E41, E44, E45, E46 |
+| IR | E10, E34 |
+| DISPLAY | E09, E29 |
+| OTA | E27, E28, E43 |
+| USB, SERIAL | none yet |
+
+Commands: serial `FROST MOD LIST | OFF <module> | ON <module> | ALL ON`;
+BLE `MODULES:GET | MODULES:OFF:<module> | MODULES:ON:<module>`.
+Turn every module back on (`FROST MOD ALL ON`) before a unit ships.

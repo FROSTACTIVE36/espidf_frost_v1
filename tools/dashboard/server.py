@@ -504,6 +504,10 @@ def act(name, body, board):
         return {"ok": True, "output": board.tune.save()}
     elif name == "tune_reset":
         return {"ok": True, "output": board.tune.reset(body.get("which"))}
+    elif name == "modules_list":
+        return {"ok": True, "output": board.tune.modules_list()}
+    elif name == "module_set":
+        return {"ok": True, "output": board.tune.module_set(body.get("name"), bool(body.get("on")))}
     elif name == "tune_test":
         return {"ok": True, "output": board.tune.test(body.get("cmd"))}
     elif name == "sysmon_on":

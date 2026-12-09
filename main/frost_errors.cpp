@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 #include <ctime>
 
 #include "esp_attr.h"
@@ -93,6 +94,105 @@ struct LogEntry
     uint8_t pad[3];
 };
 
+/* ------------------------------------------------------------------ module switches */
+
+struct ModuleDef
+{
+    const char* name;
+    const uint8_t* codes;
+    uint8_t count;
+};
+static constexpr uint8_t MOD_SCALE[] = {err::SCALE_FAIL, err::SCALE_OVERLOAD, err::BOTTLE_NOT_CALIBRATED,
+                                        err::CALIBRATION_FAILED, err::WEIGHT_NOT_SETTLED, err::BOTTLE_OUT_OF_RANGE,
+                                        err::DOCK_MISMATCH, err::TARE_DRIFT, err::WEIGHT_MOVING};
+static constexpr uint8_t MOD_RTC[] = {err::RTC_MISSING, err::RTC_TIME_INVALID, err::RTC_POWER_LOST, err::TIME_SYNC};
+static constexpr uint8_t MOD_AUDIO[] = {err::AUDIO_NO_REPLY, err::AUDIO_BUSY_STUCK};   // DFPlayer and speaker
+static constexpr uint8_t MOD_SD[] = {err::SD_CARD};
+static constexpr uint8_t MOD_WIFI[] = {err::WIFI_RADIO, err::WIFI_JOIN};
+static constexpr uint8_t MOD_BLE[] = {err::BT_RADIO, err::NOT_PAIRED, err::SYNC_FAILED, err::PROTOCOL_MISMATCH,
+                                      err::DEV_REFUSED, err::STATS_NOT_READY};
+static constexpr uint8_t MOD_IR[] = {err::IR_STUCK, err::DOCK_MISMATCH};
+static constexpr uint8_t MOD_DISPLAY[] = {err::DISPLAY_FAIL, err::ANIM_INVALID};
+static constexpr uint8_t MOD_OTA[] = {err::OTA_FAILED, err::OTA_ROLLED_BACK, err::OTA_SERVER};
+#define MOD(n, a) {n, a, static_cast<uint8_t>(sizeof(a))}
+static constexpr ModuleDef MODULES[] = {
+    MOD("SCALE", MOD_SCALE), MOD("RTC", MOD_RTC), MOD("AUDIO", MOD_AUDIO), MOD("SD", MOD_SD),
+    MOD("WIFI", MOD_WIFI), MOD("BLE", MOD_BLE), MOD("IR", MOD_IR), MOD("DISPLAY", MOD_DISPLAY),
+    MOD("OTA", MOD_OTA),
+    {"USB", nullptr, 0},      // no error codes today; kept so the switch exists when codes are added
+    {"SERIAL", nullptr, 0},
+};
+#undef MOD
+static constexpr int N_MODULES = sizeof(MODULES) / sizeof(MODULES[0]);
+static std::atomic<uint32_t> modules_off{0};   // bit i = MODULES[i] off
+static std::atomic<uint64_t> ignored_codes{0};
+
+static void rebuild_ignored()
+{
+    uint64_t bits = 0;
+    const uint32_t off = modules_off.load();
+    for (int i = 0; i < N_MODULES; ++i)
+        if (off & (1U << i))
+            for (int k = 0; k < MODULES[i].count; ++k) bits |= 1ULL << MODULES[i].codes[k];
+    ignored_codes.store(bits);
+    /* Drop what is showing now for those modules. */
+    active_bits.fetch_and(~bits);
+    acked_bits.fetch_and(~bits);
+    const uint8_t toast = pending_toast.load();
+    if (toast && (bits & (1ULL << toast))) pending_toast.store(0);
+}
+
+bool errors_module_ignored_for(uint8_t code)
+{
+    return code < 64 && (ignored_codes.load() & (1ULL << code));
+}
+
+static int module_index(const char* name)
+{
+    for (int i = 0; i < N_MODULES; ++i)
+        if (strcasecmp(name, MODULES[i].name) == 0) return i;
+    if (strcasecmp(name, "DFPLAYER") == 0 || strcasecmp(name, "DFMINI") == 0) return 2;   // aliases of AUDIO
+    if (strcasecmp(name, "BT") == 0) return 5;
+    return -1;
+}
+
+static void save_modules()
+{
+    nvs_handle_t h = 0;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u32(h, "mod_off", modules_off.load());
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void set_module(int index, bool on)
+{
+    const uint32_t bit = 1U << index;
+    if (on) modules_off.fetch_and(~bit);
+    else modules_off.fetch_or(bit);
+    rebuild_ignored();
+    save_modules();
+    ESP_LOGW(TAG, "Module %s %s: its errors are %s", MODULES[index].name, on ? "ON" : "OFF",
+             on ? "reported again" : "ignored");
+}
+
+void errors_format_modules(char* out, std::size_t out_size)
+{
+    std::size_t used = static_cast<std::size_t>(std::snprintf(out, out_size, "MODULES off="));
+    const uint32_t off = modules_off.load();
+    bool any = false;
+    for (int i = 0; i < N_MODULES && used < out_size; ++i)
+    {
+        if (!(off & (1U << i))) continue;
+        used += static_cast<std::size_t>(std::snprintf(out + used, out_size - used, "%s%s", any ? "," : "", MODULES[i].name));
+        any = true;
+    }
+    if (!any && used < out_size) used += static_cast<std::size_t>(std::snprintf(out + used, out_size - used, "none"));
+    if (used < out_size) used += static_cast<std::size_t>(std::snprintf(out + used, out_size - used, " all="));
+    for (int i = 0; i < N_MODULES && used < out_size; ++i)
+        used += static_cast<std::size_t>(std::snprintf(out + used, out_size - used, "%s%s", i ? "," : "", MODULES[i].name));
+}
+
 const ErrInfo* errors_info(uint8_t code)
 {
     for (int i = 0; i < N_CODES; ++i)
@@ -125,6 +225,17 @@ void errors_raise(uint8_t code, const char* detail)
     const ErrInfo* info = errors_info(code);
     if (!info || code >= 64) return;
     const uint64_t bit = 1ULL << code;
+    if (ignored_codes.load() & bit)
+    {
+        /* Module switched off in the Console: say so once a minute at most. */
+        const uint32_t t = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
+        bool say = false;
+        taskENTER_CRITICAL(&log_mux);
+        if (last_logged_s[code] == 0 || t - last_logged_s[code] >= 60) { last_logged_s[code] = t ? t : 1; say = true; }
+        taskEXIT_CRITICAL(&log_mux);
+        if (say) ESP_LOGI(TAG, "IGNORED E%02u %s (module off)%s%s", code, info->title, detail ? " | " : "", detail ? detail : "");
+        return;
+    }
     const uint64_t before = active_bits.fetch_or(bit);
     const bool fresh = !(before & bit);
     const uint32_t now_s = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
@@ -261,6 +372,26 @@ bool errors_handle_ble(const char* cmd, char* reply, std::size_t reply_size)
             format_log(reply + head, reply_size - static_cast<std::size_t>(head));
         return true;
     }
+    if (std::strncmp(cmd, "MODULES:", 8) == 0)
+    {
+        const char* a = cmd + 8;
+        if (std::strcmp(a, "GET") != 0)
+        {
+            const bool on = std::strncmp(a, "ON:", 3) == 0;
+            const bool off = std::strncmp(a, "OFF:", 4) == 0;
+            const int i = (on || off) ? module_index(a + (on ? 3 : 4)) : -1;
+            if (i < 0)
+            {
+                std::snprintf(reply, reply_size, "ERROR:MODULES_UNKNOWN");
+                return true;
+            }
+            set_module(i, on);
+        }
+        char m[200] = "";
+        errors_format_modules(m, sizeof(m));
+        std::snprintf(reply, reply_size, "OK:%s", m);
+        return true;
+    }
     if (std::strcmp(cmd, "ERRORS:ACK") == 0)
     {
         errors_ack();
@@ -276,8 +407,43 @@ bool errors_handle_ble(const char* cmd, char* reply, std::size_t reply_size)
     return false;
 }
 
+static bool handle_mod_line(const char* line)
+{
+    static const char PREFIX[] = "FROST MOD";
+    if (std::strncmp(line, PREFIX, sizeof(PREFIX) - 1) != 0) return false;
+    const char* arg = line + sizeof(PREFIX) - 1;
+    while (*arg == ' ') ++arg;
+    char out[240] = "";
+    if (std::strcmp(arg, "ALL ON") == 0)
+    {
+        modules_off.store(0);
+        rebuild_ignored();
+        save_modules();
+    }
+    else if (std::strncmp(arg, "OFF ", 4) == 0 || std::strncmp(arg, "ON ", 3) == 0)
+    {
+        const bool on = arg[1] == 'N';
+        const int i = module_index(arg + (on ? 3 : 4));
+        if (i < 0)
+        {
+            ESP_LOGW(TAG, "MODULES ERR unknown module '%s'", arg + (on ? 3 : 4));
+            return true;
+        }
+        set_module(i, on);
+    }
+    else if (std::strcmp(arg, "LIST") != 0 && *arg)
+    {
+        ESP_LOGW(TAG, "MODULES ERR usage: FROST MOD LIST | OFF <module> | ON <module> | ALL ON");
+        return true;
+    }
+    errors_format_modules(out, sizeof(out));
+    ESP_LOGI(TAG, "%s", out);
+    return true;
+}
+
 bool errors_handle_line(const char* line)
 {
+    if (handle_mod_line(line)) return true;
     static const char PREFIX[] = "FROST ERR";
     if (std::strncmp(line, PREFIX, sizeof(PREFIX) - 1) != 0) return false;
     const char* arg = line + sizeof(PREFIX) - 1;
@@ -325,6 +491,24 @@ static void stable_cb(void*)
 
 void errors_init()
 {
+    {
+        nvs_handle_t h = 0;
+        uint32_t off = 0;
+        if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK)
+        {
+            nvs_get_u32(h, "mod_off", &off);
+            nvs_close(h);
+        }
+        modules_off.store(off & ((1U << N_MODULES) - 1));
+        rebuild_ignored();
+        if (off)
+        {
+            char m[200] = "";
+            errors_format_modules(m, sizeof(m));
+            ESP_LOGW(TAG, "Bench setting: %s (errors from these are ignored)", m);
+        }
+    }
+
     if (noinit_magic != NOINIT_MAGIC)
     {
         noinit_magic = NOINIT_MAGIC;

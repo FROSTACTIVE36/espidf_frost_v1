@@ -26,6 +26,10 @@ TESTS = {
 }
 ALLOWED = {cmd for tests in TESTS.values() for _, cmd in tests}
 
+# Hardware module switches (FROST MOD ...): errors from an "off" module are ignored by the firmware.
+HW_MODULES = ["SCALE", "RTC", "AUDIO", "SD", "WIFI", "BLE", "IR", "DISPLAY", "OTA", "USB", "SERIAL"]
+MODS_RX = re.compile(r"MODULES off=(\S+)(?: all=(\S+))?")
+
 
 class Tune:
     def __init__(self, board):
@@ -36,6 +40,8 @@ class Tune:
         self.listed_at = None
         self.replies = []       # recent FROST_TUNE / FROST_EOL / FROST_ERR lines
         self._pending = {}      # key -> new items while a LIST is arriving
+        self.hw_off = None      # list of modules switched off, None until the board reports
+        self.hw_all = list(HW_MODULES)
 
     def on_line(self, line):
         tag = next((t for t in ("FROST_TUNE:", "FROST_EOL:", "FROST_ERR:") if t in line), None)
@@ -45,6 +51,11 @@ class Tune:
         if body.startswith(tag):  # some modules repeat their tag inside the message
             body = body[len(tag):].strip()
         with self.lock:
+            m = MODS_RX.search(body) if tag == "FROST_ERR:" else None
+            if m:
+                self.hw_off = [] if m.group(1) == "none" else m.group(1).split(",")
+                if m.group(2):
+                    self.hw_all = m.group(2).split(",")
             if tag == "FROST_TUNE:":
                 m = ITEM_RX.search(line)
                 if m:
@@ -97,6 +108,20 @@ class Tune:
         self.board.send_line("FROST TUNE LIST")
         return "Back to defaults: " + (which or "all values")
 
+    def modules_list(self):
+        self.board.send_line("FROST MOD LIST")
+        return "Asked the board which modules are off"
+
+    def module_set(self, name, on):
+        name = str(name or "").upper()
+        if name == "ALL" and on:
+            self.board.send_line("FROST MOD ALL ON")
+            return "All modules on: every error is reported again"
+        if name not in HW_MODULES:
+            raise ValueError("Unknown module")
+        self.board.send_line(f"FROST MOD {'ON' if on else 'OFF'} {name}")
+        return f"{name} {'on: its errors are reported' if on else 'off: its errors are ignored'} (saved on the board)"
+
     def test(self, cmd):
         if cmd not in ALLOWED:
             raise ValueError("Unknown test command")
@@ -107,6 +132,7 @@ class Tune:
         with self.lock:
             return {"items": [self.items[k] for k in self.order], "listed_at": self.listed_at,
                     "replies": list(self.replies), "tests": TESTS, "modules": MODULES,
+                    "hw_off": self.hw_off, "hw_all": self.hw_all,
                     "attached": bool(self.board.ser)}
 
 
