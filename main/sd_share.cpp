@@ -16,6 +16,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdmmc_cmd.h"
+#include "diskio_impl.h"
+#include "diskio_sdmmc.h"
 
 namespace
 {
@@ -37,6 +39,72 @@ constexpr uint32_t POWER_OFF_MS = 1000;       // supply off time
 constexpr uint32_t SD_POWER_SETTLE_MS = 250;  // after power returns, before mounting
 constexpr int MOUNT_ATTEMPTS = 3;
 constexpr spi_host_device_t SD_HOST = SPI3_HOST;  // the display uses SPI2_HOST
+constexpr int IO_ATTEMPTS = 5;
+
+/*
+ * Sector access with retries. On this board single SD commands fail now and
+ * then while Wi-Fi is busy (timeouts and garbled replies, seen on the bench);
+ * the next attempt works. The stock FATFS driver gives up on the first error,
+ * which spoils the open file, so this one is registered in its place.
+ */
+sdmmc_card_t* io_card = nullptr;
+unsigned io_retries = 0;
+
+DSTATUS io_init(BYTE) { return io_card ? 0 : STA_NOINIT; }
+DSTATUS io_status(BYTE) { return io_card ? 0 : STA_NOINIT; }
+
+template <typename Op>
+DRESULT with_retries(const char* what, uint32_t sector, unsigned count, Op op)
+{
+    for (int attempt = 1; attempt <= IO_ATTEMPTS; ++attempt)
+    {
+        const esp_err_t err = op();
+        if (err == ESP_OK)
+        {
+            if (attempt > 1) ESP_LOGW("SD_SHARE", "SD %s of sector %u+%u worked on attempt %d", what,
+                                      static_cast<unsigned>(sector), count, attempt);
+            return RES_OK;
+        }
+        ++io_retries;
+        vTaskDelay(pdMS_TO_TICKS(20 * attempt));
+        // A card that keeps failing has usually reset itself (supply dip): run the init sequence again.
+        if (attempt == 2 || attempt == 4)
+        {
+            const sdmmc_host_t host = io_card->host;  // sdmmc_card_init clears the card struct first
+            const esp_err_t re = sdmmc_card_init(&host, io_card);
+            ESP_LOGW("SD_SHARE", "SD card re-init after %s errors: %s", what, esp_err_to_name(re));
+        }
+    }
+    ESP_LOGE("SD_SHARE", "SD %s of sector %u+%u failed after %d attempts", what, static_cast<unsigned>(sector),
+             count, IO_ATTEMPTS);
+    return RES_ERROR;
+}
+
+DRESULT io_read(BYTE, BYTE* buff, uint32_t sector, unsigned count)
+{
+    if (!io_card) return RES_NOTRDY;
+    return with_retries("read", sector, count, [&] { return sdmmc_read_sectors(io_card, buff, sector, count); });
+}
+
+DRESULT io_write(BYTE, const BYTE* buff, uint32_t sector, unsigned count)
+{
+    if (!io_card) return RES_NOTRDY;
+    return with_retries("write", sector, count, [&] { return sdmmc_write_sectors(io_card, buff, sector, count); });
+}
+
+DRESULT io_ioctl(BYTE, BYTE cmd, void* buff)
+{
+    if (!io_card) return RES_NOTRDY;
+    switch (cmd)
+    {
+        case CTRL_SYNC: return RES_OK;
+        case GET_SECTOR_COUNT: *static_cast<DWORD*>(buff) = io_card->csd.capacity; return RES_OK;
+        case GET_SECTOR_SIZE: *static_cast<WORD*>(buff) = io_card->csd.sector_size; return RES_OK;
+        default: return RES_ERROR;
+    }
+}
+
+const ff_diskio_impl_t RETRY_IO = {io_init, io_status, io_read, io_write, io_ioctl};
 
 SdOwner owner = SdOwner::DFPLAYER;
 sdmmc_card_t* card = nullptr;
@@ -75,6 +143,9 @@ void release_bus()
     {
         esp_vfs_fat_sdcard_unmount(SD_SHARE_MOUNT, card);
         card = nullptr;
+        io_card = nullptr;
+        if (io_retries) ESP_LOGW(TAG, "SD commands retried %u time(s) this session", io_retries);
+        io_retries = 0;
     }
     if (bus_ready)
     {
@@ -147,6 +218,9 @@ esp_err_t sd_share_take_for_esp32()
         {
             ESP_LOGI(TAG, "SD card mounted (attempt %d): %s, %llu MB", attempt, card->cid.name,
                      static_cast<unsigned long long>(card->csd.capacity) * card->csd.sector_size / (1024ULL * 1024ULL));
+            io_card = card;
+            const BYTE pdrv = ff_diskio_get_pdrv_card(card);
+            if (pdrv != 0xFF) ff_diskio_register(pdrv, &RETRY_IO);
             mkdir(MP3_DIR, 0775);
             return ESP_OK;
         }

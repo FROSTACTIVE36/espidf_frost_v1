@@ -1053,6 +1053,39 @@ static const char* REMINDER_JSON = R"json(
  * Reminder trigger callback
  * ========================================================= */
 
+/* The config's "sound" for this reminder (a user upload, 1000..9999), 0 = built-in tone. */
+static uint16_t reminder_user_sound(ReminderType type, int item_index)
+{
+    switch (type)
+    {
+        case ReminderType::HYDRATION:
+        case ReminderType::STRETCH:
+        case ReminderType::EYE:
+        case ReminderType::WALK:
+        {
+            const ReminderConfig* c = reminder_engine_get_config(type);
+            return c ? c->sound : 0;
+        }
+        case ReminderType::MEDICATION:
+        {
+            const MedicationConfig* c = reminder_engine_get_medication_config();
+            return (c && item_index >= 0 && item_index < static_cast<int>(c->medicine_count)) ? c->medicines[item_index].sound : 0;
+        }
+        case ReminderType::CUSTOM:
+        {
+            const CustomReminderConfig* c = reminder_engine_get_custom_config();
+            return (c && item_index >= 0 && item_index < static_cast<int>(c->event_count)) ? c->events[item_index].sound : 0;
+        }
+        case ReminderType::BOTTLE_CLEAN:
+        {
+            const BottleCleanConfig* c = reminder_engine_get_bottle_clean_config();
+            return c ? c->sound : 0;
+        }
+        default:
+            return 0;
+    }
+}
+
 static void on_reminder_triggered(
     ReminderType type,
     int item_index,
@@ -1078,7 +1111,7 @@ static void on_reminder_triggered(
     }
     else
     {
-        audio_manager_play_reminder(type);
+        audio_manager_play_reminder_sound(type, reminder_user_sound(type, item_index));
     }
 
 #ifndef FROST_LEGACY_REMINDER_SCREENS
@@ -2478,7 +2511,7 @@ extern "C" void app_main()
 #else
             rtc_failures = rtc_good ? 0 : static_cast<uint8_t>(rtc_failures < FAIL_COUNT_CAP ? rtc_failures + 1 : FAIL_COUNT_CAP);
 #endif
-            const bool audio_good = dfplayer_is_healthy();
+            const bool audio_good = !dfplayer_card_available() || dfplayer_is_healthy();  // the card is with the ESP32 during audio upload
 #ifdef FROST_IGNORE_AUDIO_ERROR
             if (!audio_good) ESP_LOGW(TAG, "DFPlayer status query got no reply (ignored in this build)");
             audio_failures = 0;

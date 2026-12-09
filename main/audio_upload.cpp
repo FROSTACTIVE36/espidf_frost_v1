@@ -6,10 +6,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "esp_heap_caps.h"
+#include "esp_random.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -22,6 +24,7 @@
 #include "audio_manager.hpp"
 #include "dfplayer.hpp"
 #include "ota_manager.hpp"
+#include "wifi_manager.hpp"
 #include "sd_share.hpp"
 
 namespace
@@ -34,16 +37,24 @@ constexpr uint8_t AP_CHANNEL = 6;
 constexpr uint64_t IDLE_TIMEOUT_MS = 120000;     // stop 2 minutes after the last upload / start
 constexpr size_t MAX_FILE_BYTES = 16U * 1024U * 1024U;
 constexpr size_t CHUNK = 4096;
+constexpr int USER_TRACK_MIN = 1000;              // 1..999 are the built-in tones and prompts
+constexpr unsigned HOME_CONNECT_MS = 20000;
 
 enum class Request : uint8_t { NONE, START, STOP, LIST };
+enum class CardOp : uint8_t { NONE, TAKE, GIVE, DONE_OK, DONE_FAIL };
 
 std::atomic<Request> request{Request::NONE};
+std::atomic<uint8_t> wanted_mode{0};               // AudioUploadMode
+std::atomic<CardOp> card_op{CardOp::NONE};         // card hand-over, done by app_main's loop
+TaskHandle_t worker = nullptr;
+bool home_mode = false;                            // current session runs on the home Wi-Fi
+char token[33] = "";                               // per-session upload token
 std::atomic<bool> active{false};
 std::atomic<bool> receiving{false};
 std::atomic<uint64_t> last_activity_ms{0};
 
 portMUX_TYPE status_lock = portMUX_INITIALIZER_UNLOCKED;
-char status_text[96] = "AUDIO_UPLOAD_IDLE";
+char status_text[160] = "AUDIO_UPLOAD_IDLE";
 constexpr size_t TRACK_CACHE_SIZE = 50000;   // up to 9999 numbers, comma separated
 char empty_cache[1] = "";
 char* track_cache = empty_cache;               // PSRAM buffer once allocated
@@ -82,22 +93,39 @@ void set_status(const char* text)
 
 /* ------------------------------------------------------------------ HTTP */
 
-const char UPLOAD_PAGE[] = R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8">
+/* Served only on the FROST_Audio access point (WPA2), where the page may carry the token. */
+const char UPLOAD_PAGE_HEAD[] = R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>FROST audio upload</title>
 <style>body{font-family:sans-serif;max-width:420px;margin:24px auto;padding:0 16px}button{padding:8px 16px}</style>
 </head><body><h2>FROST: upload an MP3</h2>
-<p>Name the file with a four-digit track number, such as <b>0042.mp3</b>. One file at a time.</p>
-<form method="POST" action="/upload" enctype="multipart/form-data">
+<p>Name the file with a four-digit track number from <b>1000.mp3</b> to <b>9999.mp3</b>. One file at a time.</p>
+<form method="POST" action="/upload?token=)HTML";
+const char UPLOAD_PAGE_TAIL[] = R"HTML(" enctype="multipart/form-data">
 <input type="file" name="audio" accept=".mp3,audio/mpeg" required> <button type="submit">Upload</button>
 </form></body></html>)HTML";
 
+/* X-Frost-Token header or ?token= query must match this session's token. */
+bool token_ok(httpd_req_t* req)
+{
+    if (!token[0]) return false;
+    char given[40] = {};
+    if (httpd_req_get_hdr_value_str(req, "X-Frost-Token", given, sizeof(given)) == ESP_OK)
+        return std::strcmp(given, token) == 0;
+    char query[96] = {};
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "token", given, sizeof(given)) == ESP_OK)
+        return std::strcmp(given, token) == 0;
+    return false;
+}
+
+
 bool track_name_ok(const char* name, char* out8)
 {
-    // NNNN.mp3, 0001..9999, any case for ".mp3"
+    // NNNN.mp3, 1000..9999 (user range), any case for ".mp3"
     if (std::strlen(name) != 8 || strcasecmp(name + 4, ".mp3") != 0) return false;
     for (int i = 0; i < 4; ++i)
         if (!isdigit(static_cast<unsigned char>(name[i]))) return false;
-    if (std::strncmp(name, "0000", 4) == 0) return false;
+    if (std::atoi(name) < USER_TRACK_MIN) return false;
     std::memcpy(out8, name, 4);
     std::memcpy(out8 + 4, ".mp3", 5);
     return true;
@@ -114,26 +142,94 @@ esp_err_t send_text(httpd_req_t* req, const char* status, const char* text)
 esp_err_t root_handler(httpd_req_t* req)
 {
     last_activity_ms.store(now_ms());
+    if (home_mode) return send_text(req, "200 OK", "FROST audio upload: POST /upload with X-Frost-Token");
     httpd_resp_set_type(req, "text/html");
-    return httpd_resp_send(req, UPLOAD_PAGE, HTTPD_RESP_USE_STRLEN);
+    httpd_resp_sendstr_chunk(req, UPLOAD_PAGE_HEAD);
+    httpd_resp_sendstr_chunk(req, token);
+    httpd_resp_sendstr_chunk(req, UPLOAD_PAGE_TAIL);
+    return httpd_resp_sendstr_chunk(req, nullptr);
 }
 
 esp_err_t tracks_handler(httpd_req_t* req)
 {
     last_activity_ms.store(now_ms());
-    char list[1024];
-    sd_share_list_tracks(list, sizeof(list));
-    return send_text(req, "200 OK", list);
+    if (!token_ok(req)) return send_text(req, "403 Forbidden", "BAD_TOKEN");
+    refresh_cache();
+    return send_text(req, "200 OK", track_cache);
+}
+
+/* POST /delete?track=N (user range only). */
+esp_err_t delete_handler(httpd_req_t* req)
+{
+    last_activity_ms.store(now_ms());
+    if (!token_ok(req)) return send_text(req, "403 Forbidden", "BAD_TOKEN");
+    char query[96] = {}, track[8] = {};
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "track", track, sizeof(track)) != ESP_OK)
+        return send_text(req, "400 Bad Request", "track=N needed");
+    const int n = std::atoi(track);
+    const int rc = audio_upload_delete_track(n);
+    return rc == 0 ? send_text(req, "200 OK", "Deleted")
+                   : send_text(req, rc == 1 ? "404 Not Found" : "400 Bad Request", rc == 1 ? "NOT_FOUND" : "RANGE");
 }
 
 esp_err_t options_handler(httpd_req_t* req)
 {
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "POST, GET, OPTIONS");
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type, X-Frost-Token");
     httpd_resp_set_status(req, "204 No Content");
     return httpd_resp_send(req, nullptr, 0);
 }
+
+/*
+ * The upload is gathered in a PSRAM batch and written to the card while no
+ * network data is read: on this board SD writes fail while Wi-Fi is receiving
+ * (seen on the bench). Writes go out in 4 KB blocks from a DMA-capable buffer,
+ * so the SD driver needs no bounce buffer from the scarce internal RAM.
+ */
+constexpr size_t STAGE_SIZE = 4096;
+constexpr size_t BATCH_SIZE = 256U * 1024U;
+uint8_t* stage = nullptr;
+uint8_t* batch = nullptr;
+
+struct Sink
+{
+    int fd = -1;
+    size_t used = 0;
+    bool put(const char* data, size_t n)
+    {
+        while (n > 0)
+        {
+            const size_t k = std::min(n, BATCH_SIZE - used);
+            std::memcpy(batch + used, data, k);
+            used += k;
+            data += k;
+            n -= k;
+            if (used == BATCH_SIZE && !flush()) return false;
+        }
+        return true;
+    }
+    bool flush()
+    {
+        bool ok = true;
+        for (size_t off = 0; ok && off < used; off += STAGE_SIZE)
+        {
+            const size_t k = std::min(STAGE_SIZE, used - off);
+            std::memcpy(stage, batch + off, k);
+            ok = write(fd, stage, k) == static_cast<ssize_t>(k);
+        }
+        used = 0;
+        return ok;
+    }
+    bool close_file()
+    {
+        const bool ok = flush();
+        const bool closed = close(fd) == 0;
+        fd = -1;
+        return ok && closed;
+    }
+};
 
 /* Replace /mp3/NNNN.mp3 with the finished temporary file, keeping the old one until the rename works. */
 bool commit_file(const char* tmp_path, const char* final_path)
@@ -160,14 +256,16 @@ bool commit_file(const char* tmp_path, const char* final_path)
 esp_err_t upload_handler(httpd_req_t* req)
 {
     last_activity_ms.store(now_ms());
+    if (!token_ok(req)) return send_text(req, "403 Forbidden", "BAD_TOKEN");
     if (sd_share_owner() != SdOwner::ESP32) return send_text(req, "503 Service Unavailable", "SD card not ready");
     bool expected = false;
     if (!receiving.compare_exchange_strong(expected, true))
         return send_text(req, "409 Conflict", "Another upload is in progress");
     set_status("AUDIO_UPLOAD_BUSY");
 
-    auto fail = [&](const char* http_status, const char* reason, FILE* f, const char* tmp) {
-        if (f) fclose(f);
+    Sink sink;
+    auto fail = [&](const char* http_status, const char* reason, Sink* f, const char* tmp) {
+        if (f && f->fd >= 0) { close(f->fd); f->fd = -1; }
         if (tmp && tmp[0]) unlink(tmp);
         char line[96];
         std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_ERROR:%s", reason);
@@ -218,13 +316,13 @@ esp_err_t upload_handler(httpd_req_t* req)
     *hdr_end = '\0';
     char name8[9] = {};
     {
-        char query[32] = {}, track[8] = {};
-        // ?track=42 overrides the file name (app convenience).
+        char query[96] = {}, track[8] = {};
+        // ?track=1042 overrides the file name (app convenience).
         if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
             httpd_query_key_value(query, "track", track, sizeof(track)) == ESP_OK)
         {
             const int n = std::atoi(track);
-            if (n >= 1 && n <= 9999) std::snprintf(name8, sizeof(name8), "%04d.mp3", n);
+            if (n >= USER_TRACK_MIN && n <= 9999) std::snprintf(name8, sizeof(name8), "%04d.mp3", n);
         }
         const char* fn = std::strstr(buf, "filename=\"");
         if (!name8[0] && fn)
@@ -237,18 +335,29 @@ esp_err_t upload_handler(httpd_req_t* req)
             if (!track_name_ok(base ? base + 1 : given, name8)) name8[0] = '\0';
         }
     }
-    if (!name8[0]) return fail("400 Bad Request", "BAD_NAME use 0001.mp3 .. 9999.mp3", nullptr, nullptr);
+    if (!name8[0]) return fail("400 Bad Request", "BAD_NAME use 1000.mp3 .. 9999.mp3", nullptr, nullptr);
 
     char final_path[40], tmp_path[44];
     std::snprintf(final_path, sizeof(final_path), "%s/mp3/%s", SD_SHARE_MOUNT, name8);
     std::snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", final_path);
-    FILE* f = fopen(tmp_path, "wb");
-    if (!f) return fail("500 Internal Server Error", "SD_OPEN", nullptr, nullptr);
+    if (!stage || !batch) return fail("500 Internal Server Error", "NO_MEMORY", nullptr, nullptr);
+    sink.fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (sink.fd < 0) return fail("500 Internal Server Error", "SD_OPEN", nullptr, nullptr);
+    Sink* f = &sink;
 
     // Drop the headers; keep the body bytes already read.
     const size_t used = static_cast<size_t>(hdr_end + 4 - buf);
     std::memmove(buf, buf + used, have - used);
     have -= used;
+
+    // The DFPlayer plays MP3 only: the file must start with an ID3 tag or an MPEG audio frame.
+    while (have < 3 && fill()) {}
+    {
+        const auto* u = reinterpret_cast<const unsigned char*>(buf);
+        const bool id3 = have >= 3 && u[0] == 'I' && u[1] == 'D' && u[2] == '3';
+        const bool frame = have >= 2 && u[0] == 0xFF && (u[1] & 0xE0) == 0xE0;
+        if (!id3 && !frame) return fail("415 Unsupported Media Type", "NOT_MP3", f, tmp_path);
+    }
 
     // 2) Body: write everything before "\r\n--boundary"; keep bl-1 bytes back in case it straddles chunks.
     size_t written = 0;
@@ -259,7 +368,7 @@ esp_err_t upload_handler(httpd_req_t* req)
         if (hit)
         {
             const size_t n = static_cast<size_t>(static_cast<char*>(hit) - buf);
-            if (n && fwrite(buf, 1, n, f) != n) return fail("500 Internal Server Error", "SD_WRITE", f, tmp_path);
+            if (n && !sink.put(buf, n)) return fail("500 Internal Server Error", "SD_WRITE", f, tmp_path);
             written += n;
             found = true;
             break;
@@ -267,7 +376,7 @@ esp_err_t upload_handler(httpd_req_t* req)
         if (have > bl)
         {
             const size_t n = have - bl;
-            if (fwrite(buf, 1, n, f) != n) return fail("500 Internal Server Error", "SD_WRITE", f, tmp_path);
+            if (!sink.put(buf, n)) return fail("500 Internal Server Error", "SD_WRITE", f, tmp_path);
             written += n;
             std::memmove(buf, buf + n, bl);
             have = bl;
@@ -284,7 +393,7 @@ esp_err_t upload_handler(httpd_req_t* req)
         if (r > 0) remaining -= static_cast<size_t>(r);
     }
     if (!found || written == 0) return fail("400 Bad Request", "INCOMPLETE", f, tmp_path);
-    if (fclose(f) != 0) return fail("500 Internal Server Error", "SD_WRITE", nullptr, tmp_path);
+    if (!sink.close_file()) return fail("500 Internal Server Error", "SD_WRITE", nullptr, tmp_path);
     if (!commit_file(tmp_path, final_path)) return fail("500 Internal Server Error", "SD_RENAME", nullptr, tmp_path);
 
     char line[96];
@@ -301,6 +410,9 @@ esp_err_t upload_handler(httpd_req_t* req)
 
 bool start_server()
 {
+    if (!stage) stage = static_cast<uint8_t*>(heap_caps_aligned_alloc(4, STAGE_SIZE, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+    if (!batch) batch = static_cast<uint8_t*>(heap_caps_malloc(BATCH_SIZE, MALLOC_CAP_SPIRAM));
+    if (!stage || !batch) return false;
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.ctrl_port = 32790;   // OTA receive uses 8033
@@ -309,6 +421,7 @@ bool start_server()
     config.recv_wait_timeout = 15;
     config.send_wait_timeout = 15;
     config.lru_purge_enable = true;
+    config.uri_match_fn = httpd_uri_match_wildcard;
     if (httpd_start(&server, &config) != ESP_OK)
     {
         server = nullptr;
@@ -326,6 +439,10 @@ bool start_server()
     u.method = HTTP_POST;
     u.handler = upload_handler;
     httpd_register_uri_handler(server, &u);
+    u.uri = "/delete";
+    u.handler = delete_handler;
+    httpd_register_uri_handler(server, &u);
+    u.uri = "/*";
     u.method = HTTP_OPTIONS;
     u.handler = options_handler;
     httpd_register_uri_handler(server, &u);
@@ -360,19 +477,64 @@ void stop_ap()
 
 /* ------------------------------------------------------------------ steps */
 
-bool take_card()
+/* Card hand-over runs in app_main's loop (audio_upload_service), where the audio manager lives. */
+bool run_card_op(CardOp op)
 {
-    audio_manager_suspend_for_sd();
-    if (sd_share_take_for_esp32() == ESP_OK) return true;
-    sd_share_return_to_dfplayer();
-    audio_manager_resume_after_sd();
+    card_op.store(op);
+    for (int i = 0; i < 300; ++i)   // a hand-over takes 2..7 s
+    {
+        const CardOp now = card_op.load();
+        if (now == CardOp::DONE_OK || now == CardOp::DONE_FAIL)
+        {
+            card_op.store(CardOp::NONE);
+            return now == CardOp::DONE_OK;
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    ESP_LOGE(TAG, "Card hand-over timed out (main loop busy?)");
     return false;
 }
 
-void give_card_back()
+bool take_card() { return run_card_op(CardOp::TAKE); }
+void give_card_back() { run_card_op(CardOp::GIVE); }
+
+/* Main loop side of the hand-over. */
+void service_card_op()
 {
-    sd_share_return_to_dfplayer();
-    audio_manager_resume_after_sd();
+    const CardOp op = card_op.load();
+    if (op == CardOp::TAKE)
+    {
+        audio_manager_suspend_for_sd();
+        bool ok = sd_share_take_for_esp32() == ESP_OK;
+        if (!ok)
+        {
+            sd_share_return_to_dfplayer();
+            audio_manager_resume_after_sd();
+        }
+        card_op.store(ok ? CardOp::DONE_OK : CardOp::DONE_FAIL);
+    }
+    else if (op == CardOp::GIVE)
+    {
+        sd_share_return_to_dfplayer();
+        audio_manager_resume_after_sd();
+        card_op.store(CardOp::DONE_OK);
+    }
+}
+
+void new_token()
+{
+    uint8_t b[16];
+    esp_fill_random(b, sizeof(b));
+    for (size_t i = 0; i < sizeof(b); ++i) std::snprintf(token + i * 2, 3, "%02x", b[i]);
+}
+
+bool home_ip(char* out, size_t n)
+{
+    esp_netif_t* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t info = {};
+    if (!sta || esp_netif_get_ip_info(sta, &info) != ESP_OK || info.ip.addr == 0) return false;
+    std::snprintf(out, n, IPSTR, IP2STR(&info.ip));
+    return true;
 }
 
 void do_start()
@@ -386,30 +548,65 @@ void do_start()
     set_status("AUDIO_UPLOAD_STARTED");
     action_log_show_ota("Preparing audio upload", true);
     active.store(true);
+    new_token();
+
+    // 1) Network: the home Wi-Fi (same network as the phone), else the FROST_Audio access point.
+    const auto mode = static_cast<AudioUploadMode>(wanted_mode.load());
+    char ip[20] = "192.168.4.1";
+    home_mode = false;
+    if (mode != AudioUploadMode::ACCESS_POINT && wifi_manager_has_credentials())
+    {
+        action_log_show_ota("WiFi connecting...", true);
+        home_mode = wifi_manager_connect(HOME_CONNECT_MS) && home_ip(ip, sizeof(ip));
+        if (!home_mode) ESP_LOGW(TAG, "Home Wi-Fi not reachable");
+    }
+    if (!home_mode && mode == AudioUploadMode::HOME)
+    {
+        active.store(false);
+        set_status(wifi_manager_has_credentials() ? "AUDIO_UPLOAD_ERROR:HOME_WIFI" : "AUDIO_UPLOAD_ERROR:NO_WIFI_CREDENTIALS");
+        action_log_show_ota_result("Wi-Fi not connected", 3500);
+        return;
+    }
+    if (!home_mode && !start_ap())
+    {
+        stop_ap();
+        active.store(false);
+        set_status("AUDIO_UPLOAD_ERROR:WIFI_AP");
+        action_log_show_ota_result("Wi-Fi start failed", 3500);
+        return;
+    }
+
+    // 2) Card to the ESP32.
     if (!take_card())
     {
+        if (home_mode) wifi_manager_disconnect();
+        else stop_ap();
         active.store(false);
         set_status("AUDIO_UPLOAD_ERROR:SD_MOUNT");
         action_log_show_ota_result("SD card not found", 3500);
         return;
     }
     refresh_cache();
-    if (!start_ap() || !start_server())
+
+    // 3) HTTP server.
+    if (!start_server())
     {
-        if (server) httpd_stop(server);
-        server = nullptr;
-        stop_ap();
+        if (home_mode) wifi_manager_disconnect();
+        else stop_ap();
         give_card_back();
         active.store(false);
-        set_status("AUDIO_UPLOAD_ERROR:WIFI_AP");
-        action_log_show_ota_result("Wi-Fi start failed", 3500);
+        set_status("AUDIO_UPLOAD_ERROR:SERVER");
+        action_log_show_ota_result("Upload server failed", 3500);
         return;
     }
     last_activity_ms.store(now_ms());
-    char line[96];
-    std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_READY ssid=%s ip=192.168.4.1", AP_SSID);
+    char line[160];
+    if (home_mode)
+        std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_READY mode=home ip=%s port=80 token=%s", ip, token);
+    else
+        std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_READY mode=ap ssid=%s ip=%s port=80 token=%s", AP_SSID, ip, token);
     set_status(line);
-    action_log_show_ota("Wi-Fi FROST_Audio: send file", true);
+    action_log_show_ota(home_mode ? "Ready: send audio from the app" : "Wi-Fi FROST_Audio: send file", true);
 }
 
 void do_stop(const char* why)
@@ -420,7 +617,10 @@ void do_stop(const char* why)
     for (int i = 0; i < 300 && receiving.load(); ++i) vTaskDelay(pdMS_TO_TICKS(100));
     if (server) httpd_stop(server);
     server = nullptr;
-    stop_ap();
+    token[0] = '\0';
+    if (home_mode) wifi_manager_disconnect();   // as after OTA: Wi-Fi is only up while needed
+    else stop_ap();
+    home_mode = false;
     if (sd_share_owner() == SdOwner::ESP32) refresh_cache();
     give_card_back();
     active.store(false);
@@ -444,20 +644,59 @@ void do_list()
     std::snprintf(line, sizeof(line), "TRACKS_READY count=%u", static_cast<unsigned>(std::count(track_cache, track_cache + std::strlen(track_cache), ',') + (track_cache[0] ? 1 : 0)));
     set_status(line);
 }
+void worker_task(void*)
+{
+    while (true)
+    {
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+        const Request r = request.exchange(Request::NONE);
+        if (r == Request::START) do_start();
+        else if (r == Request::STOP) do_stop("app request");
+        else if (r == Request::LIST && !active.load()) do_list();
+
+        if (active.load() && !receiving.load() && now_ms() - last_activity_ms.load() >= IDLE_TIMEOUT_MS)
+            do_stop("2 min without an upload");
+    }
+}
+
+bool post(Request r)
+{
+    if (!worker && xTaskCreatePinnedToCore(worker_task, "audio_upload", 6144, nullptr, 4, &worker, 0) != pdPASS)
+    {
+        worker = nullptr;
+        return false;
+    }
+    request.store(r);
+    xTaskNotifyGive(worker);
+    return true;
+}
 } // namespace
 
-bool audio_upload_request_start()
+bool audio_upload_request_start(AudioUploadMode mode)
 {
     if (active.load()) return true;
-    Request expected = Request::NONE;
-    return request.compare_exchange_strong(expected, Request::START);
+    if (request.load() != Request::NONE) return false;
+    wanted_mode.store(static_cast<uint8_t>(mode));
+    return post(Request::START);
+}
+
+int audio_upload_delete_track(int n)
+{
+    if (n < USER_TRACK_MIN || n > 9999) return 2;
+    if (!active.load() || sd_share_owner() != SdOwner::ESP32 || receiving.load()) return 3;
+    char path[40];
+    std::snprintf(path, sizeof(path), "%s/mp3/%04d.mp3", SD_SHARE_MOUNT, n);
+    if (unlink(path) != 0) return 1;
+    track_cache_valid = false;
+    last_activity_ms.store(now_ms());
+    ESP_LOGI(TAG, "Deleted %s", path);
+    return 0;
 }
 
 bool audio_upload_request_stop()
 {
     if (!active.load()) return false;
-    request.store(Request::STOP);
-    return true;
+    return post(Request::STOP);
 }
 
 bool audio_upload_is_active()
@@ -467,13 +706,7 @@ bool audio_upload_is_active()
 
 void audio_upload_service()
 {
-    const Request r = request.exchange(Request::NONE);
-    if (r == Request::START) do_start();
-    else if (r == Request::STOP) do_stop("app request");
-    else if (r == Request::LIST && !active.load()) do_list();
-
-    if (active.load() && !receiving.load() && now_ms() - last_activity_ms.load() >= IDLE_TIMEOUT_MS)
-        do_stop("2 min without an upload");
+    service_card_op();
 }
 
 void audio_upload_get_status(char* out, size_t out_size)
@@ -515,8 +748,7 @@ void audio_upload_list_tracks(char* out, size_t out_size, int first)
         }
         return;
     }
-    // Not known yet: scan on the main loop; the app reads AUDIO:UPLOAD_STATUS, then asks again.
-    Request expected = Request::NONE;
-    request.compare_exchange_strong(expected, Request::LIST);
+    // Not known yet: scan in the background; the app reads AUDIO:UPLOAD_STATUS, then asks again.
+    if (request.load() == Request::NONE) post(Request::LIST);
     std::snprintf(out, out_size, "AUDIO_TRACKS_SCANNING");
 }

@@ -153,6 +153,7 @@ struct VoicePrompt
     bool restart_background = false;
     uint8_t folder = 0;
     uint16_t track = 0;
+    uint16_t user_track = 0;   // a user sound (/mp3/1000..9999); track is then the built-in fallback
     int64_t command_ms = 0;
 };
 
@@ -350,6 +351,33 @@ void start_voice_prompt(uint8_t folder, uint16_t track, bool is_test)
 }
 
 /*
+ * A user sound (audio upload) in place of a reminder tone. Plays like a voice
+ * prompt: it replaces background music, which restarts after it, and when the
+ * file does not start (not on the card) the built-in tone plays instead.
+ */
+void start_user_prompt(uint16_t user_track, uint16_t fallback_track)
+{
+    const bool interrupts_music =
+        background_mode != AudioBackgroundMode::NONE ||
+        (prompt.active && prompt.restart_background);
+
+    ESP_LOGI(TAG, "User sound /mp3/%04u.mp3 (built-in fallback %u)", static_cast<unsigned>(user_track),
+             static_cast<unsigned>(fallback_track));
+
+    prompt = {};
+    prompt.active = true;
+    prompt.restart_background = interrupts_music;
+    prompt.track = fallback_track;
+    prompt.user_track = user_track;
+    prompt.command_ms = now_ms();
+
+    if (dfplayer_play_track(user_track) != ESP_OK)
+    {
+        prompt.command_ms -= 1500;
+    }
+}
+
+/*
  * Every announcement and prompt goes through here.
  * voice 0: exactly the original behaviour (advert over music, else /mp3).
  */
@@ -435,13 +463,21 @@ bool update_voice_prompt()
         }
         else if (!prompt.fell_back)
         {
-            ESP_LOGW(
-                TAG,
-                "Voice file /%02u/%03u.mp3 did not start; playing /mp3/%04u.mp3 instead",
-                static_cast<unsigned>(prompt.folder),
-                static_cast<unsigned>(prompt.track),
-                static_cast<unsigned>(prompt.track)
-            );
+            if (prompt.user_track != 0)
+            {
+                ESP_LOGW(TAG, "User sound /mp3/%04u.mp3 did not start (not on the card?); playing tone %u instead",
+                         static_cast<unsigned>(prompt.user_track), static_cast<unsigned>(prompt.track));
+            }
+            else
+            {
+                ESP_LOGW(
+                    TAG,
+                    "Voice file /%02u/%03u.mp3 did not start; playing /mp3/%04u.mp3 instead",
+                    static_cast<unsigned>(prompt.folder),
+                    static_cast<unsigned>(prompt.track),
+                    static_cast<unsigned>(prompt.track)
+                );
+            }
 
             prompt.fell_back = true;
             prompt.command_ms = current_ms;
@@ -1248,6 +1284,16 @@ void audio_manager_play_reminder(ReminderType type)
     }
 
     play_announcement(track, true);
+}
+
+void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound)
+{
+    if (sound >= 1000 && sound <= 9999)
+    {
+        start_user_prompt(sound, reminder_track(type));
+        return;
+    }
+    audio_manager_play_reminder(type);
 }
 
 void audio_manager_set_dock_state(bool docked)

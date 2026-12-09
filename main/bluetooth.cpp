@@ -1039,9 +1039,14 @@ static bool process_ble_command(
      * access point, POSTs NNNN.mp3 files to http://192.168.4.1/upload and polls
      * AUDIO:UPLOAD_STATUS for AUDIO_UPLOAD_READY / AUDIO_UPLOAD_OK:NNNN.mp3.
      */
-    if (strcmp(command, "AUDIO:UPLOAD_START") == 0)
+    if (strcmp(command, "AUDIO:UPLOAD_START") == 0 || strcmp(command, "AUDIO:UPLOAD_START:HOME") == 0 ||
+        strcmp(command, "AUDIO:UPLOAD_START:AP") == 0)
     {
-        const bool queued = audio_upload_request_start();
+        // Default: home Wi-Fi (same network as the phone), FROST_Audio access point when it fails.
+        const AudioUploadMode mode = strcmp(command, "AUDIO:UPLOAD_START:HOME") == 0 ? AudioUploadMode::HOME
+                                     : strcmp(command, "AUDIO:UPLOAD_START:AP") == 0 ? AudioUploadMode::ACCESS_POINT
+                                                                                      : AudioUploadMode::AUTO;
+        const bool queued = audio_upload_request_start(mode);
         set_ble_status(queued ? "AUDIO_UPLOAD_STARTED" : "AUDIO_UPLOAD_ERROR:BUSY");
         return queued;
     }
@@ -1053,9 +1058,21 @@ static bool process_ble_command(
         return true;
     }
 
+    if (strncmp(command, "AUDIO:DELETE:", 13) == 0)
+    {
+        const int track = atoi(command + 13);
+        const int rc = audio_upload_delete_track(track);
+        char response[48] = {};
+        std::snprintf(response, sizeof(response), "%s:%d",
+                      rc == 0 ? "OK:AUDIO_DELETED" : rc == 1 ? "ERROR:AUDIO_NOT_FOUND"
+                      : rc == 2 ? "ERROR:AUDIO_TRACK_RANGE" : "ERROR:AUDIO_UPLOAD_NOT_ACTIVE", track);
+        set_ble_status(response);
+        return rc == 0;
+    }
+
     if (strcmp(command, "AUDIO:UPLOAD_STATUS") == 0)
     {
-        char response[96] = {};
+        char response[160] = {};
         audio_upload_get_status(response, sizeof(response));
         set_ble_status(response);
         return true;

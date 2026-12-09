@@ -55,6 +55,9 @@ struct ReminderConfig
 
     ReminderTime absolute_times[MAX_ABSOLUTE_TIMES] = {};
     std::size_t absolute_time_count = 0;
+
+    // User sound: /mp3/NNNN.mp3 uploaded by the app (1000..9999), 0 = built-in tone.
+    uint16_t sound = 0;
 };
 
 struct MeditationWindow
@@ -73,6 +76,7 @@ struct MeditationConfig
     ReminderDate end_date = {};
     MeditationWindow times[MAX_ABSOLUTE_TIMES] = {};
     std::size_t time_count = 0;
+    // Meditation music (e.g. an uploaded OM mantra) is set with audio.meditation.tracks.
 };
 
 struct MedicationItem
@@ -89,6 +93,9 @@ struct MedicationItem
 
     ReminderTime doses[MAX_DOSES_PER_MEDICINE] = {};
     std::size_t dose_count = 0;
+
+    // User sound: /mp3/NNNN.mp3 uploaded by the app (1000..9999), 0 = built-in tone.
+    uint16_t sound = 0;
 
     /*
      * Label drawing configuration.
@@ -140,6 +147,9 @@ struct CustomEvent
     ReminderTime times[MAX_ABSOLUTE_TIMES] = {};
     std::size_t time_count = 0;
 
+    // User sound: /mp3/NNNN.mp3 uploaded by the app (1000..9999), 0 = built-in tone.
+    uint16_t sound = 0;
+
     int16_t text_x = 120;
     int16_t text_y = 160;
     uint8_t text_size = 1;
@@ -169,6 +179,9 @@ struct BottleCleanConfig
     ReminderTime time = {9, 0};
     uint32_t display_ms = 15000;
     bool require_ack = true;
+
+    // User sound: /mp3/NNNN.mp3 uploaded by the app (1000..9999), 0 = built-in tone.
+    uint16_t sound = 0;
 };
 
 struct ActiveReminder

@@ -17,9 +17,17 @@
  */
 
 #include <cstddef>
+#include <cstdint>
+
+enum class AudioUploadMode : uint8_t
+{
+    AUTO,          // home Wi-Fi when it connects, else the FROST_Audio access point
+    HOME,          // home Wi-Fi only (same network as the phone)
+    ACCESS_POINT,  // FROST_Audio access point only
+};
 
 /* From BLE (any task): queue a start / stop. False when not possible right now. */
-bool audio_upload_request_start();
+bool audio_upload_request_start(AudioUploadMode mode = AudioUploadMode::AUTO);
 bool audio_upload_request_stop();
 
 /* From app_main's loop: performs queued starts/stops and the idle timeout. */
@@ -35,6 +43,10 @@ bool audio_upload_is_active();
  *   AUDIO_UPLOAD_STOPPED, AUDIO_UPLOAD_ERROR:<reason>
  */
 void audio_upload_get_status(char* out, size_t out_size);
+
+/* Delete /mp3/NNNN.mp3 (1000..9999) while the upload mode has the card.
+ * 0 = deleted, 1 = not found, 2 = outside the user range, 3 = upload mode not active / busy. */
+int audio_upload_delete_track(int n);
 
 /* Comma-separated track numbers on the card (only while the upload mode is active). */
 void audio_upload_list_tracks(char* out, size_t out_size, int first = 1);

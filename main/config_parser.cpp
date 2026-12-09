@@ -36,6 +36,15 @@ static bool set_error(
     return false;
 }
 
+/* "sound": user track 1000..9999 (audio upload), anything else = built-in tone. */
+static uint16_t get_sound(const cJSON* object)
+{
+    const cJSON* item = cJSON_GetObjectItemCaseSensitive(object, "sound");
+    if (!cJSON_IsNumber(item)) return 0;
+    const int v = item->valueint;
+    return (v >= 1000 && v <= 9999) ? static_cast<uint16_t>(v) : 0;
+}
+
 static bool get_bool(
     const cJSON* object,
     const char* name,
@@ -395,6 +404,7 @@ static ReminderConfig parse_standard_config(const cJSON* reminder_json)
     config.display_ms = static_cast<uint32_t>(
         get_int(reminder_json, "display_ms", 10000));
     config.require_ack = get_bool(reminder_json, "require_ack", true);
+    config.sound = get_sound(reminder_json);
     config.day_mask = parse_day_mask(reminder_json, "days");
     const bool valid_range = parse_date_range(
         reminder_json, config.start_date, config.end_date);
@@ -432,6 +442,7 @@ static BottleCleanConfig parse_bottle_clean_config(
     config.display_ms = static_cast<uint32_t>(display_ms);
 
     config.require_ack = get_bool(bottle_clean_json, "require_ack", true);
+    config.sound = get_sound(bottle_clean_json);
     if (!valid_range || !valid_time)
     {
         config.enabled = false;
@@ -598,6 +609,7 @@ static MedicationConfig parse_medication_config(
                 "Medication"
             )
         );
+        medicine.sound = get_sound(medicine_json);
 
         parse_date_string(
             get_string(
@@ -820,6 +832,7 @@ const cJSON* events =
                 "Reminder"
             )
         );
+        event.sound = get_sound(event_json);
 
         event.day_mask = parse_day_mask(event_json, "days");
         const bool valid_range = parse_date_range(
