@@ -42,6 +42,8 @@
 #include "user_statistics.hpp"
 #include "statistics_history.hpp"
 #include "wifi_manager.hpp"
+#include "audio_upload.hpp"
+#include "dfplayer.hpp"
 #include "aura_ui.hpp"
 #include "ota_manager.hpp"
 #include "demo_mode.hpp"
@@ -215,7 +217,7 @@ static portMUX_TYPE json_worker_lock = portMUX_INITIALIZER_UNLOCKED;
  * Status returned when characteristic is read
  * ========================================================= */
 
-static char last_ble_status[128] =
+static char last_ble_status[512] =   // 512 = longest ATT value (AUDIO:LIST_TRACKS)
     "FROST_BLE_READY";
 
 
@@ -1028,6 +1030,83 @@ static bool process_ble_command(
     {
         char response[128] = {};
         wifi_manager_get_status(response, sizeof(response));
+        set_ble_status(response);
+        return true;
+    }
+
+    /*
+     * Audio upload (shared SD card, audio_upload.hpp): the app starts the FROST_Audio
+     * access point, POSTs NNNN.mp3 files to http://192.168.4.1/upload and polls
+     * AUDIO:UPLOAD_STATUS for AUDIO_UPLOAD_READY / AUDIO_UPLOAD_OK:NNNN.mp3.
+     */
+    if (strcmp(command, "AUDIO:UPLOAD_START") == 0)
+    {
+        const bool queued = audio_upload_request_start();
+        set_ble_status(queued ? "AUDIO_UPLOAD_STARTED" : "AUDIO_UPLOAD_ERROR:BUSY");
+        return queued;
+    }
+
+    if (strcmp(command, "AUDIO:UPLOAD_STOP") == 0)
+    {
+        const bool queued = audio_upload_request_stop();
+        set_ble_status(queued ? "AUDIO_UPLOAD_STOPPING" : "AUDIO_UPLOAD_STOPPED");
+        return true;
+    }
+
+    if (strcmp(command, "AUDIO:UPLOAD_STATUS") == 0)
+    {
+        char response[96] = {};
+        audio_upload_get_status(response, sizeof(response));
+        set_ble_status(response);
+        return true;
+    }
+
+    // AUDIO:PLAY:<n> plays /mp3/NNNN.mp3 (an uploaded file); AUDIO:STOP stops it.
+    if (strncmp(command, "AUDIO:PLAY:", 11) == 0)
+    {
+        const int track = atoi(command + 11);
+        if (track < 1 || track > 9999)
+        {
+            set_ble_status("ERROR:AUDIO_TRACK_RANGE");
+            return false;
+        }
+        if (audio_upload_is_active() || !dfplayer_card_available())
+        {
+            set_ble_status("ERROR:AUDIO_UPLOAD_ACTIVE");
+            return false;
+        }
+        const bool ok = dfplayer_play_track(static_cast<uint16_t>(track)) == ESP_OK;
+        char response[40] = {};
+        std::snprintf(response, sizeof(response), ok ? "OK:AUDIO_PLAY:%d" : "ERROR:AUDIO_PLAY:%d", track);
+        set_ble_status(response);
+        return ok;
+    }
+
+    if (strcmp(command, "AUDIO:STOP") == 0)
+    {
+        dfplayer_stop();
+        set_ble_status("OK:AUDIO_STOP");
+        return true;
+    }
+
+    if (strcmp(command, "AUDIO:GET_DEVICE_ID") == 0)
+    {
+        uint8_t mac[6] = {};
+        esp_read_mac(mac, ESP_MAC_BT);
+        char response[40] = {};
+        std::snprintf(response, sizeof(response), "DEVICE_ID:%02X%02X%02X%02X%02X%02X",
+                      mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        set_ble_status(response);
+        return true;
+    }
+
+    if (strcmp(command, "AUDIO:LIST_TRACKS") == 0 || strncmp(command, "AUDIO:LIST_TRACKS:", 18) == 0)
+    {
+        // AUDIO:LIST_TRACKS[:<first>] -> TRACKS:1,2,7 (tracks >= first); a reply ending in ",+"
+        // was cut at 512 bytes: ask again from the last number + 1.
+        const int first = command[17] == ':' ? atoi(command + 18) : 1;
+        static char response[500];
+        audio_upload_list_tracks(response, sizeof(response), first);
         set_ble_status(response);
         return true;
     }

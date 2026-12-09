@@ -14,6 +14,14 @@ esp_err_t dfplayer_pause();
 esp_err_t dfplayer_resume();
 esp_err_t dfplayer_stop();
 
+/*
+ * Shared SD card: while the ESP32 owns the card (audio upload) play commands are
+ * refused, and after the card comes back the module is re-initialised.
+ */
+void dfplayer_set_card_available(bool available);
+bool dfplayer_card_available();
+esp_err_t dfplayer_reconnect(uint8_t volume);
+
 bool dfplayer_is_playing();
 void dfplayer_update();
 bool dfplayer_is_healthy();

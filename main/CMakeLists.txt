@@ -39,6 +39,8 @@ idf_component_register(
         "sys_monitor.cpp"
         "frost_errors.cpp"
         "frost_tune.cpp"
+        "sd_share.cpp"
+        "audio_upload.cpp"
 
     INCLUDE_DIRS
         "."
@@ -64,6 +66,10 @@ idf_component_register(
 
     REQUIRES
         esp_driver_spi
+        esp_driver_sdspi
+        esp_http_server
+        fatfs
+        sdmmc
         esp_driver_uart
         esp_lcd
         esp_timer

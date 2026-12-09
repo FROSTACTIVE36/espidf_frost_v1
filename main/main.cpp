@@ -29,6 +29,8 @@
 #include "rtc_ds3231.hpp"
 #include "configuration_storage.hpp"
 #include "scale.hpp"
+#include "sd_share.hpp"
+#include "audio_upload.hpp"
 #include "dfplayer.hpp"
 #include "bottle_calibration.hpp"
 #include "consumption_tracker.hpp"
@@ -2151,6 +2153,9 @@ extern "C" void app_main()
 
     /* Error codes (docs/ERROR_CODES.md): reset reason, crash loop, rollback. */
     errors_init();
+
+    /* Shared SD card board: SD/DFPlayer supply on, card lines on the DFPlayer. */
+    sd_share_board_init();
     if (nvs_was_erased) errors_raise(err::NVS_ERASED, "NVS erased at boot");
 #if CONFIG_SPIRAM
     if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0) errors_raise(err::PSRAM_FAIL, "PSRAM not found");
@@ -2489,6 +2494,10 @@ extern "C" void app_main()
                 else last_idle_display_ms = 0;
             }
         }
+        /* Audio upload (BLE AUDIO:UPLOAD_*): card hand-over and the 2-minute idle stop.
+         * Runs before the service-error gate so uploads work on a board with a fault screen. */
+        audio_upload_service();
+
         if (service_error != 0 && !service_bypass_active(check_ms))
         {
             // Hardware recovery is checked above; no other screen may replace this one.

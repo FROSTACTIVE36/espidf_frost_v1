@@ -13,8 +13,9 @@
 namespace
 {
 constexpr uart_port_t UART_PORT = UART_NUM_1;
-constexpr gpio_num_t TX_PIN = GPIO_NUM_17;
-constexpr gpio_num_t RX_PIN = GPIO_NUM_18;
+// Schematic: ESP32 IO18 -> DFPlayer RX, DFPlayer TX -> ESP32 IO17 (as in the hardware team's sketch).
+constexpr gpio_num_t TX_PIN = GPIO_NUM_18;
+constexpr gpio_num_t RX_PIN = GPIO_NUM_17;
 constexpr gpio_num_t BUSY_PIN = GPIO_NUM_14;
 constexpr int BAUD_RATE = 9600;
 constexpr int RX_BUFFER_SIZE = 512;
@@ -34,6 +35,7 @@ constexpr uint16_t DEVICE_TF_CARD = 0x0002;
 
 const char* TAG = "DFPLAYER";
 bool initialized = false;
+volatile bool card_available = true;   // false while the ESP32 owns the shared SD card
 
 uint16_t checksum(
     uint8_t command,
@@ -55,6 +57,13 @@ esp_err_t send_command(
     uint8_t command,
     uint16_t parameter)
 {
+    if (!card_available && (command == CMD_PLAY_TRACK || command == CMD_PLAY_FOLDER_TRACK ||
+                            command == CMD_ADVERTISE || command == CMD_RESUME))
+    {
+        ESP_LOGW(TAG, "Command 0x%02X skipped: SD card is with the ESP32 (audio upload)", command);
+        return ESP_ERR_INVALID_STATE;
+    }
+
     if (!initialized && command != CMD_SELECT_DEVICE)
     {
         ESP_LOGW(TAG, "Command 0x%02X sent before initialization", command);
@@ -223,6 +232,43 @@ esp_err_t dfplayer_init(uint8_t volume)
     );
 
     return ESP_OK;
+}
+
+void dfplayer_set_card_available(bool available)
+{
+    card_available = available;
+}
+
+bool dfplayer_card_available()
+{
+    return card_available;
+}
+
+esp_err_t dfplayer_reconnect(uint8_t volume)
+{
+    if (!initialized) return dfplayer_init(volume);
+    // After a supply reset the module reports 0x3F within ~0.5-3 s (more with many files).
+    uart_flush_input(UART_PORT);
+    const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(5000);
+    bool online = false;
+    uint8_t frame[10] = {};
+    size_t used = 0;
+    while (!online && static_cast<int32_t>(deadline - xTaskGetTickCount()) > 0)
+    {
+        uint8_t byte = 0;
+        if (uart_read_bytes(UART_PORT, &byte, 1, pdMS_TO_TICKS(50)) != 1) continue;
+        if (used == 0 && byte != 0x7E) continue;
+        frame[used++] = byte;
+        if (used < sizeof(frame)) continue;
+        online = frame[3] == 0x3F || frame[3] == 0x3A;
+        used = 0;
+    }
+    ESP_LOGI(TAG, "Reconnect after SD hand-back: %s", online ? "module online" : "no power-on frame, continuing");
+    vTaskDelay(pdMS_TO_TICKS(200));
+    send_command(CMD_SELECT_DEVICE, DEVICE_TF_CARD);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    card_available = true;
+    return dfplayer_set_volume(volume);
 }
 
 esp_err_t dfplayer_set_volume(uint8_t volume)

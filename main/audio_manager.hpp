@@ -68,6 +68,11 @@ uint8_t audio_manager_get_volume();
 void audio_manager_start_pomodoro();
 void audio_manager_start_pomodoro_focus();
 void audio_manager_start_pomodoro_break();
+/* Shared SD card (audio upload): stop all sound and refuse play commands until resumed. */
+void audio_manager_suspend_for_sd();
+/* Card is back on the DFPlayer: re-initialise the module and allow sound again. */
+void audio_manager_resume_after_sd();
+
 void audio_manager_stop_pomodoro();
 
 void audio_manager_start_meditation();

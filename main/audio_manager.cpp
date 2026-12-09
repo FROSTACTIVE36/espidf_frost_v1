@@ -13,6 +13,8 @@
 #include "dfplayer.hpp"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs.h"
 
 namespace
@@ -818,6 +820,27 @@ void stop_background(AudioBackgroundMode mode)
     dfplayer_stop();
     ESP_LOGI(TAG, "Background playback stopped");
 }
+}
+
+void audio_manager_suspend_for_sd()
+{
+    background_mode = AudioBackgroundMode::NONE;
+    mode_before_meditation = AudioBackgroundMode::NONE;
+    playlist_index = 0;
+    reset_track_detection();
+    reset_announcement_detection();
+    healing_paused_for_undock = false;
+    prompt = {};
+    dfplayer_stop();
+    vTaskDelay(pdMS_TO_TICKS(100));   // let the module release the card
+    dfplayer_set_card_available(false);
+    ESP_LOGI(TAG, "Audio suspended: SD card goes to the ESP32");
+}
+
+void audio_manager_resume_after_sd()
+{
+    dfplayer_reconnect(audio_config.volume);
+    ESP_LOGI(TAG, "Audio resumed: SD card is back on the DFPlayer");
 }
 
 esp_err_t audio_manager_init()
