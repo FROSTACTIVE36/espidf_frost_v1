@@ -584,6 +584,14 @@ void consumption_tracker_set_docked(bool new_docked)
     }
 }
 
+/* True when the dock has been empty long enough for the next zero check. */
+static bool autozero_due(uint64_t current)
+{
+    return state == TrackerState::IDLE && dock_state_known && !docked && undocked_since_ms != 0 &&
+           current - undocked_since_ms >= AUTOZERO_WAIT_MS &&
+           (last_autozero_ms == 0 || current - last_autozero_ms >= AUTOZERO_REPEAT_MS);
+}
+
 void consumption_tracker_update()
 {
     if (!initialized || !tracking_enabled)
@@ -609,9 +617,7 @@ void consumption_tracker_update()
     }
 
     /* Empty dock for a while: check the zero point (auto-zero, E35). */
-    if (state == TrackerState::IDLE && dock_state_known && !docked && undocked_since_ms != 0 &&
-        current - undocked_since_ms >= AUTOZERO_WAIT_MS &&
-        (last_autozero_ms == 0 || current - last_autozero_ms >= AUTOZERO_REPEAT_MS))
+    if (autozero_due(current))
     {
         state = TrackerState::ZEROING;
         measuring_started_ms = current;
@@ -705,9 +711,13 @@ bool consumption_tracker_is_busy()
         return false;
     }
 
+    // The main loop services the tracker only on IR activity or while this is true, so an
+    // empty-dock zero check (ZEROING) must count as busy too, or it would never run.
     return
         state == TrackerState::SETTLING ||
-        state == TrackerState::MEASURING;
+        state == TrackerState::MEASURING ||
+        state == TrackerState::ZEROING ||
+        autozero_due(now_ms());
 }
 
 bool consumption_tracker_screen_active()
