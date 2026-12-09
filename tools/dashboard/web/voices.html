@@ -145,6 +145,53 @@
         <div class="state" id="buildState" role="status" aria-live="polite"></div>
         <pre class="log" id="buildLog" hidden></pre>
       </div>
+
+      <div class="card" id="bridgeCard">
+        <h2>Wireless to the board (SD card bridge)</h2>
+        <p class="note">Upload mode moves the SD card from the DF Mini to the ESP32 (mux and power reset) and starts an upload server. Files then go over Wi-Fi from this PC, which must be on the same network as the board (or joined to <span class="mono">FROST_Audio</span>). No sound plays until you stop upload mode and the card goes back to the DF Mini.</p>
+        <div class="state" id="brState">…</div>
+        <div class="toolbar">
+          <button class="btn blue" id="brStart" type="button">Start upload mode</button>
+          <button class="btn sm" id="brStartAp" type="button">Start on FROST_Audio</button>
+          <button class="btn sm" id="brStop" type="button">Stop (card back to DF Mini)</button>
+          <button class="btn sm" id="brStatus" type="button">Status</button>
+        </div>
+        <div class="toolbar">
+          <span class="lbl">Tracks on the card</span>
+          <button class="btn sm" id="brList" type="button">Read list</button>
+          <label class="lbl" for="brPlayN">Play</label><input type="number" id="brPlayN" min="1" max="9999" value="1">
+          <button class="btn sm" id="brPlay" type="button">Play on board</button>
+          <button class="btn sm" id="brSilence" type="button">Stop sound</button>
+        </div>
+        <div class="state" id="brTracks"></div>
+
+        <h2 style="margin-top:6px">Speak on board</h2>
+        <p class="note">Text to speech with the voice picked on the left, saved as a user track (1000 to 9999), then played on the board. Needs upload mode running.</p>
+        <div class="toolbar">
+          <input type="text" id="brText" maxlength="300" placeholder="Time for your evening walk." style="flex:1;min-width:240px">
+          <label class="lbl" for="brTrack">Track</label><input type="number" id="brTrack" min="1000" max="9999" value="1000">
+          <button class="btn blue" id="brSpeak" type="button">Speak on board</button>
+          <button class="btn sm" id="brSave" type="button">Save only</button>
+        </div>
+
+        <h2 style="margin-top:6px">Send a file</h2>
+        <div class="toolbar">
+          <input type="file" id="brFile" accept=".mp3,audio/mpeg">
+          <label class="lbl" for="brFileTrack">as track</label><input type="number" id="brFileTrack" min="1000" max="9999" value="1001">
+          <button class="btn sm" id="brSendFile" type="button">Send</button>
+          <button class="btn sm" id="brDelete" type="button">Delete this track</button>
+        </div>
+
+        <h2 style="margin-top:6px">Send a voice pack</h2>
+        <div class="toolbar">
+          <select id="brPack" style="min-width:260px"><option value="">No packs built yet</option></select>
+          <button class="btn sm" id="brSendPack" type="button">Send pack to board</button>
+        </div>
+        <div class="meter" aria-hidden="true"><span id="brMeter"></span></div>
+        <div class="state" id="brPackState"></div>
+        <p class="note">After the pack is on the card: stop upload mode, then use <b>Use this voice on board</b> and the <b>Play on board</b> buttons in the phrase table.</p>
+        <pre class="log" id="brLog">Nothing yet.</pre>
+      </div>
     </main>
   </div>
 </div>
@@ -277,6 +324,66 @@ $("#bBuild").addEventListener("click", async (e) => {
   if (j.ok) { toast(j.output); $("#buildLog").hidden = false; tick(); }
 });
 
+// ---- wireless bridge -----------------------------------------------------
+$("#brStart").addEventListener("click", async (e) => { const j = await act("bridge_start", {}, e.target); if (j.ok) toast(j.output); });
+$("#brStartAp").addEventListener("click", async (e) => { const j = await act("bridge_start", { mode: "ap" }, e.target); if (j.ok) toast(j.output); });
+$("#brStop").addEventListener("click", async (e) => { const j = await act("bridge_stop", {}, e.target); if (j.ok) toast(j.output); });
+$("#brStatus").addEventListener("click", async (e) => { const j = await act("bridge_status", {}, e.target); if (j.ok) toast(j.output); });
+$("#brList").addEventListener("click", async (e) => { const j = await act("bridge_list", {}, e.target); if (j.ok) toast(j.output); });
+$("#brPlay").addEventListener("click", async (e) => { const j = await act("bridge_play", { track: +$("#brPlayN").value }, e.target); if (j.ok) toast(j.output); });
+$("#brSilence").addEventListener("click", async (e) => { const j = await act("bridge_stop_audio", {}, e.target); if (j.ok) toast(j.output); });
+async function speak(play, button) {
+  const voice = $("#voice").value, text = $("#brText").value.trim();
+  if (!voice) return toast("Pick a voice first", true);
+  if (!text) return toast("Type what Aura should say", true);
+  if (BAD.test(text)) return toast("Use wellness wording (no treat, cure or prevent).", true);
+  const j = await act("bridge_speak", { voice, text, track: +$("#brTrack").value, play }, button);
+  if (j.ok) toast(j.output);
+}
+$("#brSpeak").addEventListener("click", (e) => speak(true, e.target));
+$("#brSave").addEventListener("click", (e) => speak(false, e.target));
+$("#brSendFile").addEventListener("click", async (e) => {
+  const f = $("#brFile").files[0];
+  if (!f) return toast("Pick an MP3 file first", true);
+  if (f.size > 16 * 1024 * 1024) return toast("The board takes files up to 16 MB", true);
+  const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+  const j = await act("bridge_send_file", { data, name: f.name, track: +$("#brFileTrack").value }, e.target);
+  if (j.ok) toast(j.output);
+});
+$("#brDelete").addEventListener("click", async (e) => { const j = await act("bridge_delete", { track: +$("#brFileTrack").value }, e.target); if (j.ok) toast(j.output); });
+$("#brSendPack").addEventListener("click", async (e) => {
+  const zip = $("#brPack").value;
+  if (!zip) return toast("Build a voice pack first", true);
+  const j = await act("bridge_send_pack", { zip }, e.target);
+  if (j.ok) toast(j.output);
+});
+function renderBridge() {
+  const B = S.bridge || {}, s = B.session, st = $("#brState");
+  if (!B.attached) { st.className = "state warn"; st.textContent = "Serial monitor not attached."; }
+  else if (s) { st.className = "state good"; st.innerHTML = `Upload mode on: <b>${s.mode === "home" ? "home Wi-Fi" : "FROST_Audio access point"}</b>, board at <b>${s.ip}</b>. The SD card is with the ESP32.`; }
+  else { st.className = "state" + ((B.state || "").includes("ERROR") ? " bad" : ""); st.innerHTML = `Upload mode off. Board: <b>${B.state || "no status yet"}</b>`; }
+  for (const id of ["#brStart", "#brStartAp", "#brStatus", "#brList", "#brPlay", "#brSilence"]) $(id).disabled = !B.attached;
+  for (const id of ["#brStop", "#brSpeak", "#brSave", "#brSendFile", "#brDelete", "#brSendPack"]) $(id).disabled = !B.attached || !s;
+  const t = B.tracks;
+  if (t) {
+    const own = t.filter((n) => n < 1000), user = t.filter((n) => n >= 1000);
+    $("#brTracks").innerHTML = `<b>${t.length}</b> tracks in /mp3 (read ${new Date(B.tracks_at * 1000).toLocaleTimeString()}). FROST: ${own.join(", ") || "none"}. User: <b>${user.join(", ") || "none"}</b>`;
+  } else $("#brTracks").textContent = "";
+  const packs = S.packs || [], sel = $("#brPack"), keep = sel.value;
+  if (sel.options.length !== Math.max(packs.length, 1) || (packs.length && sel.options[0].value !== packs[0])) {
+    sel.replaceChildren(...(packs.length ? packs.map((p) => new Option(p, p)) : [new Option("No packs built yet", "")]));
+    if (packs.includes(keep)) sel.value = keep;
+  }
+  const job = B.job || {}, ps = $("#brPackState");
+  $("#brMeter").style.width = job.total ? Math.round(100 * job.done / job.total) + "%" : "0";
+  if (job.phase === "running") { ps.className = "state"; ps.textContent = `Sending ${job.done} of ${job.total}: ${job.current}`; }
+  else if (job.phase === "done") { ps.className = "state good"; ps.textContent = `${job.pack}: all ${job.total} files on the card.`; }
+  else if (job.phase === "error") { ps.className = "state bad"; ps.textContent = "Stopped: " + job.error; }
+  else ps.textContent = "";
+  const log = B.log || [];
+  $("#brLog").textContent = log.length ? log.slice().reverse().map((l) => new Date(l.t * 1000).toLocaleTimeString() + "  " + l.line).join("\n") : "Nothing yet.";
+}
+
 // ---- status poll ---------------------------------------------------------
 function render() {
   const k = $("#keyState");
@@ -316,6 +423,7 @@ function render() {
   z.hidden = !job.zip; if (job.zip) { z.href = "/api/voices/zip?name=" + encodeURIComponent(job.zip); z.textContent = "Download " + job.zip; }
   if (lastJobPhase === "running" && job.phase !== "running") toast(job.phase === "done" ? "Voice pack ready" : "Build failed", job.phase !== "done");
   lastJobPhase = job.phase;
+  renderBridge();
 }
 async function tick() {
   try { S = await fetch("/api/voices", { cache: "no-store" }).then((r) => r.json()); }

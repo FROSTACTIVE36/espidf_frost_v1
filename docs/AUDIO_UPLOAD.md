@@ -74,6 +74,11 @@ or as `?token=<token>`. A wrong or missing token gets `403 BAD_TOKEN`.
   (ID3 tag or MPEG frame at the start), else `415 NOT_MP3`. 200 = saved, 4xx/5xx = not
   saved (the reason is in the body and in the status). Max 16 MB, one upload at a time.
   Measured speed on the bench: about 80 KB/s (3 MB in 40 s).
+  The reply and the status carry the stored size: `Upload complete: 1042.mp3 (834000 bytes)`,
+  `AUDIO_UPLOAD_OK:1042.mp3 bytes=834000`. Compare it with the file you sent.
+- `POST /upload?folder=2&track=11`: a voice pack prompt, saved as `/02/011.mp3`
+  (folder 1 … 99, track 1 … 255, as the DFPlayer folder play needs). Used by the
+  Console's Voices tab to put a whole pack on the card.
 - `POST /delete?track=1042`: delete a user file (200, 404 `NOT_FOUND`, 400 `RANGE`).
 - `GET /tracks`: the same list as `AUDIO:LIST_TRACKS`.
 - `GET /`: on the access point, a small upload page for testing from a phone browser.
@@ -94,6 +99,12 @@ If the file is not on the card, the built-in tone plays. During upload mode no s
 
 Meditation music (for example an OM mantra) is set with the existing
 `audio.meditation.tracks` list: upload it as, say, `1100.mp3` and put `1100` in the list.
+
+## Bench test from the Console
+
+Voices tab, card "Wireless to the board": start upload mode, then Speak on board (Google
+TTS to a user track, then played), Send a file, or Send a voice pack. Stop upload mode to
+give the card back to the DF Mini before playing.
 
 ## Bench test without the app
 

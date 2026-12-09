@@ -49,13 +49,38 @@ constexpr int IO_ATTEMPTS = 5;
  */
 sdmmc_card_t* io_card = nullptr;
 unsigned io_retries = 0;
+bool io_dead = false;   // recovery failed: fail fast until the card is handed over again
 
 DSTATUS io_init(BYTE) { return io_card ? 0 : STA_NOINIT; }
 DSTATUS io_status(BYTE) { return io_card ? 0 : STA_NOINIT; }
 
+/*
+ * Bring a card back that stopped answering. power_cycle also switches the card
+ * supply off and on (the DFPlayer shares it, and has no card during upload).
+ * sdmmc_card_init clears the card struct first; when it fails the old struct is
+ * restored, since sector access with a half-filled one never returns.
+ */
+bool recover_card(bool power_cycle)
+{
+    const sdmmc_card_t saved = *io_card;
+    if (power_cycle)
+    {
+        gpio_set_level(GPIO_NUM_38, 1);   // POWER_PIN, off
+        vTaskDelay(pdMS_TO_TICKS(300));
+        gpio_set_level(GPIO_NUM_38, 0);   // on
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+    const sdmmc_host_t host = saved.host;
+    const esp_err_t re = sdmmc_card_init(&host, io_card);
+    ESP_LOGW("SD_SHARE", "SD card %s: %s", power_cycle ? "power cycle and re-init" : "re-init", esp_err_to_name(re));
+    if (re != ESP_OK) *io_card = saved;
+    return re == ESP_OK;
+}
+
 template <typename Op>
 DRESULT with_retries(const char* what, uint32_t sector, unsigned count, Op op)
 {
+    if (io_dead) return RES_ERROR;
     for (int attempt = 1; attempt <= IO_ATTEMPTS; ++attempt)
     {
         const esp_err_t err = op();
@@ -67,16 +92,16 @@ DRESULT with_retries(const char* what, uint32_t sector, unsigned count, Op op)
         }
         ++io_retries;
         vTaskDelay(pdMS_TO_TICKS(20 * attempt));
-        // A card that keeps failing has usually reset itself (supply dip): run the init sequence again.
-        if (attempt == 2 || attempt == 4)
+        // A card that keeps failing has usually reset itself (supply dip): init it again, then power cycle it.
+        if (attempt == 2) recover_card(false);
+        if (attempt == 3 && !recover_card(true))
         {
-            const sdmmc_host_t host = io_card->host;  // sdmmc_card_init clears the card struct first
-            const esp_err_t re = sdmmc_card_init(&host, io_card);
-            ESP_LOGW("SD_SHARE", "SD card re-init after %s errors: %s", what, esp_err_to_name(re));
+            io_dead = true;
+            break;
         }
     }
-    ESP_LOGE("SD_SHARE", "SD %s of sector %u+%u failed after %d attempts", what, static_cast<unsigned>(sector),
-             count, IO_ATTEMPTS);
+    ESP_LOGE("SD_SHARE", "SD %s of sector %u+%u failed%s", what, static_cast<unsigned>(sector), count,
+             io_dead ? ": card not answering until the next hand-over" : " after retries");
     return RES_ERROR;
 }
 
@@ -144,6 +169,7 @@ void release_bus()
         esp_vfs_fat_sdcard_unmount(SD_SHARE_MOUNT, card);
         card = nullptr;
         io_card = nullptr;
+        io_dead = false;
         if (io_retries) ESP_LOGW(TAG, "SD commands retried %u time(s) this session", io_retries);
         io_retries = 0;
     }
@@ -219,6 +245,7 @@ esp_err_t sd_share_take_for_esp32()
             ESP_LOGI(TAG, "SD card mounted (attempt %d): %s, %llu MB", attempt, card->cid.name,
                      static_cast<unsigned long long>(card->csd.capacity) * card->csd.sector_size / (1024ULL * 1024ULL));
             io_card = card;
+            io_dead = false;
             const BYTE pdrv = ff_diskio_get_pdrv_card(card);
             if (pdrv != 0xFF) ff_diskio_register(pdrv, &RETRY_IO);
             mkdir(MP3_DIR, 0775);

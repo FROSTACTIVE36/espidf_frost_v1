@@ -38,6 +38,7 @@ import generate  # noqa: E402
 import mirror  # noqa: E402
 import ota  # noqa: E402
 import voices  # noqa: E402
+import audio_bridge  # noqa: E402
 import sysmon  # noqa: E402
 import tune  # noqa: E402
 import flasher  # noqa: E402
@@ -114,6 +115,7 @@ class Board:
         self.ota = ota.OtaPush(self, ROOT)
         self.config = config_sync.ConfigPush(self, os.path.join(HERE, "out"))
         self.voices = voices.Voices(self, HERE)
+        self.bridge = audio_bridge.AudioBridge(self, self.voices)
         self.eol = eol.Eol(self, os.path.join(HERE, "out"))
         self.sysmon = sysmon.SysMon(self)
         self.tune = tune.Tune(self)
@@ -172,6 +174,8 @@ class Board:
             self.ota.on_line(line)
         if "FROST_VOICE:" in line:
             self.voices.on_line(line)
+        if "FROST_BLE: Status:" in line or "AUDIO_UPLOAD: AUDIO_" in line:
+            self.bridge.on_line(line)
         if "FROST_EOL:" in line or "FROST_BLE:" in line or "Demo request ignored" in line:
             self.eol.on_line(line)
         if "FROST_TUNE:" in line or "FROST_EOL:" in line or "FROST_ERR:" in line:
@@ -552,6 +556,29 @@ def act(name, body, board):
             raise ValueError("Voice must be 0-99 (0 = original tones)")
         board.voices.board_line(f"VOICE:SET:{folder}")
         return {"ok": True, "output": f"Sent VOICE:SET:{folder}"}
+    elif name == "bridge_start":
+        return {"ok": True, "output": board.bridge.start(body.get("mode"))}
+    elif name == "bridge_stop":
+        return {"ok": True, "output": board.bridge.stop()}
+    elif name == "bridge_status":
+        return {"ok": True, "output": board.bridge.refresh()}
+    elif name == "bridge_list":
+        return {"ok": True, "output": board.bridge.list_tracks()}
+    elif name == "bridge_play":
+        return {"ok": True, "output": board.bridge.play(body.get("track"))}
+    elif name == "bridge_stop_audio":
+        return {"ok": True, "output": board.bridge.stop_audio()}
+    elif name == "bridge_delete":
+        return {"ok": True, "output": board.bridge.delete(body.get("track"))}
+    elif name == "bridge_speak":
+        return {"ok": True, "output": board.bridge.speak(body.get("voice"), body.get("text"), body.get("track"),
+                                                         play=body.get("play", True))}
+    elif name == "bridge_send_file":
+        import base64
+        data = base64.b64decode(str(body.get("data") or "").split(",")[-1])
+        return {"ok": True, "output": board.bridge.send_file(data, body.get("track"), str(body.get("name") or "file"))}
+    elif name == "bridge_send_pack":
+        return {"ok": True, "output": board.bridge.send_pack(board.voices.zip_path(body.get("zip")))}
     elif name == "voice_board_get":
         board.voices.board_line("VOICE:GET")
         return {"ok": True, "output": "Asked the board which voice it uses"}
@@ -656,7 +683,14 @@ def make_handler(board):
                     self.wfile.write(data)
                     return
                 if u.path == "/api/voices":
-                    return self.send(200, board.voices.status())
+                    st = board.voices.status()
+                    st["bridge"] = board.bridge.status()
+                    try:
+                        st["packs"] = sorted((f for f in os.listdir(board.voices.pack_dir)
+                                              if re.fullmatch(r"voice_\d\d_\d{8}_\d{6}\.zip", f)), reverse=True)[:20]
+                    except OSError:
+                        st["packs"] = []
+                    return self.send(200, st)
                 if u.path == "/api/voices/zip":
                     path = board.voices.zip_path(parse_qs(u.query).get("name", [""])[0])
                     with open(path, "rb") as fh:

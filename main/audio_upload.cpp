@@ -315,11 +315,22 @@ esp_err_t upload_handler(httpd_req_t* req)
     }
     *hdr_end = '\0';
     char name8[9] = {};
+    char folder_dir[4] = "mp3";   // "mp3", or "01".."99" for a voice pack
     {
-        char query[96] = {}, track[8] = {};
+        char query[96] = {}, track[8] = {}, folder[8] = {};
+        const bool have_query = httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK;
+        const bool have_track = have_query && httpd_query_key_value(query, "track", track, sizeof(track)) == ESP_OK;
+        if (have_query && httpd_query_key_value(query, "folder", folder, sizeof(folder)) == ESP_OK)
+        {
+            // Voice pack prompt: ?folder=2&track=11 -> /02/011.mp3 (DFPlayer folder play: 01..99, 001..255).
+            const int f = std::atoi(folder), n = have_track ? std::atoi(track) : 0;
+            if (f < 1 || f > 99 || n < 1 || n > 255)
+                return fail("400 Bad Request", "BAD_NAME folder 1..99 and track 1..255", nullptr, nullptr);
+            std::snprintf(folder_dir, sizeof(folder_dir), "%02d", f);
+            std::snprintf(name8, sizeof(name8), "%03d.mp3", n);
+        }
         // ?track=1042 overrides the file name (app convenience).
-        if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-            httpd_query_key_value(query, "track", track, sizeof(track)) == ESP_OK)
+        else if (have_track)
         {
             const int n = std::atoi(track);
             if (n >= USER_TRACK_MIN && n <= 9999) std::snprintf(name8, sizeof(name8), "%04d.mp3", n);
@@ -337,8 +348,16 @@ esp_err_t upload_handler(httpd_req_t* req)
     }
     if (!name8[0]) return fail("400 Bad Request", "BAD_NAME use 1000.mp3 .. 9999.mp3", nullptr, nullptr);
 
-    char final_path[40], tmp_path[44];
-    std::snprintf(final_path, sizeof(final_path), "%s/mp3/%s", SD_SHARE_MOUNT, name8);
+    char final_path[40], tmp_path[44], label[16];
+    std::snprintf(final_path, sizeof(final_path), "%s/%s/%s", SD_SHARE_MOUNT, folder_dir, name8);
+    std::snprintf(label, sizeof(label), "%s%s%s", std::strcmp(folder_dir, "mp3") ? folder_dir : "",
+                  std::strcmp(folder_dir, "mp3") ? "/" : "", name8);
+    if (std::strcmp(folder_dir, "mp3") != 0)
+    {
+        char dir[16];
+        std::snprintf(dir, sizeof(dir), "%s/%s", SD_SHARE_MOUNT, folder_dir);
+        mkdir(dir, 0775);
+    }
     std::snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", final_path);
     if (!stage || !batch) return fail("500 Internal Server Error", "NO_MEMORY", nullptr, nullptr);
     sink.fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -397,14 +416,14 @@ esp_err_t upload_handler(httpd_req_t* req)
     if (!commit_file(tmp_path, final_path)) return fail("500 Internal Server Error", "SD_RENAME", nullptr, tmp_path);
 
     char line[96];
-    std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_OK:%s", name8);
+    std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_OK:%s bytes=%u", label, static_cast<unsigned>(written));
     set_status(line);
     ESP_LOGI(TAG, "Saved %s (%u bytes)", final_path, static_cast<unsigned>(written));
     track_cache_valid = false;
     receiving.store(false);
     last_activity_ms.store(now_ms());
     char reply[64];
-    std::snprintf(reply, sizeof(reply), "Upload complete: %s", name8);
+    std::snprintf(reply, sizeof(reply), "Upload complete: %s (%u bytes)", label, static_cast<unsigned>(written));
     return send_text(req, "200 OK", reply);
 }
 
