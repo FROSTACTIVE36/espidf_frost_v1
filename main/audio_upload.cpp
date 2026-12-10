@@ -751,7 +751,10 @@ bool post(Request r)
 bool audio_upload_request_start(AudioUploadMode mode)
 {
     if (active.load()) return true;
-    if (request.load() != Request::NONE) return false;
+    // A track scan still waiting (or running) must not make the upload start fail: the app often asks for
+    // the list and starts the upload half a second apart. START replaces a waiting LIST and runs after a running one.
+    const Request pending = request.load();
+    if (pending != Request::NONE && pending != Request::LIST) return false;
     wanted_mode.store(static_cast<uint8_t>(mode));
     return post(Request::START);
 }

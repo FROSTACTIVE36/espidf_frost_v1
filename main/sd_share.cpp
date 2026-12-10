@@ -36,8 +36,8 @@ constexpr int POWER_ON = 0, POWER_OFF = 1;
 
 constexpr uint32_t MUX_SETTLE_MS = 500;       // after the mux switch, before the power reset
 constexpr uint32_t POWER_OFF_MS = 1000;       // supply off time
-constexpr uint32_t SD_POWER_SETTLE_MS = 250;  // after power returns, before mounting
-constexpr int MOUNT_ATTEMPTS = 3;
+constexpr uint32_t SD_POWER_SETTLE_MS = 500;  // after power returns, before mounting (250 gave CRC errors on the first try)
+constexpr int MOUNT_ATTEMPTS = 5;   // 2026-12-10 COM11 board: CRC errors on attempts 1-2, mounted on a later one
 constexpr spi_host_device_t SD_HOST = SPI3_HOST;  // the display uses SPI2_HOST
 constexpr int IO_ATTEMPTS = 5;
 

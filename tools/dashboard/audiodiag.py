@@ -128,7 +128,7 @@ class AudioDiag:
                 reason = state.split(":", 1)[-1]
                 s["errors"].append(reason)
                 key = {"HOME_WIFI": "network", "NO_WIFI_CREDENTIALS": "network", "WIFI_AP": "network",
-                       "SD_MOUNT": "card", "SERVER": "ready", "OTA_BUSY": "start"}.get(reason.split()[0], "result")
+                       "SD_MOUNT": "card", "SERVER": "ready", "OTA_BUSY": "start", "BUSY": "start"}.get(reason.split()[0], "result")
                 self._step(key, False, reason)
             elif state and (state.startswith("AUDIO_UPLOAD_STOPPED") or state.startswith("AUDIO_UPLOAD_STOPPING")):
                 self._step("stop", True, "Upload mode ended")
