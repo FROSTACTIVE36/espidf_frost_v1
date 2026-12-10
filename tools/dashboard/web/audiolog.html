@@ -162,13 +162,15 @@ function hints(d) {
     else H("", "Waiting for the app", "No BLE connection or audio command seen since the Console started. Start the upload in the app.");
     return out.join("");
   }
+  const shown = new Set();
   for (const e of s.errors) {
+    const key = String(e).replace(/[^A-Z_]/g, "").slice(0, 20) || e; if (shown.has(key)) continue; shown.add(key);
     const r = String(e);
     if (/OTA_BUSY/.test(r)) H("bad", "OTA update running", "Upload mode cannot start during an OTA update. Wait for it to finish.");
     else if (/NO_WIFI_CREDENTIALS/.test(r)) H("bad", "No home Wi-Fi saved", "AUDIO:UPLOAD_START:HOME needs Wi-Fi credentials on the board. Use AUDIO:UPLOAD_START (falls back to the access point) or send the Wi-Fi first.");
     else if (/HOME_WIFI/.test(r)) H("bad", "Home Wi-Fi not reachable", "The board could not join the home network within 20 s. Use the access point mode, or check the SSID and password.");
     else if (/WIFI_AP/.test(r)) H("bad", "Access point failed", "The board could not start FROST_Audio. Restart the board and try again.");
-    else if (/SD_MOUNT/.test(r)) H("bad", "SD card not mounted", "The ESP32 could not mount the card after the hand-over. Check the card is inserted (FAT32) and the mux/supply wiring (GPIO40 / GPIO38).");
+    else if (/SD_MOUNT/.test(r)) H("bad", "SD card not mounted", "The ESP32 could not read the card after the hand-over (0x107 = no answer, 0x108 = garbled answer). The app cannot fix this. Try another card first (32 GB or less, FAT32; some cards work on the DFPlayer but not in SPI mode), then check GPIO40 goes HIGH, the card has 3.3 V after the GPIO38 power-on, and CS 21 / SCK 15 / MOSI 47 / MISO 48 reach the card.");
     else if (/BAD_TOKEN|403/.test(r)) H("bad", "Wrong or missing token (403)", "The app must send the token from the latest <code>AUDIO_UPLOAD_READY</code> line, as header <code>X-Frost-Token</code> or <code>?token=</code>. A new token is made for every session, so an old one is refused.");
     else if (/NOT_MP3|415/.test(r)) H("bad", "Not an MP3 (415)", "The file must start with an ID3 tag or an MPEG frame. M4A, AAC, WAV or OGG from the phone recorder are refused: convert to MP3 in the app.");
     else if (/BAD_NAME/.test(r)) H("bad", "Bad file name", "Name the multipart file 1000.mp3 … 9999.mp3, or add <code>?track=1042</code>.");

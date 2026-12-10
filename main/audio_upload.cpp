@@ -708,7 +708,10 @@ void do_list()
     set_status("AUDIO_TRACKS_SCANNING");
     if (!take_card())
     {
-        set_status("AUDIO_UPLOAD_ERROR:SD_MOUNT");
+        // An upload start that arrived during this scan reports its own result: an SD_MOUNT here would
+        // reach the app after its AUDIO_UPLOAD_STARTED and look like the upload failed before it ran.
+        if (request.load() == Request::START) ESP_LOGW(TAG, "Track scan: SD card not mounted (upload start pending)");
+        else set_status("AUDIO_UPLOAD_ERROR:SD_MOUNT");
         return;
     }
     refresh_cache();
