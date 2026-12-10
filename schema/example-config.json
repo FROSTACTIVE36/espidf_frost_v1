@@ -1,0 +1,21 @@
+{
+  "schema": "frost-aqua-reminders/1",
+  "time": 1765283400,
+  "tz_offset_min": 330,
+  "brightness": 120,
+  "colors": { "green": "#00FF40", "yellow": "#FFB000", "red": "#FF1000" },
+  "ack": { "edge": "lift", "ir_active_low": true, "debounce_ms": 80, "clears": "all" },
+  "sound": { "enabled": true, "volume": 70, "quiet": { "start": "22:00", "end": "07:00" }, "red_repeat_min": 10, "ack_sound": true },
+  "led_map": [3, 2, 0, 1],
+  "goal": { "enabled": true, "count": 8, "celebrate_s": 30, "led": 3 },
+  "dock": { "enabled": true, "present": "#00FF40", "lifted": "#FF1000", "level_pct": 40 },
+  "clean": { "color": "#A000FF", "off_dock_s": 60 },
+  "reminders": [
+    { "id": "drink", "label": "Drink water", "enabled": true, "mode": "interval", "interval_min": 45,
+      "window": { "start": "08:00", "end": "20:00" }, "yellow_after_min": 10, "red_after_min": 20, "sound": "bubble" },
+    { "id": "clean", "label": "Clean bottle", "enabled": true, "mode": "daily", "times": ["09:00"],
+      "yellow_after_min": 60, "red_after_min": 180, "sound": "chime" },
+    { "id": "bell", "label": "Take vitamin", "enabled": true, "mode": "daily", "times": ["13:30", "21:00"],
+      "yellow_after_min": 5, "red_after_min": 15, "sound": "robot" }
+  ]
+}

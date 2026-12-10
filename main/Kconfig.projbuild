@@ -1,0 +1,14 @@
+menu "FROST Aqua"
+    config AQUA_LED_GPIO
+        int "WS2812B data GPIO"
+        default 8
+    config AQUA_IR_GPIO
+        int "IR proximity sensor GPIO"
+        default 4
+    config AQUA_SPK_GPIO
+        int "Speaker GPIO (LEDC PWM)"
+        default 5
+    config AQUA_LED_COUNT
+        int "Number of LEDs"
+        default 4
+endmenu

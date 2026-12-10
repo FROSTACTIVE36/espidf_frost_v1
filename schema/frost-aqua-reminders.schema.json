@@ -1,0 +1,322 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "frost-aqua-reminders/1",
+  "title": "FROST Aqua reminder configuration",
+  "description": "Sent by the app over BLE (write to the RX characteristic, ending with a newline). Every field is optional: fields left out keep their current value, so the app can send just one reminder.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "frost-aqua-reminders/1"
+    },
+    "time": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Current Unix time in seconds (UTC). Needed for daily reminders and active windows. Send it on every connect."
+    },
+    "tz_offset_min": {
+      "type": "integer",
+      "minimum": -720,
+      "maximum": 840,
+      "description": "Local time offset from UTC in minutes. India is 330."
+    },
+    "brightness": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "colors": {
+      "type": "object",
+      "properties": {
+        "green": {
+          "$ref": "#/$defs/hex",
+          "description": "Reminder just triggered"
+        },
+        "yellow": {
+          "$ref": "#/$defs/hex",
+          "description": "Not acknowledged after yellow_after_min"
+        },
+        "red": {
+          "$ref": "#/$defs/hex",
+          "description": "Not acknowledged after red_after_min"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ack": {
+      "type": "object",
+      "properties": {
+        "edge": {
+          "enum": [
+            "lift",
+            "place",
+            "any"
+          ],
+          "description": "Which IR sensor edge acknowledges: bottle lifted, bottle placed, or either."
+        },
+        "ir_active_low": {
+          "type": "boolean",
+          "description": "true if the sensor output is LOW when the bottle is present."
+        },
+        "debounce_ms": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 2000
+        },
+        "clears": {
+          "enum": [
+            "all",
+            "oldest"
+          ],
+          "description": "One edge clears every active reminder, or only the one that has waited longest."
+        }
+      },
+      "additionalProperties": false
+    },
+    "reminders": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/$defs/reminder"
+      }
+    },
+    "sound": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Master sound switch."
+        },
+        "volume": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "0 = silent. Sets the PWM duty, so it is coarse."
+        },
+        "quiet": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "start",
+                "end"
+              ],
+              "properties": {
+                "start": {
+                  "$ref": "#/$defs/hhmm"
+                },
+                "end": {
+                  "$ref": "#/$defs/hhmm"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "const": false
+            }
+          ],
+          "description": "No sound in this local-time window (LEDs still work). false removes it. Default 22:00-07:00."
+        },
+        "red_repeat_min": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "While a reminder is red, play it again every N minutes. 0 = once."
+        },
+        "ack_sound": {
+          "type": "boolean",
+          "description": "Play the happy chirp when a reminder is acknowledged."
+        }
+      },
+      "additionalProperties": false
+    },
+    "goal": {
+      "type": "object",
+      "description": "Daily drink goal shown on the trophy LED.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Acknowledged drink reminders per day that light the trophy. Count resets at local midnight."
+        },
+        "celebrate_s": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "description": "Seconds of fast rainbow (plus the melody) when reached; then a soft slow rainbow until midnight."
+        },
+        "led": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Trophy LED index, default 3."
+        }
+      },
+      "additionalProperties": false
+    },
+    "dock": {
+      "type": "object",
+      "description": "The bottle LED shows whether the bottle is on the dock when no clean reminder is due.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "present": {
+          "$ref": "#/$defs/hex"
+        },
+        "lifted": {
+          "$ref": "#/$defs/hex"
+        },
+        "level_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Dock light level as % of brightness (softer than reminders)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "clean": {
+      "type": "object",
+      "description": "Clean-bottle reminder: blinks this colour on the bottle LED (no yellow/red).",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/hex"
+        },
+        "off_dock_s": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "description": "The reminder is done when the bottle stays off the dock this long. A quick lift (drinking) does not clear it. 0 = any lift clears it."
+        }
+      },
+      "additionalProperties": false
+    },
+    "led_map": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3
+      },
+      "description": "Position in the WS2812 chain of each symbol, in the order drop, bell, bottle, trophy. All 'led' fields use the symbol index (0 drop, 1 bell, 2 bottle, 3 trophy). Default [3, 2, 0, 1] matches the Aqua board."
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "hex": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "hhmm": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    },
+    "reminder": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "enum": [
+            "drink",
+            "clean",
+            "bell"
+          ],
+          "description": "drink = drop LED, clean = bottle LED, bell = any custom reminder."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 23,
+          "description": "Shown in the app only, e.g. 'Take vitamin'."
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "led": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "LED index. Defaults: drink 0, bell 1, clean 2."
+        },
+        "mode": {
+          "enum": [
+            "interval",
+            "daily"
+          ],
+          "description": "interval = repeat interval_min after each acknowledge; daily = fire at each of times."
+        },
+        "interval_min": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10080
+        },
+        "times": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/hhmm"
+          }
+        },
+        "window": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "start",
+                "end"
+              ],
+              "properties": {
+                "start": {
+                  "$ref": "#/$defs/hhmm"
+                },
+                "end": {
+                  "$ref": "#/$defs/hhmm"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "const": false
+            }
+          ],
+          "description": "Interval reminders only fire inside this local-time window. false removes it."
+        },
+        "yellow_after_min": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "red_after_min": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Must be at least yellow_after_min."
+        },
+        "sound": {
+          "$ref": "#/$defs/soundName",
+          "description": "Played once on green, twice on yellow, after the alarm on red. Defaults: drink bubble, clean chime, bell robot."
+        }
+      },
+      "additionalProperties": false
+    },
+    "soundName": {
+      "enum": [
+        "none",
+        "chime",
+        "bubble",
+        "beep",
+        "melody",
+        "robot",
+        "alarm",
+        "happy",
+        "startup"
+      ],
+      "description": "Built-in sounds. robot = random robot babble, happy = acknowledge chirp."
+    }
+  }
+}
