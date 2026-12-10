@@ -42,6 +42,7 @@ import audio_bridge  # noqa: E402
 import sysmon  # noqa: E402
 import tune  # noqa: E402
 import flasher  # noqa: E402
+import aqua  # noqa: E402
 
 try:
     import serial
@@ -74,6 +75,7 @@ def _load_token():
 
 
 TOKEN = _load_token()
+AQUA = None  # aqua.Aqua: the FROST Aqua board on its own COM port (set in main)
 # USB bridges seen on FROST boards: CH343/CH340 (WCH), CP210x, FTDI, native ESP32-S3 USB.
 ESP_VIDS = {0x1A86: "WCH CH34x", 0x10C4: "Silicon Labs CP210x", 0x0403: "FTDI", 0x303A: "Espressif USB"}
 JSON_GLOBS = ["tools/dashboard/out/*.json", "tools/dashboard/features.json", "main/**/*.json", "*.json",
@@ -219,7 +221,8 @@ class Board:
                 continue
             if not self.ser:
                 ports = self.ports()
-                dev = self.forced or (ports[0]["device"] if ports else None)
+                aqua_port = AQUA.held_port() if AQUA else None  # never take the Aqua's port
+                dev = self.forced or next((p["device"] for p in ports if p["device"] != aqua_port), None)
                 if not dev:
                     time.sleep(1)
                     continue
@@ -498,6 +501,21 @@ def act(name, body, board):
             raise ValueError("Unknown demo mode")
         board.send_line(cmd)
         return {"ok": True, "output": f"Sent '{cmd}' to the board"}
+    elif name == "aqua_connect":
+        return {"ok": True, "output": AQUA.connect(body.get("port"))}
+    elif name == "aqua_disconnect":
+        return {"ok": True, "output": AQUA.disconnect()}
+    elif name == "aqua_find":
+        dev = AQUA.find()
+        if not dev:
+            raise RuntimeError("No Aqua answered on the free ESP32 USB ports")
+        return {"ok": True, "output": AQUA.connect(dev)}
+    elif name == "aqua_send":
+        return {"ok": True, "output": AQUA.send_line(body.get("line"))}
+    elif name == "aqua_reset":
+        return {"ok": True, "output": AQUA.reset()}
+    elif name == "aqua_flash":
+        return {"ok": True, "output": AQUA.flash_start(body.get("dir"), bool(body.get("flash", True)))}
     elif name == "flash_start":
         return {"ok": True, "output": board.flasher.start(flash=body.get("flash", True), head=body.get("head"))}
     elif name == "tune_list":
@@ -626,7 +644,8 @@ def make_handler(board):
                 if u.path == "/api/live":
                     if _live["repo"] is None:
                         _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
-                    return self.send(200, {"repo": _live["repo"], "board": board.status(), "checkpoints": _live["checkpoints"],
+                    return self.send(200, {"repo": _live["repo"], "board": board.status(), "aqua": AQUA.status() if AQUA else None,
+                                           "checkpoints": _live["checkpoints"],
                                            "repo_checked": _live["at"], "time": time.time()})
                 if u.path == "/portal":
                     # The Animation building portal (a copy of the claude.ai artifact), wired to this console.
@@ -655,6 +674,16 @@ def make_handler(board):
                     with open(os.path.join(HERE, "web", "macros.html"), encoding="utf-8") as fh:
                         html = fh.read().replace("__FROST_TOKEN__", TOKEN)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path in ("/aqua", "/aqua/display"):
+                    # FROST Aqua: the second product (web/aqua.html), its own board on its own COM port.
+                    name = "aqua.html" if u.path == "/aqua" else "aqua_display.html"
+                    with open(os.path.join(HERE, "web", name), encoding="utf-8") as fh:
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/aqua":
+                    q = parse_qs(u.query)
+                    since = int((q.get("since") or ["0"])[0] or 0)
+                    return self.send(200, {**AQUA.status(brief=False), **AQUA.since(since)})
                 if u.path == "/api/macros":
                     return self.send(200, board.tune.status())
                 if u.path == "/api/sysmon":
@@ -741,7 +770,7 @@ def make_handler(board):
                     return self.send(404, {"error": "not found"})
                 name = u.path.rsplit("/", 1)[1]
                 result = act(name, body, board)
-                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_", "tune_", "sysmon_")):  # board-only actions: skip the slow git refresh
+                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_", "tune_", "sysmon_", "aqua_")):  # board-only actions: skip the slow git refresh
                     _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
                 return self.send(200, result)
             except Exception as exc:
@@ -755,8 +784,12 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--board-port", help="serial port to watch, e.g. COM8 (default: first ESP32 USB port)")
     ap.add_argument("--monitor", action="store_true", help="attach to the board's serial log at start")
+    ap.add_argument("--aqua-port", help="FROST Aqua serial port, e.g. COM12 (default: the one picked on the Aqua page)")
     args = ap.parse_args()
+    global AQUA
     board = Board(args.board_port)
+    AQUA = aqua.Aqua(os.path.join(HERE, "out"), os.path.dirname(ROOT), args.aqua_port,
+                     aura_port=lambda: board.forced or (board.port if board.monitor else None))
     if args.monitor:
         board.set_monitor(True)
     threading.Thread(target=refresh_repo_forever, daemon=True).start()

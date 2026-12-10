@@ -29,6 +29,12 @@
   .bar-in { max-width: 1400px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
   .brand { font-weight: 600; letter-spacing: .02em; }
   .brand small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  /* Product switch: FROST Aura and FROST Aqua, each its own board on its own COM port, both live at once */
+  .prod { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .prod button { border: 0; background: var(--panel); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 4px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .prod button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .prod .dot { width: 8px; height: 8px; }
+  body[data-product="aura"] [data-product="aqua"], body[data-product="aqua"] [data-product="aura"] { display: none !important; }
   .stat { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); flex: none; }
   .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
@@ -129,12 +135,17 @@
   @media (max-width: 720px) { .split { grid-template-columns: 1fr; } .ver { grid-template-columns: 1fr; gap: 4px; } }
 </style>
 </head>
-<body>
+<body data-product="aura">
 <header class="bar">
   <div class="bar-in">
     <button id="menu-btn" type="button" aria-label="Open menu" aria-controls="side-nav" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    <div class="brand">FROST Aura<small>firmware console</small></div>
-    <div class="stat" id="bar-board"><span class="dot" id="board-dot"></span><span><b id="board-status">Board</b> <span class="muted" id="board-detail">checking…</span></span><button class="btn primary" id="btn-connect" type="button" title="Attach the serial monitor to the board on USB (finds the port by itself)">Connect board</button></div>
+    <div class="brand">FROST <span id="brand-product">Aura</span><small>firmware console</small></div>
+    <div class="prod" role="group" aria-label="Product">
+      <button type="button" data-prod="aura" aria-pressed="true" title="FROST Aura tabs (its board keeps running when you switch)"><span class="dot" id="prod-aura-dot"></span>Aura</button>
+      <button type="button" data-prod="aqua" aria-pressed="false" title="FROST Aqua tabs (its board keeps running when you switch)"><span class="dot" id="prod-aqua-dot"></span>Aqua</button>
+    </div>
+    <div class="stat" id="bar-aqua" data-product="aqua"><span class="dot" id="aqua-dot"></span><span><b id="aqua-status">Aqua</b> <span class="muted" id="aqua-detail">checking…</span></span></div>
+    <div class="stat" id="bar-board" data-product="aura"><span class="dot" id="board-dot"></span><span><b id="board-status">Board</b> <span class="muted" id="board-detail">checking…</span></span><button class="btn primary" id="btn-connect" type="button" title="Attach the serial monitor to the board on USB (finds the port by itself)">Connect board</button></div>
     <div class="stat"><span class="mono" id="bar-branch">…</span><span class="muted" id="bar-sync"></span></div>
     <div class="stat"><span class="muted">Uncommitted</span><b id="bar-dirty">–</b></div>
     <div class="stat muted" id="bar-time">connecting…</div>
@@ -144,7 +155,31 @@
 <div class="layout">
   <div id="nav-shade"></div>
   <nav class="tabs" id="side-nav" role="tablist" aria-label="Sections" aria-orientation="vertical">
-    <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button role="tab" data-tab="overview" aria-selected="true" data-product="aura">Overview</button>
+    <div data-product="aqua" style="display:contents">
+      <button role="tab" data-tab="aqua-overview" style="padding-left:10px">Today</button>
+      <button type="button" class="grp" data-grp="aqualive" aria-expanded="true"><span class="sw" style="background:var(--ok)"></span>Live<span class="chev" aria-hidden="true">›</span></button>
+      <div class="items" data-items="aqualive">
+        <button role="tab" data-tab="aqua-board">Board &amp; flash</button>
+        <button role="tab" data-tab="aqua-test">Actions &amp; test</button>
+        <button role="tab" data-tab="aqua-json">JSON &amp; log</button>
+      </div>
+      <button type="button" class="grp" data-grp="aquacfg" aria-expanded="true"><span class="sw" style="background:var(--warn)"></span>Configure<span class="chev" aria-hidden="true">›</span></button>
+      <div class="items" data-items="aquacfg">
+        <button role="tab" data-tab="aqua-reminders">Reminders</button>
+        <button role="tab" data-tab="aqua-goal">Daily goal</button>
+        <button role="tab" data-tab="aqua-lights">Lights</button>
+        <button role="tab" data-tab="aqua-sound">Sound</button>
+        <button role="tab" data-tab="aqua-sensor">Bottle sensor</button>
+        <button role="tab" data-tab="aqua-display">Display designer</button>
+      </div>
+      <button type="button" class="grp" data-grp="aquadata" aria-expanded="true"><span class="sw" style="background:var(--accent)"></span>Data<span class="chev" aria-hidden="true">›</span></button>
+      <div class="items" data-items="aquadata">
+        <button role="tab" data-tab="aqua-history">History &amp; stats</button>
+        <button role="tab" data-tab="aqua-requirements">Requirements</button>
+      </div>
+    </div>
+    <div data-product="aura" style="display:contents">
     <button type="button" class="grp" data-grp="live" aria-expanded="true"><span class="sw" style="background:var(--ok)"></span>Live<span class="chev" aria-hidden="true">›</span></button>
     <div class="items" data-items="live">
       <button role="tab" data-tab="board">Board</button>
@@ -175,9 +210,19 @@
       <button role="tab" data-tab="prompts">Prompts &amp; checkpoints</button>
       <button role="tab" data-tab="code">Code</button>
     </div>
+    </div>
   </nav>
 <div class="main">
   <div class="crumb" id="crumb"></div>
+
+  <!-- FROST Aqua: one page (web/aqua.html) for every Aqua tab; the side menu picks the tab through its URL hash -->
+  <section class="panel" id="tab-aqua" hidden>
+    <div class="row" style="justify-content: space-between; margin-bottom: 8px">
+      <span class="muted" style="font-size:13px">FROST Aqua on its own COM port. The Aura board keeps running on its port while you work here.</span>
+      <a class="muted" style="font-size:13px" id="aqua-open" href="/aqua" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="aqua-frame" title="FROST Aqua" style="width:100%;height:calc(100vh - 150px);min-height:640px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
+  </section>
 
   <!-- Overview -->
   <section class="panel" id="tab-overview">
@@ -487,6 +532,27 @@ function confirmInline(button, label, fn) {
   setTimeout(() => { if (button.dataset.armed) { delete button.dataset.armed; button.textContent = button.dataset.orig; } }, 4000);
 }
 
+// Product switch: Aura or Aqua tabs. Both boards stay connected; only the menu and header change.
+function setProduct(p, fromTab) {
+  document.body.dataset.product = p;
+  $('#brand-product').textContent = p === 'aqua' ? 'Aqua' : 'Aura';
+  document.querySelectorAll('.prod button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.prod === p));
+  document.title = (p === 'aqua' ? 'FROST Aqua' : 'FROST Aura') + ' · firmware console';
+  if (!fromTab) {
+    let last = null; try { last = localStorage.getItem('frost-last-' + p); } catch {}
+    showTab(last || (p === 'aqua' ? 'aqua-overview' : 'overview'));
+  }
+  try { setBarH(); } catch {}
+}
+document.querySelectorAll('.prod button').forEach((b) => b.addEventListener('click', () => setProduct(b.dataset.prod)));
+const AQUA_DOT = { running: 'ok live', connected: 'ok', silent: 'warn', busy: 'warn', error: 'bad', idle: '', unknown: '' };
+function renderAquaBar(a) {
+  if (!a) return;
+  $('#aqua-dot').className = $('#prod-aqua-dot').className = 'dot ' + (AQUA_DOT[a.status] || '');
+  $('#aqua-status').textContent = 'Aqua ' + a.status;
+  $('#aqua-detail').textContent = a.detail;
+}
+
 // Tabs
 document.querySelectorAll('nav.tabs button[data-tab]').forEach((b) => b.addEventListener('click', () => { showTab(b.dataset.tab); document.body.classList.remove('nav-open'); }));
 // Sidebar groups fold open or closed; remembered in this browser
@@ -509,7 +575,16 @@ function showTab(name) {
   const tb = $(`nav.tabs button[data-tab="${name}"]`), grp = tb.closest('.items');
   if (grp) { const g = $(`nav.tabs .grp[data-grp="${grp.dataset.items}"]`); grp.hidden = false; g.setAttribute('aria-expanded', true); }
   const crumb = $('#crumb'); crumb.textContent = (grp ? $(`nav.tabs .grp[data-grp="${grp.dataset.items}"]`).textContent.replace('›', '').trim() + ' / ' : ''); crumb.append(el('b', {}, tb.textContent));
-  document.querySelectorAll('section.panel').forEach((s) => s.hidden = s.id !== 'tab-' + name);
+  const isAqua = name.startsWith('aqua-'), panel = isAqua ? 'aqua' : name;
+  setProduct(isAqua ? 'aqua' : 'aura', true);
+  try { localStorage.setItem('frost-last-' + (isAqua ? 'aqua' : 'aura'), name); } catch {}
+  document.querySelectorAll('section.panel').forEach((s) => s.hidden = s.id !== 'tab-' + panel);
+  if (isAqua) {
+    const sub = name.slice(5), fr = $('#aqua-frame');
+    if (!fr.getAttribute('src')) fr.src = '/aqua#' + sub;
+    else { try { fr.contentWindow.location.hash = sub; } catch { fr.src = '/aqua#' + sub; } }
+    $('#aqua-open').href = '/aqua#' + sub;
+  }
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   if (name === 'prompts') loadPrompts(); if (name === 'json') loadJsonList();
   if (name === 'portal' && !$('#portal-frame').src) $('#portal-frame').src = '/portal';
@@ -550,7 +625,8 @@ async function connectBoard(button) {
 async function tickLive() {
   try { LIVE = await api('/api/live'); } catch (e) { $('#bar-time').textContent = 'Dashboard server not reachable'; $('#board-dot').className = 'dot bad'; return; }
   const b = LIVE.board, g = LIVE.repo;
-  $('#board-dot').className = 'dot ' + (BOARD_DOT[b.status] || '');
+  $('#board-dot').className = $('#prod-aura-dot').className = 'dot ' + (BOARD_DOT[b.status] || '');
+  renderAquaBar(LIVE.aqua);
   $('#board-status').textContent = 'Board ' + b.status.replace('_', ' ');
   $('#board-detail').textContent = b.detail;
   $('#bar-branch').textContent = `${g.branch} @ ${g.head}`;
@@ -755,8 +831,8 @@ async function showJson(f) {
   $('#json-view').textContent = j.json !== undefined ? JSON.stringify(j.json, null, 2) : (j.error + '\n\n' + j.text);
 }
 
-showTab((location.hash || '#overview').slice(1).replace(/[^a-z]/g, '') || 'overview');
-window.addEventListener('hashchange', () => showTab(location.hash.slice(1).replace(/[^a-z]/g, '') || 'overview'));
+showTab((location.hash || '#overview').slice(1).replace(/[^a-z-]/g, '') || 'overview');
+window.addEventListener('hashchange', () => showTab(location.hash.slice(1).replace(/[^a-z-]/g, '') || 'overview'));
 
 // ---------------------------------------------------------------- Animations
 // Preview renderer: the portal's drawEye/drawFace (no text or rings), so what you see matches the portal.

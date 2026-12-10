@@ -1,0 +1,1253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aqua &middot; Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* FROST Aqua page of the FROST Console. Same FROST web style as the Macros, EOL and Memory & CPU pages.
+     The Aqua board is on its own COM port, held by the Console server (tools/dashboard/aqua.py), so it runs
+     next to the Aura board. Bluetooth and a simulated Aqua work from this page too. */
+  :root {
+    --bg: #F5FAFE; --panel: #fff; --fg: #12222B; --muted: #6C7A85; --line: #E8EEF2; --chip: #EAF5FC;
+    --accent: #3A9ED7; --accent-d: #2A80B5; --ok: #1D9E75; --warn: #B9770E; --bad: #C0392B; --idle: #8796a3;
+    --code-bg: #0f1a22; --code-fg: #cfe3ee;
+    --d: 'Syne', sans-serif; --sans: 'DM Sans', system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--sans); }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 0 16px 48px; }
+  header.bar { position: sticky; top: 0; z-index: 10; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .bar-in { max-width: 1400px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+  .brand { font: 800 16px var(--d); letter-spacing: .02em; }
+  .brand small { color: var(--muted); font: 500 12px var(--sans); margin-left: 6px; }
+  .stat { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
+  .spacer { flex: 1; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); flex: none; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+  .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  @media (prefers-reduced-motion: no-preference) { .dot.live { animation: pulse 1.6s infinite; } }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px transparent; } }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .muted { color: var(--muted); }
+  nav.tabs { display: flex; gap: 2px; overflow-x: auto; margin: 14px 0; border-bottom: 1px solid var(--line); }
+  nav.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap; }
+  nav.tabs button[aria-selected="true"] { color: var(--fg); border-color: var(--accent); font-weight: 700; }
+  body.embedded nav.tabs { display: none; }
+  body.embedded .wrap { padding-top: 12px; }
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  section.panel { display: grid; gap: 16px; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .grid > * { min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .card h2 { margin: 0; font: 700 15px var(--d); letter-spacing: .02em; }
+  .card h3 { margin: 4px 0 0; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .kpi b { display: block; font-size: 26px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .kpi span { font-size: 12px; color: var(--muted); }
+  .tablewrap { overflow: auto; max-height: 560px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 700; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  td.n, th.n { text-align: right; }
+  .pill { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 12px; border: 1px solid currentColor; white-space: nowrap; }
+  .k-green, .k-ok, .k-Done { color: var(--ok); } .k-yellow, .k-Partial { color: var(--warn); } .k-red, .k-error, .k-New { color: var(--bad); }
+  .k-off, .k-disabled, .k-unknown { color: var(--muted); } .k-purple { color: #8a4fd8; }
+  button.btn { font: 700 12px var(--sans); letter-spacing: .04em; text-transform: uppercase; padding: 7px 13px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; white-space: nowrap; }
+  button.btn:hover { border-color: var(--accent); color: var(--accent-d); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.btn.danger { color: var(--bad); }
+  button.btn:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input[type=text], input[type=number], input[type=time], textarea, select { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--bg); color: var(--fg); min-width: 0; }
+  input[type=number] { width: 96px; }
+  input[type=color] { width: 44px; height: 30px; padding: 0 2px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--bg); }
+  input[type=range] { accent-color: var(--accent); }
+  textarea { width: 100%; min-height: 60px; font-family: var(--mono); font-size: 12px; }
+  pre.log { margin: 0; background: var(--code-bg); color: var(--code-fg); font: 12px/1.5 var(--mono); padding: 12px; border-radius: 10px; height: 440px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  pre.log .tx { color: #7fc8ff; } pre.log .rx { color: #cfe3ee; } pre.log .sys { color: #8796a3; } pre.log .err { color: #ef6a5b; } pre.log .json { color: #b7f0c8; }
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; margin: 0; }
+  .facts dt { color: var(--muted); } .facts dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+  .form { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; align-items: center; font-size: 13px; }
+  .form > label:nth-child(odd) { color: var(--muted); }
+  .hint { margin: 0; font-size: 12px; color: var(--muted); }
+  .note { margin: 0; font-size: 12.5px; padding: 8px 10px; border-radius: 10px; background: #FFF4E0; color: #7a4a00; }
+  .toast { position: fixed; right: 16px; bottom: 16px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 10px 14px; font-size: 13px; box-shadow: 0 6px 24px rgba(0,0,0,.12); max-width: 400px; z-index: 20; }
+  .toast.bad { border-left-color: var(--bad); } .toast.ok { border-left-color: var(--ok); }
+  .seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .seg button { border: 0; background: var(--panel); padding: 6px 12px; font: 700 12px var(--sans); text-transform: uppercase; letter-spacing: .04em; cursor: pointer; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+  /* Aqua front window: 2x2 symbols behind the Ø34 mm acrylic */
+  .device { display: grid; place-items: center; padding: 8px 0; }
+  .puck { width: 230px; height: 230px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #2a333b, #0d1216 70%); display: grid; place-items: center; box-shadow: inset 0 -6px 18px rgba(0,0,0,.5), 0 8px 24px rgba(0,0,0,.18); }
+  .window { width: 156px; height: 156px; border-radius: 50%; background: #05080a; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; overflow: hidden; position: relative; border: 3px solid #1c252c; }
+  .cell { display: grid; place-items: center; --c: #2b343b; --glow: transparent; background: radial-gradient(circle, var(--glow) 0%, transparent 72%); }
+  .cell svg { width: 36px; height: 36px; fill: var(--c); transition: fill .2s; }
+  .cell.on svg { filter: drop-shadow(0 0 6px var(--c)); }
+  @media (prefers-reduced-motion: no-preference) {
+    .cell.pulse { animation: slowpulse 2.4s ease-in-out infinite; }
+    .cell.blink { animation: blink 0.8s steps(1) infinite; }
+    .cell.rainbow svg { animation: hue 3s linear infinite; }
+  }
+  @keyframes slowpulse { 50% { opacity: .35; } }
+  @keyframes blink { 50% { opacity: .1; } }
+  @keyframes hue { 0% { fill: #ff3b30; } 20% { fill: #ffd60a; } 40% { fill: #22d37a; } 60% { fill: #2f8bff; } 80% { fill: #a35cff; } 100% { fill: #ff3b30; } }
+  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; font-size: 12px; color: var(--muted); }
+  .goalbar { height: 14px; background: var(--chip); border-radius: 7px; overflow: hidden; }
+  .goalbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), #22D37A); border-radius: 7px; width: 0; transition: width .3s; }
+
+  .rem-card { border-left: 4px solid var(--line); }
+  .rem-card.s-green { border-left-color: var(--ok); } .rem-card.s-yellow { border-left-color: var(--warn); } .rem-card.s-red { border-left-color: var(--bad); }
+  .bars { display: grid; gap: 8px; }
+  .bar-row { display: grid; grid-template-columns: 120px 1fr 84px; gap: 10px; align-items: center; font-size: 13px; }
+  .bar-track { height: 10px; background: var(--chip); border-radius: 5px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--accent); border-radius: 5px; }
+  .days { display: flex; align-items: flex-end; gap: 3px; height: 140px; padding-top: 6px; }
+  .days div { flex: 1; min-width: 4px; background: var(--accent); border-radius: 3px 3px 0 0; position: relative; }
+  .days div.met { background: var(--ok); }
+  .days div.empty { background: var(--chip); }
+  .daylabels { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .req-filter { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  iframe.sim { width: 100%; height: calc(100vh - 140px); min-height: 700px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in">
+    <div class="brand">FROST Aqua<small>console</small></div>
+    <div class="stat"><span class="dot" id="conn-dot"></span><span><b id="conn-status">Disconnected</b> <span class="muted" id="conn-detail">connect on USB, Bluetooth or demo</span></span></div>
+    <div class="stat"><span class="muted">Firmware</span><b class="mono" id="bar-fw">–</b></div>
+    <div class="stat"><span class="muted">Clock</span><b id="bar-clock">–</b></div>
+    <div class="stat"><span class="muted">Bottle</span><b id="bar-bottle">–</b></div>
+    <div class="stat"><span class="muted">Today</span><b id="bar-goal">–</b></div>
+    <div class="spacer"></div>
+    <div class="row">
+      <button class="btn primary" id="btn-usb" title="The Console server opens the Aqua's COM port (the Aura board keeps its own port)">USB</button>
+      <button class="btn" id="btn-ble">Bluetooth</button>
+      <button class="btn" id="btn-demo">Demo</button>
+      <button class="btn" id="btn-disconnect" hidden>Disconnect</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="tabs" role="tablist" aria-label="Aqua sections">
+    <button role="tab" data-tab="overview" aria-selected="true">Today</button>
+    <button role="tab" data-tab="board">Board</button>
+    <button role="tab" data-tab="reminders">Reminders</button>
+    <button role="tab" data-tab="goal">Daily goal</button>
+    <button role="tab" data-tab="lights">Lights</button>
+    <button role="tab" data-tab="sound">Sound</button>
+    <button role="tab" data-tab="sensor">Bottle sensor</button>
+    <button role="tab" data-tab="test">Actions &amp; test</button>
+    <button role="tab" data-tab="history">History &amp; stats</button>
+    <button role="tab" data-tab="display">Display designer</button>
+    <button role="tab" data-tab="json">JSON &amp; log</button>
+    <button role="tab" data-tab="requirements">Requirements</button>
+  </nav>
+
+  <!-- Today (APP-20) -->
+  <section class="panel" id="tab-overview">
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <div class="card">
+        <h2>Front window</h2>
+        <div class="device"><div class="puck"><div class="window" id="window"></div></div></div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="card">
+        <h2>Daily goal</h2>
+        <div class="row" style="justify-content:space-between"><b id="goal-text" style="font-size:22px">–</b><span class="muted" id="goal-sub"></span></div>
+        <div class="goalbar"><i id="goal-fill"></i></div>
+        <dl class="facts" id="today-facts"></dl>
+      </div>
+      <div class="card" style="grid-column: 1 / -1; min-width: 0;">
+        <div class="row" style="justify-content: space-between"><h2>Reminders</h2><span class="muted" style="font-size:12px" id="status-age"></span></div>
+        <div class="grid" id="rem-status"></div>
+        <p class="hint">Green when due, yellow after the first delay, red after the second. Lifting the bottle acknowledges drink and bell; clean needs the bottle off the dock for a while, or Mark cleaned.</p>
+      </div>
+    </div>
+    <div class="card" id="connect-help">
+      <h2>Connect the Aqua</h2>
+      <div><b>USB</b>: plug the Aqua into this PC and press USB. The Console finds it on a free ESP32 port and keeps the Aura board on its own port, so both run at the same time. Pick the port by hand on the Board tab if it finds the wrong one.</div>
+      <div><b>Bluetooth</b>: press Bluetooth and pick “FROST Aqua-XXXX” (Chrome or Edge, on this PC).</div>
+      <div><b>Demo</b>: a simulated Aqua in this page (1 min = 1 s), to try the screens without hardware.</div>
+    </div>
+  </section>
+
+  <!-- Board: port, device info (APP-32), flash -->
+  <section class="panel" id="tab-board" hidden>
+    <div class="grid">
+      <div class="card">
+        <h2>Aqua board on USB</h2>
+        <div class="form">
+          <label for="port-sel">COM port</label>
+          <div class="row"><select id="port-sel" style="flex:1"></select><button class="btn" id="btn-ports">Refresh</button></div>
+        </div>
+        <div class="row">
+          <button class="btn primary" id="btn-port-connect">Connect this port</button>
+          <button class="btn" id="btn-find">Find Aqua</button>
+          <button class="btn" id="btn-release">Release port</button>
+          <button class="btn" id="btn-reset">Reset board</button>
+        </div>
+        <dl class="facts" id="port-facts"></dl>
+        <p class="hint">The Aura board stays on its own port (shown as “Aura” in the list). Release the port before flashing with another tool: only one program can hold a COM port.</p>
+      </div>
+      <div class="card">
+        <h2>Device info</h2>
+        <dl class="facts" id="dev-facts"></dl>
+        <div class="row"><button class="btn" id="btn-time2">Set clock from this PC</button><button class="btn" id="btn-status2">Get status</button><button class="btn" id="btn-getcfg2">Get config</button></div>
+      </div>
+      <div class="card">
+        <h2>Build &amp; flash Aqua firmware</h2>
+        <div class="form">
+          <label for="fw-sel">Firmware</label><select id="fw-sel"></select>
+          <label for="fw-path">Or folder</label><input type="text" id="fw-path" placeholder="C:\path\to\aqua-firmware">
+        </div>
+        <div class="row"><button class="btn primary" id="btn-flash">Build &amp; flash</button><button class="btn" id="btn-build">Build only</button></div>
+        <div id="flash-msg" class="muted" style="font-size:13px">Builds the Aqua firmware folder on this PC (PlatformIO or ESP-IDF) and writes it to the Aqua's port. The Console releases the port while writing and connects again afterwards. The Aura board is not touched.</div>
+        <pre class="log" id="flash-log" style="height:200px" hidden></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Reminders (APP-10, APP-11, APP-12) -->
+  <section class="panel" id="tab-reminders" hidden>
+    <div class="row">
+      <button class="btn primary" id="btn-save-all">Save all to device</button>
+      <button class="btn" id="btn-reload">Reload from device</button>
+      <span class="muted" style="font-size:12px" id="rem-dirty"></span>
+    </div>
+    <div class="grid" id="rem-editors"></div>
+  </section>
+
+  <!-- Settings sections (APP-13 goal, APP-14 lights, APP-15 sound, APP-16 sensor), generated from SECTIONS -->
+  <section class="panel" id="tab-goal" hidden><div class="grid" data-sections="goal"></div></section>
+  <section class="panel" id="tab-lights" hidden><div class="grid" data-sections="lights,colors,dock,night"></div></section>
+  <section class="panel" id="tab-sound" hidden>
+    <div class="grid" data-sections="sound"></div>
+    <div class="card">
+      <h2>Preview a sound on the Aqua</h2>
+      <div class="row" id="sound-preview"></div>
+      <p class="hint">Sends {"cmd":"play","sound":…}. Each sound is 2 s or less (SND-2). Quiet hours mute these too.</p>
+    </div>
+  </section>
+  <section class="panel" id="tab-sensor" hidden>
+    <div class="grid" data-sections="ack"></div>
+    <div class="card">
+      <h2>Live sensor</h2>
+      <dl class="facts" id="sensor-facts"></dl>
+      <p class="hint">Lift and place the bottle: the Console times each lift. Lifts of 3 s or more that end on the dock count as a drink (FW-5); shorter ones are ignored (FW-6).</p>
+      <div class="tablewrap" style="max-height:240px"><table id="lift-table"><thead><tr><th>Lifted at</th><th class="n">Off the dock</th><th>Counts as drink</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+
+  <!-- Actions & test (APP-17) -->
+  <section class="panel" id="tab-test" hidden>
+    <div class="grid">
+      <div class="card">
+        <h2>Fire a reminder now</h2>
+        <div class="row" id="trigger-buttons"></div>
+        <h3>Acknowledge</h3>
+        <div class="row" id="ack-buttons"></div>
+      </div>
+      <div class="card">
+        <h2>Bottle and goal</h2>
+        <div class="row">
+          <button class="btn" data-cmd='{"cmd":"ack","id":"clean"}'>Mark bottle cleaned</button>
+          <button class="btn" data-cmd='{"cmd":"celebrate"}'>Preview trophy</button>
+          <button class="btn danger" id="btn-goal-reset">Reset today's count</button>
+        </div>
+        <h3>Clock and status</h3>
+        <div class="row"><button class="btn" id="btn-time">Set clock from this PC</button><button class="btn" id="btn-status">Get status</button><button class="btn" id="btn-getcfg">Get config</button></div>
+        <label class="row muted" style="font-size:13px"><input type="checkbox" id="poll" checked> Ask for status every 3 s</label>
+      </div>
+      <div class="card">
+        <h2>Fast colour test</h2>
+        <p class="hint">Sets every reminder to yellow after 1 min and red after 2 min, then fires the drink reminder. Press Reload from device on Reminders afterwards, or Save all, to put your delays back.</p>
+        <div class="row"><button class="btn" id="btn-fast">Run fast test</button></div>
+        <h3>Device</h3>
+        <div class="row"><button class="btn danger" id="btn-factory">Factory reset</button></div>
+        <p class="hint">Clears the saved config and restarts the Aqua. Press twice to confirm.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- History & statistics (APP-21..26, IF-6) -->
+  <section class="panel" id="tab-history" hidden>
+    <div class="row">
+      <button class="btn primary" id="btn-history">Sync history from device</button>
+      <button class="btn" id="btn-hist-csv">Export CSV</button>
+      <button class="btn danger" id="btn-hist-clear">Clear stored history</button>
+      <label class="muted" style="font-size:13px">Sip size <input type="number" id="sip" min="20" max="1000" value="150"> ml</label>
+      <span class="muted" style="font-size:12px" id="hist-state"></span>
+    </div>
+    <p class="note" id="hist-note" hidden></p>
+    <div class="kpis" id="hist-kpis"></div>
+    <div class="grid">
+      <div class="card" style="grid-column: span 2; min-width:0">
+        <div class="row" style="justify-content:space-between"><h2>Drinks per day</h2>
+          <div class="seg" id="range-seg"><button aria-pressed="true" data-days="7">7 days</button><button aria-pressed="false" data-days="30">30 days</button></div></div>
+        <div class="days" id="days" role="img" aria-label="Drinks per day"></div>
+        <div class="daylabels" id="daylabels"></div>
+        <p class="hint">Green bars: goal met that day. History is kept in this browser and merged by event, so it survives an Aqua reset (APP-24).</p>
+      </div>
+      <div class="card"><h2>Reminder response</h2><div class="bars" id="bars-resp"></div><dl class="facts" id="resp-facts"></dl></div>
+      <div class="card"><h2>Clean bottle</h2><dl class="facts" id="clean-facts"></dl></div>
+      <div class="card"><h2>Since boot (device counters)</h2><div class="bars" id="bars-acks"></div></div>
+    </div>
+    <div class="card">
+      <h2>Events</h2>
+      <div class="tablewrap" style="max-height:360px"><table id="event-table"><thead><tr><th>Time</th><th>Type</th><th>Reminder</th><th>Stage</th><th class="n">After</th><th>Source</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+
+  <!-- Display designer (frost-aqua-display/1) -->
+  <section class="panel" id="tab-display" hidden>
+    <iframe class="sim" id="display-frame" title="FROST Aqua display designer"></iframe>
+  </section>
+
+  <!-- JSON & log -->
+  <section class="panel" id="tab-json" hidden>
+    <div class="grid">
+      <div class="card" style="grid-column: span 2; min-width: 0;">
+        <div class="row" style="justify-content: space-between"><h2>Serial and BLE traffic</h2>
+          <div class="row"><label class="muted" style="font-size:12px"><input type="checkbox" id="log-follow" checked> Follow</label>
+          <label class="muted" style="font-size:12px"><input type="checkbox" id="log-status"> Show status replies</label>
+          <button class="btn" id="btn-log-clear">Clear</button></div></div>
+        <pre class="log" id="log" aria-live="off"></pre>
+      </div>
+      <div class="card">
+        <h2>Send raw JSON</h2>
+        <textarea id="raw" rows="6" placeholder='{"cmd":"get_status"}'></textarea>
+        <div class="row"><button class="btn primary" id="btn-raw">Send</button></div>
+        <h3>Config file</h3>
+        <div class="row">
+          <button class="btn" id="btn-download">Download config JSON</button>
+          <label class="btn" style="display:inline-block;cursor:pointer">Send JSON file…<input type="file" id="file-config" accept=".json,application/json" hidden></label>
+        </div>
+        <h3>Latest config</h3>
+        <pre class="log" id="cfg-view" style="height:260px"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Requirements: FROST Aqua requirements v1.0 with what this Console can check -->
+  <section class="panel" id="tab-requirements" hidden>
+    <div class="card">
+      <h2>FROST Aqua requirements v1.0</h2>
+      <p class="hint">From “FROST Aqua requirements: firmware and FROST Active app” (2026-12-10). Status is against firmware 0.3.0-idf. “Test on” names the Console tab that exercises it.</p>
+      <div class="req-filter">
+        <input type="text" id="req-q" placeholder="Filter, e.g. FW-5 or sound" style="flex:1 1 220px">
+        <select id="req-group"><option value="">All groups</option></select>
+        <select id="req-status"><option value="">Any status</option><option>Done</option><option>Partial</option><option>New</option><option>App</option></select>
+        <span class="muted" id="req-count" style="font-size:12px"></span>
+      </div>
+    </div>
+    <div class="tablewrap" style="max-height:none"><table id="req-table"><thead><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Pri</th><th>Test on</th></tr></thead><tbody></tbody></table></div>
+  </section>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+"use strict";
+const TOKEN = "__FROST_TOKEN__";
+// ---------------------------------------------------------------- protocol constants (match the firmware and the FROST Active app)
+const SVC = "f7a0a001-6c1e-4f0a-9b1e-a9ad0c0a0001";
+const RX  = "f7a0a002-6c1e-4f0a-9b1e-a9ad0c0a0001"; // write: console -> device
+const TX  = "f7a0a003-6c1e-4f0a-9b1e-a9ad0c0a0001"; // notify: device -> console
+const CFG_SCHEMA = "frost-aqua-reminders/1";
+const IDS = ["drink", "bell", "clean"];
+const DEFAULT_LABEL = { drink: "Drink water", clean: "Clean bottle", bell: "Custom reminder" };
+const DEFAULT_LED = { drink: 0, bell: 1, clean: 2 };
+const LED_NAMES = ["Drop (top left)", "Bell (top right)", "Bottle (bottom left)", "Trophy (bottom right)"];
+const SOUNDS = ["chime", "bubble", "beep", "melody", "alarm", "happy", "startup", "none"];
+const ICONS = [
+  '<path d="M12 2.5C9 7 5.5 10.8 5.5 14.6a6.5 6.5 0 0 0 13 0C18.5 10.8 15 7 12 2.5z"/>',
+  '<path d="M12 2.5a1.5 1.5 0 0 1 1.5 1.5v.7A6.5 6.5 0 0 1 18.5 11v4.2l1.8 2.3v1H3.7v-1l1.8-2.3V11a6.5 6.5 0 0 1 5-6.3V4A1.5 1.5 0 0 1 12 2.5zM9.8 19.8h4.4a2.2 2.2 0 0 1-4.4 0z"/>',
+  '<path d="M10 2h4v2.2l.8.8v1.5c1.5.8 2.7 2.4 2.7 4.3V20a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-9.2c0-1.9 1.2-3.5 2.7-4.3V5l.8-.8z"/>',
+  '<path fill-rule="evenodd" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3zm10 4v3a2 2 0 0 0 1-1.7V7zM6 7v1.3A2 2 0 0 0 7 10V7z"/>'
+];
+
+// Settings screens. Each field maps to a config path (APP-13..16). Saving sends only the fields that changed (APP-18).
+const SECTIONS = {
+  goal: { title: "Daily goal", req: "APP-13, FW-20..24", fields: [
+    ["goal.enabled", "Goal on", "bool"], ["goal.count", "Drinks per day", "int", 1, 50], ["goal.celebrate_s", "Celebration (s)", "int", 1, 600] ],
+    hint: "Acknowledged drink reminders and lifts of 3 s or more count toward the goal. The trophy runs a fast rainbow and a melody when it is reached, then a slow rainbow until midnight." },
+  lights: { title: "Brightness", req: "APP-14, LED-4", fields: [ ["brightness", "Brightness (0–255)", "range", 0, 255] ] },
+  colors: { title: "Reminder colours", req: "LED-1", fields: [ ["colors.green", "Due (green)", "color"], ["colors.yellow", "Waiting (yellow)", "color"], ["colors.red", "Overdue (red)", "color"] ] },
+  dock: { title: "Bottle dock LED", req: "LED-2, FW-7", fields: [
+    ["dock.level_pct", "Dock LED level (%)", "int", 0, 100], ["dock.docked", "Docked colour", "color"], ["dock.lifted", "Lifted colour", "color"],
+    ["clean.color", "Clean due colour", "color"] ],
+    hint: "Soft green when docked, soft red when lifted; a clean reminder overrides it with a blink." },
+  night: { title: "Night dim", req: "LED-5 (new)", fields: [
+    ["night.enabled", "Night dim on", "bool"], ["night.level_pct", "Night level (%)", "int", 5, 100], ["night.start", "From", "time"], ["night.end", "Until", "time"] ],
+    hint: "New in the requirements: firmware 0.3.0 may not know this section yet and reply with an error." },
+  sound: { title: "Sound", req: "APP-15, SND-3..6", fields: [
+    ["sound.enabled", "Sound on", "bool"], ["sound.volume", "Volume (0–100)", "range", 0, 100],
+    ["sound.quiet.start", "Quiet from", "time"], ["sound.quiet.end", "Quiet until", "time"],
+    ["sound.red_repeat_min", "Repeat while red (min)", "int", 1, 120], ["sound.ack_sound", "Acknowledge chirp", "bool"] ],
+    hint: "Quiet hours mute sound; LEDs keep working." },
+  ack: { title: "Acknowledge (IR sensor)", req: "APP-16, FW-1..4", fields: [
+    ["ack.edge", "Acknowledge when", "select", [["lift", "bottle is lifted"], ["place", "bottle is placed back"], ["any", "either"]]],
+    ["ack.clears", "One acknowledge clears", "select", [["all", "all active reminders"], ["oldest", "only the oldest"]]],
+    ["ack.ir_active_low", "Sensor output", "select", [["true", "LOW when bottle present"], ["false", "HIGH when bottle present"]]],
+    ["ack.debounce_ms", "Debounce (ms)", "int", 10, 2000], ["clean.off_dock_s", "Off dock to count as cleaned (s)", "int", 5, 3600] ] },
+};
+
+// FROST Aqua requirements v1.0 (2026-12-10). [id, text, status, priority, console tab]
+const REQS = [
+  ["HW-1", "ESP32-C3, BLE 5.0, 4 MB flash; Wi-Fi radio off", "Done", "M", "board"],
+  ["HW-2", "5 V from USB Type-C, no battery; 5.1 kΩ CC pull-downs; supply ≥ 500 mA", "Done", "M", ""],
+  ["HW-3", "Reverse-current and ESD protection; brown-out detection in firmware", "New", "S", ""],
+  ["HW-4", "4 WS2812B-class RGB LEDs on GPIO8: 0 drop, 1 bell, 2 bottle, 3 trophy", "Done", "M", "overview"],
+  ["HW-5", "LEDs on 5 V; 3.3 V data level shifting; decoupling; 330 Ω on data", "New", "M", ""],
+  ["HW-6", "IR proximity sensor on GPIO4, active low; bottle present or lifted only", "Done", "M", "sensor"],
+  ["HW-7", "Speaker/buzzer on GPIO5, LEDC PWM tones through an NPN driver", "Done", "M", "sound"],
+  ["HW-8", "Native USB on the Type-C port for flashing and serial log", "Done", "S", "board"],
+  ["HW-9", "BOOT button (GPIO9) held 10 s at power-up: factory reset", "New", "S", ""],
+  ["FW-1", "Report bottle present or lifted, debounced by ack.debounce_ms (10–2000, default 80)", "Done", "M", "sensor"],
+  ["FW-2", "Sensor polarity configurable (ack.ir_active_low)", "Done", "M", "sensor"],
+  ["FW-3", "Acknowledge edge: lift (default), place or any", "Done", "M", "sensor"],
+  ["FW-4", "One edge clears all active reminders, or only the oldest", "Done", "M", "sensor"],
+  ["FW-5", "Lift of 3 s or more ending on the dock counts as a drink event, logged with its time", "New", "M", "sensor"],
+  ["FW-6", "Lifts under 3 s are ignored for drink counting", "New", "M", "sensor"],
+  ["FW-7", "Bottle off the dock > 30 min: amber, > 60 min: red, a tone at each step", "New", "S", "sensor"],
+  ["FW-10", "Three reminders: drink (LED 0), bell (LED 1), clean (LED 2)", "Done", "M", "reminders"],
+  ["FW-11", "Interval mode (every N min in a window) or daily mode (up to 8 times)", "Done", "M", "reminders"],
+  ["FW-12", "Due: green; yellow after yellow_after_min (pulse); red after red_after_min (blink)", "Done", "M", "test"],
+  ["FW-13", "A lift acknowledges drink and bell: LED off, next occurrence scheduled", "Done", "M", "test"],
+  ["FW-14", "Clean clears after clean.off_dock_s off the dock (default 60 s) or Mark cleaned", "Done", "M", "test"],
+  ["FW-15", "Defaults: drink every 45 min 08:00–20:00 (10/20 min); clean daily 09:00; bell off", "Done", "M", "reminders"],
+  ["FW-16", "Drink on your own before the reminder resets the drink interval", "New", "S", "sensor"],
+  ["FW-17", "Do Not Disturb window: no reminders fire, logging continues", "Partial", "S", "sound"],
+  ["FW-20", "Daily goal is a drink count (goal.count, default 8, 1–50)", "Done", "M", "goal"],
+  ["FW-21", "Acknowledged drink reminders count toward the goal", "Done", "M", "overview"],
+  ["FW-22", "Drink events from FW-5 count too, once per lift", "New", "M", "overview"],
+  ["FW-23", "Goal reached: fast rainbow for celebrate_s plus melody, then slow rainbow to midnight", "Done", "M", "test"],
+  ["FW-24", "Count resets at local midnight and survives a reboot", "Done", "M", "overview"],
+  ["FW-30", "Settings stored in NVS and restored at boot", "Done", "M", "json"],
+  ["FW-31", "App sends time and time zone on every connect; daily reminders need the clock", "Done", "M", "board"],
+  ["FW-32", "Log drink events, reminder outcomes and daily totals for ≥ 30 days in flash", "New", "M", "history"],
+  ["FW-33", "Counters (acks, reached red) survive a reboot", "New", "S", "history"],
+  ["FW-34", "OTA firmware update over BLE, A/B partitions with rollback", "New", "M", ""],
+  ["FW-35", "Factory reset from the app (done) and from the BOOT button (new)", "Partial", "M", "test"],
+  ["FW-36", "Hardware watchdog on; reset cause logged", "New", "M", "json"],
+  ["LED-1", "Drop and bell: off, green steady, yellow slow pulse, red blink; colours in colors", "Done", "M", "lights"],
+  ["LED-2", "Bottle: soft green docked, soft red lifted (dock.level_pct); clean due: purple blink", "Done", "M", "lights"],
+  ["LED-3", "Trophy off until the goal is reached, then rainbow", "Done", "M", "overview"],
+  ["LED-4", "Global brightness 0–255 (default 120)", "Done", "M", "lights"],
+  ["LED-5", "Night dim to a set level (default 25%) during a set window", "New", "S", "lights"],
+  ["LED-6", "Boot: white chase twice, then live state", "Done", "M", "display"],
+  ["LED-7", "Pairing shown as slow white chase; fault as a distinct pattern", "New", "S", "display"],
+  ["SND-1", "Short PWM tones and sequences only; no voice", "Done", "M", "sound"],
+  ["SND-2", "Sounds: chime, bubble, beep, melody, alarm, happy, startup, none; each ≤ 2 s", "Partial", "M", "sound"],
+  ["SND-3", "Green: sound once; yellow: twice; red: alarm then sound, every red_repeat_min", "Done", "M", "test"],
+  ["SND-4", "Acknowledge or clean done: happy chirp if ack_sound; playing sound stops", "Done", "M", "sound"],
+  ["SND-5", "Goal reached: melody. Boot: startup sweep", "Done", "M", "sound"],
+  ["SND-6", "Master on/off and volume 0–100; quiet hours mute sound", "Done", "M", "sound"],
+  ["SND-7", "Each reminder picks its own sound; preview any sound with play", "Done", "M", "reminders"],
+  ["SND-8", "Retune pitches to the buzzer's loud band (piezo 2–4 kHz)", "New", "S", "sound"],
+  ["APP-1", "Scan for FROST Aqua-XXXX with service f7a0a001; name, signal, firmware", "App", "M", "board"],
+  ["APP-2", "First-time setup: name, goal, time zone, test sound, light each LED", "App", "M", "test"],
+  ["APP-3", "On connect: set_time, then get_config and get_status", "App", "M", "board"],
+  ["APP-4", "Reconnect automatically; background log sync", "App", "S", ""],
+  ["APP-5", "One phone manages several Aquas; one Aqua talks to one app", "App", "S", ""],
+  ["APP-10", "Drink reminder screen", "App", "M", "reminders"],
+  ["APP-11", "Custom reminder (bell) screen", "App", "M", "reminders"],
+  ["APP-12", "Clean bottle screen", "App", "M", "reminders"],
+  ["APP-13", "Daily goal screen", "App", "M", "goal"],
+  ["APP-14", "Lights screen (brightness, colours, dock, night dim)", "App", "M", "lights"],
+  ["APP-15", "Sound screen (on/off, volume, quiet hours, red repeat, chirp, preview)", "App", "M", "sound"],
+  ["APP-16", "Bottle sensor screen (Advanced)", "App", "S", "sensor"],
+  ["APP-17", "Actions: mark cleaned, test reminder, preview trophy, reset count, factory reset", "App", "M", "test"],
+  ["APP-18", "Send only changed fields; show ok/error; roll back if rejected", "App", "M", "goal"],
+  ["APP-20", "Today: drinks vs goal, last drink, next reminder, bottle state, live", "App", "M", "overview"],
+  ["APP-21", "History: drinks per day for 7 and 30 days, goal days, streak", "App", "M", "history"],
+  ["APP-22", "Reminder response: share at green/yellow/red/missed; average time to acknowledge", "App", "S", "history"],
+  ["APP-23", "Clean bottle: last cleaned, days since, cleans this month", "App", "S", "history"],
+  ["APP-24", "History stored on the phone, merged by event time without duplicates", "App", "M", "history"],
+  ["APP-25", "Export history as CSV", "App", "C", "history"],
+  ["APP-26", "Optional ml estimate: drinks × sip size (default 150 ml)", "App", "C", "history"],
+  ["APP-30", "Phone notification at goal and, optionally, at red", "App", "S", ""],
+  ["APP-31", "Firmware update over BLE with progress and safe retry", "App", "M", ""],
+  ["APP-32", "Device info: firmware, uptime, clock set, last sync", "App", "M", "board"],
+  ["IF-1", "BLE service f7a0a001…; RX a002 write; TX a003 notify/read", "Done", "M", "board"],
+  ["IF-2", "One JSON document per message ending in \\n; split across writes; up to 4 KB", "Done", "M", "json"],
+  ["IF-3", "Config frost-aqua-reminders/1; partial documents; ok/error reply", "Done", "M", "json"],
+  ["IF-4", "Status frost-aqua-status/1, pushed on every change", "Done", "M", "overview"],
+  ["IF-5", "Commands: get_config, get_status, set_time, ack, trigger, celebrate, goal_reset, play, factory_reset", "Done", "M", "test"],
+  ["IF-6", "get_history since seq → frost-aqua-history/1 events and daily totals", "New", "M", "history"],
+  ["IF-7", "Bonded, encrypted link before config writes; 2 min pairing window", "New", "M", ""],
+  ["IF-8", "OTA: ota_begin / chunks / ota_end with SHA-256, or ESP BLE OTA", "New", "M", ""],
+  ["IF-9", "Every document carries schema; unknown major versions rejected", "Done", "M", "json"],
+  ["NFR-1", "≥ 98% of real drink lifts counted, ≤ 2% false drinks over a test day", "New", "M", "sensor"],
+  ["NFR-2", "LED reacts within 0.5 s of a lift; reminders within ±1 min", "New", "M", "sensor"],
+  ["NFR-3", "IR works with clear, frosted, coloured and steel bottles, 0–1000 lux", "New", "M", "sensor"],
+  ["NFR-4", "30 days without a reset; settings and today's count survive a power cut", "New", "M", "board"],
+  ["NFR-5", "Buzzer about 70 dB(A) at 30 cm at volume 100", "New", "S", "sound"],
+  ["NFR-6", "Image ≤ 1.5 MB per OTA slot; free heap ≥ 40 KB during BLE", "New", "M", "board"],
+  ["NFR-7", "App shows live status within 5 s of opening", "App", "S", ""],
+  ["NFR-8", "30-day history sync within 10 s", "New", "S", "history"],
+  ["NFR-9", "Fault: IR stuck 2 s or bad config → all four LEDs blink red at 1 Hz", "New", "S", "display"],
+  ["NFR-10", "Total LED current capped at 50% of full white (≈ 120 mA)", "Done", "M", "lights"],
+];
+
+// ---------------------------------------------------------------- state
+let link = null;            // {kind, detail, send(text), close()}
+let config = null, status = null, statusAt = 0, prevStatus = null;
+let edits = {};             // reminder id -> edited copy
+let secEdits = {};          // config path -> edited value
+let pollTimer = null;
+let hist = JSON.parse(localStorage.getItem("aqua-history") || '{"events":[],"days":{},"seq":0}');
+let lifts = [];             // lifts timed by this console
+let liftAt = null;
+let histSupported = null;
+let rangeDays = 7;
+const pageStart = Date.now() / 1000;
+const $ = id => document.getElementById(id);
+
+// ---------------------------------------------------------------- helpers
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function dur(s) {
+  if (s == null || isNaN(s)) return "–";
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return s + " s";
+  if (s < 3600) return Math.floor(s / 60) + " min" + (s % 60 ? " " + (s % 60) + " s" : "");
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h + " h" + (m ? " " + m + " min" : "");
+}
+function toast(msg, kind) {
+  const t = $("toast"); t.textContent = msg; t.className = "toast " + (kind || ""); t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 3800);
+}
+function logLine(kind, text, ts) {
+  if (kind === "rx" && !$("log-status").checked && /"schema"\s*:\s*"frost-aqua-status/.test(text)) return;
+  if (kind === "tx" && !$("log-status").checked && /"cmd"\s*:\s*"get_status"/.test(text)) return;
+  const el = $("log"), span = document.createElement("span");
+  const time = (ts ? new Date(ts * 1000) : new Date()).toLocaleTimeString();
+  span.className = kind === "rx" && text.trim().startsWith("{") ? "json" : kind;
+  span.textContent = `${time} ${kind === "tx" ? "→" : kind === "rx" ? "←" : "·"} ${text}\n`;
+  el.appendChild(span);
+  while (el.childNodes.length > 2000) el.removeChild(el.firstChild);
+  if ($("log-follow").checked) el.scrollTop = el.scrollHeight;
+}
+function tzOffsetMin() { return -new Date().getTimezoneOffset(); }
+function remCfg(id) { return (config && config.reminders || []).find(r => r.id === id) || { id }; }
+function remStatus(id) { return (status && status.reminders || []).find(r => r.id === id); }
+function ledOf(id) { const r = remCfg(id); return r.led != null ? r.led : DEFAULT_LED[id]; }
+function getPath(o, path) { return path.split(".").reduce((a, k) => (a == null ? undefined : a[k]), o); }
+function setPath(o, path, v) { const ks = path.split("."); let a = o; ks.slice(0, -1).forEach(k => { if (typeof a[k] !== "object" || a[k] === null) a[k] = {}; a = a[k]; }); a[ks[ks.length - 1]] = v; }
+// Status fields under either name (0.3.0-idf nests goal; older firmware has none)
+function goalNow(s) {
+  if (!s) return null;
+  const g = s.goal || {};
+  const today = g.today ?? s.goal_today ?? s.drinks_today;
+  const target = g.target ?? s.goal_target ?? (config && config.goal && config.goal.count);
+  const reached = g.reached ?? s.goal_reached ?? (today != null && target != null && today >= target);
+  return today == null && target == null ? null : { today: today ?? 0, target: target ?? 8, reached: !!reached };
+}
+async function api(path) { const r = await fetch(path, { cache: "no-store" }); if (!r.ok) throw new Error(r.status + " " + r.statusText); return r.json(); }
+async function act(name, body) {
+  const r = await fetch("/api/act/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Frost-Token": TOKEN }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({ ok: false, output: r.statusText }));
+  if (!r.ok || d.ok === false) throw new Error(d.output || d.error || "failed");
+  return d;
+}
+
+// ---------------------------------------------------------------- sending / receiving
+function send(obj) {
+  if (!link) { toast("The Aqua is not connected", "bad"); return false; }
+  const text = typeof obj === "string" ? obj.trim() : JSON.stringify(obj);
+  if (link.kind !== "USB") logLine("tx", text);     // the server echoes USB sends into the log
+  link.send(text + "\n").catch(e => { logLine("err", "send failed: " + e.message); toast("Send failed: " + e.message, "bad"); });
+  return true;
+}
+let rxBuf = "";
+function onData(chunk) {
+  rxBuf += chunk;
+  let i;
+  while ((i = rxBuf.indexOf("\n")) >= 0) {
+    const line = rxBuf.slice(0, i).replace(/\r$/, ""); rxBuf = rxBuf.slice(i + 1);
+    if (line.trim()) onLine(line);
+  }
+  if (rxBuf.length > 16384) rxBuf = "";
+}
+function onLine(line, ts) {
+  const live = !ts || ts >= pageStart;
+  const j = line.indexOf("{");
+  if (j < 0) { logLine("rx", line, ts); onLogText(line, live); return; }
+  let d;
+  try { d = JSON.parse(line.slice(j)); } catch { logLine("rx", line, ts); onLogText(line, live); return; }
+  logLine("rx", line.slice(j), ts);
+  const sc = String(d.schema || "");
+  if (sc.startsWith("frost-aqua-status/")) onStatus(d, live);
+  else if (sc.startsWith("frost-aqua-reminders/")) onConfig(d);
+  else if (sc.startsWith("frost-aqua-history/")) onHistory(d);
+  else if ("ok" in d && live) {
+    if (d.ok) toast("Aqua: " + (d.info || "OK"), "ok");
+    else {
+      toast("Aqua: " + (d.error || "error"), "bad");
+      if (pendingHistory && /unknown cmd/i.test(d.error || "")) { pendingHistory = false; histSupported = false; renderHistory(); }
+      if (Object.keys(secEdits).length || Object.keys(edits).length) { $("rem-dirty").textContent = "The Aqua rejected the change; your edits are kept so you can fix them, or Reload from device."; }
+    }
+    if (d.ok && /config saved/i.test(d.info || "")) { edits = {}; secEdits = {}; send({ cmd: "get_config" }); }
+  }
+}
+// ESP log lines that tell us something (fw version, resets)
+function onLogText(line, live) {
+  const m = line.match(/FROST Aqua fw (\S+)/i); if (m) $("bar-fw").textContent = m[1];
+  if (live && /rst:0x|Rebooting|reset, restarting/i.test(line)) { status = null; renderAll(); }
+}
+function onConfig(d) {
+  config = d;
+  $("cfg-view").textContent = JSON.stringify(d, null, 2);
+  renderEditors(); renderSections(); renderOverview(); renderTriggers();
+}
+function onStatus(d, live) {
+  prevStatus = status; status = d; statusAt = Date.now();
+  if (prevStatus && live) diffEvents(prevStatus, d);
+  $("bar-fw").textContent = d.fw || "–";
+  $("bar-clock").textContent = d.clock_set ? new Date(d.time * 1000).toLocaleTimeString() : "not set";
+  $("bar-clock").className = d.clock_set ? "" : "k-yellow";
+  $("bar-bottle").textContent = d.bottle_present == null ? "–" : d.bottle_present ? "on dock" : "lifted";
+  const g = goalNow(d); $("bar-goal").textContent = g ? `${g.today} / ${g.target}` : "–";
+  renderOverview(); renderSensor(); renderStatsBoot(); renderDevice();
+}
+// Status changes the console sees become history events too, so the stats work before firmware has get_history (IF-6).
+function diffEvents(a, b) {
+  const now = Math.floor(Date.now() / 1000);
+  for (const r of b.reminders || []) {
+    const p = (a.reminders || []).find(x => x.id === r.id); if (!p) continue;
+    if (r.acks > p.acks) addEvent({ t: now, type: r.id === "clean" ? "clean" : "ack", id: r.id, stage: p.state, after: r.last_ack_s, src: "console" });
+    else if (["yellow", "red", "green"].includes(p.state) && (r.state === "off" || r.state === "disabled") && r.acks === p.acks)
+      addEvent({ t: now, type: "missed", id: r.id, stage: p.state, src: "console" });
+  }
+  if (a.bottle_present === true && b.bottle_present === false) liftAt = Date.now();
+  if (a.bottle_present === false && b.bottle_present === true && liftAt) {
+    const secs = (Date.now() - liftAt) / 1000; liftAt = null;
+    lifts.unshift({ at: Date.now() - secs * 1000, secs, drink: secs >= 3 });
+    lifts = lifts.slice(0, 50);
+    if (secs >= 3) addEvent({ t: now, type: "drink", src: "console", after: Math.round(secs) });
+  }
+  const ga = goalNow(a), gb = goalNow(b);
+  if (ga && gb && !ga.reached && gb.reached) addEvent({ t: now, type: "goal", src: "console" });
+}
+function addEvent(e) {
+  const key = e.seq != null ? "s" + e.seq : `${e.t}-${e.type}-${e.id || ""}`;
+  if (hist.events.some(x => x.key === key || (e.src === "device" && x.src === "console" && Math.abs(x.t - e.t) < 90 && x.type === e.type && (x.id || "") === (e.id || "")))) {
+    if (e.src === "device") hist.events = hist.events.filter(x => !(x.src === "console" && Math.abs(x.t - e.t) < 90 && x.type === e.type && (x.id || "") === (e.id || "")));
+    else return;
+  }
+  hist.events.push({ ...e, key });
+  hist.events.sort((x, y) => x.t - y.t);
+  if (hist.events.length > 20000) hist.events = hist.events.slice(-20000);
+  saveHistory();
+  if (!$("tab-history").hidden) renderHistory();
+}
+function saveHistory() { localStorage.setItem("aqua-history", JSON.stringify(hist)); }
+
+// ---------------------------------------------------------------- transports
+// USB through the Console server: the server holds the Aqua's COM port next to the Aura board's port.
+let usbSeq = 0, usbTimer = null, usbInfo = null;
+async function pollUsb(first) {
+  try {
+    const d = await api("/api/aqua?since=" + usbSeq);
+    usbInfo = d; renderPort(d);
+    if (first) { usbSeq = 0; }
+    for (const x of d.lines) {
+      if (x.n <= usbSeq) continue;
+      if (x.k === "rx") onLine(x.line, x.t);
+      else logLine(x.k, x.line, x.t);
+    }
+    usbSeq = d.seq;
+    if (link && link.kind === "USB") {
+      const ok = d.attached;
+      setConn(ok ? (d.status === "running" ? "ok" : "warn") : "bad", ok ? "Connected" : "Connecting", `USB · ${d.detail}`);
+      if (!d.want) dropped("The Aqua port was released");
+    } else if (!link && d.want && d.attached) {
+      setLink(usbLink(d.port), true);   // the server is already connected (page reload): use it
+    }
+  } catch (e) { if (link && link.kind === "USB") setConn("bad", "Console server", "not reachable: " + e.message); }
+}
+function usbLink(port) {
+  return { kind: "USB", detail: port || "Console server", send: async t => { await act("aqua_send", { line: t.trim() }); },
+    close: async () => { await act("aqua_disconnect").catch(() => {}); } };
+}
+async function connectUsb(port) {
+  const r = await act("aqua_connect", port ? { port } : {});
+  toast(r.output, "ok");
+  setLink(usbLink(port), false);
+}
+async function connectBle() {
+  if (!navigator.bluetooth) { toast("This browser has no Web Bluetooth. Use Chrome or Edge.", "bad"); return; }
+  const dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: "FROST Aqua" }, { services: [SVC] }], optionalServices: [SVC] });
+  setConn("warn", "Connecting", dev.name || "Bluetooth");
+  const server = await dev.gatt.connect();
+  const svc = await server.getPrimaryService(SVC);
+  const rx = await svc.getCharacteristic(RX), tx = await svc.getCharacteristic(TX);
+  const dec = new TextDecoder();
+  tx.addEventListener("characteristicvaluechanged", e => onData(dec.decode(e.target.value, { stream: true })));
+  await tx.startNotifications();
+  let alive = true;
+  dev.addEventListener("gattserverdisconnected", () => { if (alive) dropped("Bluetooth link lost"); });
+  const enc = new TextEncoder();
+  let queue = Promise.resolve();
+  setLink({
+    kind: "Bluetooth", detail: dev.name || "FROST Aqua",
+    send: t => (queue = queue.then(async () => { const b = enc.encode(t); for (let i = 0; i < b.length; i += 20) await rx.writeValueWithResponse(b.slice(i, i + 20)); })),
+    close: async () => { alive = false; try { dev.gatt.disconnect(); } catch {} }
+  });
+}
+function connectDemo() {
+  const sim = new DemoAqua(line => onData(line + "\n"));
+  setLink({ kind: "Demo", detail: "simulated Aqua, 1 min = 1 s", send: async t => sim.receive(t), close: async () => sim.stop() });
+}
+function setLink(l, quiet) {
+  link = l; rxBuf = ""; status = prevStatus = null; edits = {}; secEdits = {};
+  if (l.kind !== "USB") config = null;
+  setConn(l.kind === "USB" ? "warn" : "ok", "Connected", `${l.kind} · ${l.detail}`);
+  $("btn-disconnect").hidden = false; ["btn-usb", "btn-ble", "btn-demo"].forEach(b => $(b).hidden = true);
+  $("connect-help").hidden = true;
+  logLine("sys", `connected over ${l.kind}`);
+  // The Aqua loses its clock on power loss, so set it on every connect, like the app (APP-3, FW-31).
+  setTimeout(() => {
+    send({ cmd: "set_time", time: Math.floor(Date.now() / 1000), tz_offset_min: tzOffsetMin() });
+    send({ cmd: "get_config" }); send({ cmd: "get_status" });
+  }, l.kind === "USB" ? (quiet ? 50 : 700) : 50);
+  startPoll(); renderAll();
+}
+async function disconnect() { const l = link; link = null; stopPoll(); if (l) await l.close(); reset("Disconnected", "connect on USB, Bluetooth or demo"); }
+function dropped(why) { link = null; stopPoll(); reset("Disconnected", why); setConn("bad", "Disconnected", why); toast(why, "bad"); }
+function reset(s, d) {
+  setConn("", s, d); $("btn-disconnect").hidden = true; ["btn-usb", "btn-ble", "btn-demo"].forEach(b => $(b).hidden = false);
+  $("connect-help").hidden = false; status = null; renderAll();
+}
+function setConn(kind, s, d) { $("conn-dot").className = "dot " + kind + (kind === "ok" ? " live" : ""); $("conn-status").textContent = s; $("conn-detail").textContent = d; }
+function startPoll() { stopPoll(); pollTimer = setInterval(() => { if (link && $("poll").checked && !document.hidden) send({ cmd: "get_status" }); renderAge(); }, 3000); }
+function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
+async function guarded(fn) { try { await fn(); } catch (e) { if (e.name !== "NotFoundError") { toast(e.message, "bad"); logLine("err", e.message); } } }
+
+// ---------------------------------------------------------------- render: Today
+function renderAll() { renderOverview(); renderEditors(); renderSections(); renderTriggers(); renderSensor(); renderStatsBoot(); renderDevice(); }
+function ledLook() {
+  // What each of the 4 LEDs shows now, from status + config (LED-1..3)
+  const col = Object.assign({ green: "#00FF40", yellow: "#FFB000", red: "#FF1000" }, config && config.colors);
+  const out = [null, null, null, null];
+  for (const id of IDS) {
+    const s = remStatus(id); if (!s || !["green", "yellow", "red"].includes(s.state)) continue;
+    const i = ledOf(id);
+    if (id === "clean") out[i] = { c: (config && config.clean && config.clean.color) || "#A35CFF", cls: "blink", why: "clean due" };
+    else out[i] = { c: col[s.state], cls: s.state === "yellow" ? "pulse" : s.state === "red" ? "blink" : "", why: `${id} ${s.state}` };
+  }
+  if (!out[2] && status && status.bottle_present != null) {
+    const dock = (config && config.dock) || {};
+    out[2] = status.bottle_present ? { c: dock.docked || "#22D37A", dim: true, why: "docked" } : { c: dock.lifted || "#FF3B30", dim: true, why: "lifted" };
+  }
+  const g = goalNow(status);
+  if (g && g.reached) out[3] = { c: "#FFB81C", cls: "rainbow", why: "goal reached" };
+  return out;
+}
+function renderOverview() {
+  const look = link && status ? ledLook() : [null, null, null, null];
+  $("window").innerHTML = [0, 1, 2, 3].map(i => {
+    const L = look[i], c = L ? L.c : "#2b343b";
+    return `<div class="cell ${L ? "on " + (L.cls || "") : ""}" style="--c:${c};--glow:${L ? c + (L.dim ? "22" : "44") : "transparent"};${L && L.dim ? "opacity:.7" : ""}" title="${LED_NAMES[i]}${L ? ": " + L.why : ""}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[i]}</svg></div>`;
+  }).join("");
+  $("legend").innerHTML = [0, 1, 2, 3].map(i => `<div>${LED_NAMES[i]}: ${look[i] ? esc(look[i].why) : "off"}</div>`).join("");
+
+  const g = goalNow(status);
+  $("goal-text").textContent = g ? `${g.today} of ${g.target} drinks` : "–";
+  $("goal-sub").textContent = g ? (g.reached ? "goal reached" : `${Math.max(0, g.target - g.today)} to go`) : (status ? "firmware reports no goal" : "");
+  $("goal-fill").style.width = g ? Math.min(100, g.today / Math.max(1, g.target) * 100) + "%" : "0";
+  const lastDrink = [...hist.events].reverse().find(e => e.type === "drink" || (e.type === "ack" && e.id === "drink"));
+  const next = IDS.map(id => ({ id, s: remStatus(id) })).filter(x => x.s && x.s.next_in_s != null).sort((a, b) => a.s.next_in_s - b.s.next_in_s)[0];
+  const sip = +$("sip").value || 150;
+  $("today-facts").innerHTML = [
+    ["Last drink", lastDrink ? new Date(lastDrink.t * 1000).toLocaleTimeString() : "–"],
+    ["Next reminder", next ? `${esc(remCfg(next.id).label || DEFAULT_LABEL[next.id])} in ${dur(next.s.next_in_s)}` : "–"],
+    ["Bottle", status && status.bottle_present != null ? (status.bottle_present ? "on the dock" : "lifted") : "–"],
+    ["Estimate", g ? `about ${g.today * sip} ml (sip ${sip} ml)` : "–"],
+  ].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
+
+  $("rem-status").innerHTML = IDS.map(id => {
+    const c = remCfg(id), s = remStatus(id), state = s ? s.state : "unknown";
+    let when = "–";
+    if (s) {
+      if (s.active_s != null) when = "active for " + dur(s.active_s);
+      else if (s.next_in_s != null) when = "next in " + dur(s.next_in_s);
+      else if (state === "off" && c.mode === "daily") when = "next at " + ((c.times || []).join(", ") || "no times set");
+    }
+    const sched = c.mode === "interval" ? `every ${c.interval_min} min${c.window ? `, ${c.window.start}–${c.window.end}` : ""}` : c.mode === "daily" ? `daily at ${(c.times || []).join(", ") || "–"}` : "–";
+    return `<div class="card rem-card s-${state}"><div class="row" style="justify-content:space-between"><h2>${esc(c.label || DEFAULT_LABEL[id])}</h2><span class="pill k-${state}">${state}</span></div>
+      <dl class="facts"><dt>Schedule</dt><dd>${esc(sched)}</dd><dt>Now</dt><dd>${esc(when)}</dd><dt>Acknowledged</dt><dd>${s ? s.acks ?? "–" : "–"}</dd><dt>Sound</dt><dd>${esc(c.sound || "–")}</dd><dt>LED</dt><dd>${esc(LED_NAMES[ledOf(id)] || "–")}</dd></dl>
+      <div class="row"><button class="btn" data-trigger="${id}" ${link ? "" : "disabled"}>Fire now</button><button class="btn" data-ack="${id}" ${link ? "" : "disabled"}>${id === "clean" ? "Mark cleaned" : "Acknowledge"}</button></div></div>`;
+  }).join("");
+
+  const active = status ? (status.reminders || []).filter(r => ["green", "yellow", "red"].includes(r.state)).length : null;
+  const acks = status ? (status.reminders || []).reduce((a, r) => a + (r.acks || 0), 0) : null;
+  const enabled = config ? (config.reminders || []).filter(r => r.enabled).length : null;
+  $("kpis").innerHTML = [
+    [g ? `${g.today}/${g.target}` : "–", "Drinks today"], [active ?? "–", "Reminders active now"], [acks ?? "–", "Acknowledged since boot"],
+    [enabled ?? "–", "Reminders on"], [status ? dur(status.uptime_s) : "–", "Uptime"]
+  ].map(([b, s]) => `<div class="kpi"><b>${b}</b><span>${s}</span></div>`).join("");
+  renderAge();
+}
+function renderAge() { $("status-age").textContent = statusAt && link ? "updated " + Math.round((Date.now() - statusAt) / 1000) + " s ago" : ""; }
+function renderTriggers() {
+  $("trigger-buttons").innerHTML = IDS.map(id => `<button class="btn" data-trigger="${id}">${esc(remCfg(id).label || DEFAULT_LABEL[id])}</button>`).join("");
+  $("ack-buttons").innerHTML = `<button class="btn" data-cmd='{"cmd":"ack"}'>Acknowledge (same as lifting the bottle)</button>` +
+    IDS.map(id => `<button class="btn" data-ack="${id}">${id === "clean" ? "Clean done" : "Ack " + esc(remCfg(id).label || DEFAULT_LABEL[id])}</button>`).join("");
+}
+
+// ---------------------------------------------------------------- render: Board (port, device info, flash)
+function renderPort(d) {
+  const sel = $("port-sel"), cur = sel.value;
+  const opts = (d.ports || []).map(p => `<option value="${esc(p.device)}" ${p.aura ? "disabled" : ""}>${esc(p.device)} · ${esc(p.chip)}${p.aura ? " · Aura board" : ""}${p.device === d.port ? " · Aqua" : ""}</option>`).join("");
+  if (sel.dataset.sig !== opts) { sel.innerHTML = opts || `<option value="">No ESP32 USB ports</option>`; sel.dataset.sig = opts; sel.value = cur || d.port || ""; }
+  $("port-facts").innerHTML = [
+    ["State", `<span class="pill k-${d.status === "running" ? "ok" : d.status === "idle" ? "off" : d.status === "error" || d.status === "busy" ? "error" : "yellow"}">${esc(d.status)}</span> ${esc(d.detail)}`],
+    ["Aqua port", esc(d.port || "–")], ["Aura port", esc(d.aura_port || "not attached")],
+  ].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
+  const fw = $("fw-sel"), fsig = JSON.stringify(d.fw_dirs);
+  if (fw.dataset.sig !== fsig) {
+    fw.innerHTML = (d.fw_dirs || []).map(x => `<option value="${esc(x.path)}">${esc(x.name)} (${esc(x.kind)})</option>`).join("") || `<option value="">No Aqua firmware folder found next to the Aura checkout</option>`;
+    fw.dataset.sig = fsig; if (d.fw_dir) fw.value = d.fw_dir;
+  }
+  const f = d.flash || {};
+  if (f.phase && f.phase !== "idle") {
+    $("flash-msg").textContent = f.message || f.phase;
+    $("flash-msg").className = f.phase === "failed" ? "k-error" : f.phase === "done" ? "k-ok" : "muted";
+    const lg = $("flash-log"); lg.hidden = false; const t = (d.flash_log || []).join("\n");
+    if (lg.textContent !== t) { lg.textContent = t; lg.scrollTop = lg.scrollHeight; }
+  }
+  ["btn-flash", "btn-build"].forEach(b => $(b).disabled = ["building", "flashing"].includes(f.phase));
+}
+function renderDevice() {
+  const s = status;
+  $("dev-facts").innerHTML = [
+    ["Firmware", esc(s && s.fw || "–")], ["Uptime", s ? dur(s.uptime_s) : "–"],
+    ["Clock", s ? (s.clock_set ? new Date(s.time * 1000).toLocaleString() : "not set") : "–"],
+    ["Link", link ? esc(link.kind + " · " + link.detail) : "–"], ["Last status", statusAt ? new Date(statusAt).toLocaleTimeString() : "–"],
+    ["Last history sync", hist.syncedAt ? new Date(hist.syncedAt).toLocaleString() : "never"],
+  ].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
+}
+
+// ---------------------------------------------------------------- render: reminder editors (APP-10..12, SND-7)
+function editOf(id) { if (!edits[id]) edits[id] = JSON.parse(JSON.stringify(remCfg(id))); return edits[id]; }
+function renderEditors() {
+  $("rem-editors").innerHTML = IDS.map(id => {
+    const r = edits[id] || remCfg(id);
+    const win = r.window && r.window.start;
+    const clean = id === "clean", cc = (config && config.clean) || {};
+    return `<div class="card" data-rem="${id}">
+      <div class="row" style="justify-content:space-between"><h2>${esc(DEFAULT_LABEL[id])}</h2>
+        <label class="row" style="font-size:13px"><input type="checkbox" data-f="enabled" ${r.enabled ? "checked" : ""}> On</label></div>
+      <div class="form">
+        <label>Label</label><input type="text" data-f="label" maxlength="23" value="${esc(r.label || "")}">
+        <label>LED</label><select data-f="led">${LED_NAMES.map((n, i) => `<option value="${i}" ${(r.led ?? DEFAULT_LED[id]) === i ? "selected" : ""}>${n}</option>`).join("")}</select>
+        <label>Repeat</label><select data-f="mode"><option value="interval" ${r.mode === "interval" ? "selected" : ""}>every few minutes</option><option value="daily" ${r.mode === "daily" ? "selected" : ""}>at set times each day</option></select>
+        <label ${r.mode === "interval" ? "" : "hidden"}>Every (min)</label><input ${r.mode === "interval" ? "" : "hidden"} type="number" data-f="interval_min" min="1" max="10080" value="${r.interval_min ?? 45}">
+        <label ${r.mode === "interval" ? "" : "hidden"}>Only between</label>
+        <div class="row" ${r.mode === "interval" ? "" : "hidden"}><input type="checkbox" data-f="win_on" ${win ? "checked" : ""} aria-label="Use a time window">
+          <input type="time" data-f="win_start" value="${win ? r.window.start : "08:00"}" ${win ? "" : "disabled"}> and <input type="time" data-f="win_end" value="${win ? r.window.end : "20:00"}" ${win ? "" : "disabled"}></div>
+        <label ${r.mode === "daily" ? "" : "hidden"}>Times (up to 8)</label><input ${r.mode === "daily" ? "" : "hidden"} type="text" data-f="times" placeholder="09:00, 13:30" value="${esc((r.times || []).join(", "))}">
+        <label>Yellow after (min)</label><input type="number" data-f="yellow_after_min" min="0" value="${r.yellow_after_min ?? 10}">
+        <label>Red after (min)</label><input type="number" data-f="red_after_min" min="0" value="${r.red_after_min ?? 20}">
+        <label>Sound</label><div class="row"><select data-f="sound">${["", ...SOUNDS].map(s => `<option value="${s}" ${(r.sound || "") === s ? "selected" : ""}>${s || "(firmware default)"}</option>`).join("")}</select><button class="btn" data-play-sel="${id}" type="button">Preview</button></div>
+        ${clean ? `<label>Off dock to clean (s)</label><input type="number" data-f="off_dock_s" min="5" max="3600" value="${r.off_dock_s ?? cc.off_dock_s ?? 60}">` : ""}
+      </div>
+      <div class="row"><button class="btn primary" data-save="${id}">Save to device</button><button class="btn" data-trigger="${id}">Fire now</button>
+        <span class="muted dirty" style="font-size:12px">${edits[id] ? "unsaved changes" : ""}</span></div>
+    </div>`;
+  }).join("");
+  const n = Object.keys(edits).length;
+  $("rem-dirty").textContent = n ? `${n} reminder${n > 1 ? "s" : ""} with unsaved changes` : "";
+}
+function onEditorInput(e) {
+  const card = e.target.closest("[data-rem]"); if (!card) return;
+  const id = card.dataset.rem, f = e.target.dataset.f; if (!f) return;
+  const r = editOf(id), v = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+  if (f === "enabled") r.enabled = v;
+  else if (f === "label" || f === "sound") r[f] = v;
+  else if (f === "led") r.led = +v;
+  else if (f === "mode") { r.mode = v; if (v === "interval" && !r.interval_min) r.interval_min = 45; }
+  else if (["interval_min", "yellow_after_min", "red_after_min", "off_dock_s"].includes(f)) r[f] = +v;
+  else if (f === "win_on") r.window = v ? { start: card.querySelector("[data-f=win_start]").value, end: card.querySelector("[data-f=win_end]").value } : false;
+  else if (f === "win_start" || f === "win_end") { if (r.window) r.window[f === "win_start" ? "start" : "end"] = v; }
+  else if (f === "times") r.times = v.split(/[,\s]+/).filter(Boolean);
+  if (e.type === "change" && (f === "mode" || f === "win_on")) renderEditors();
+  else { card.querySelector(".dirty").textContent = "unsaved changes"; const n = Object.keys(edits).length; $("rem-dirty").textContent = `${n} reminder${n > 1 ? "s" : ""} with unsaved changes`; }
+}
+function cleanReminder(r) {
+  const o = { id: r.id, label: (r.label || "").slice(0, 23), enabled: !!r.enabled, mode: r.mode, yellow_after_min: r.yellow_after_min | 0, red_after_min: r.red_after_min | 0 };
+  if (r.led != null) o.led = r.led;
+  if (r.sound) o.sound = r.sound;
+  if (r.mode === "interval") { o.interval_min = r.interval_min | 0; o.window = r.window && r.window.start ? { start: r.window.start, end: r.window.end } : false; }
+  else o.times = r.times || [];
+  return o;
+}
+function validate(r) {
+  const hhmm = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+  if (r.mode === "interval" && !(r.interval_min >= 1 && r.interval_min <= 10080)) return "repeat must be 1 to 10080 minutes";
+  if (r.mode === "daily") { if (!r.times.length) return "add at least one time"; if (r.times.length > 8) return "at most 8 times"; const bad = r.times.find(t => !hhmm.test(t)); if (bad) return `"${bad}" is not a time like 09:00`; }
+  if (r.red_after_min < r.yellow_after_min) return "red must come after yellow";
+  return null;
+}
+// Only the fields that differ from the device's copy (APP-18)
+function changed(a, b) { return JSON.stringify(a) !== JSON.stringify(b); }
+function saveReminders(ids) {
+  const list = []; let clean = null;
+  for (const id of ids) {
+    const src = edits[id] || remCfg(id);
+    const r = cleanReminder(src), err = validate(r);
+    if (err) { toast(`${DEFAULT_LABEL[id]}: ${err}`, "bad"); return; }
+    const base = cleanReminder(remCfg(id)), diff = { id };
+    for (const k of Object.keys(r)) if (changed(r[k], base[k])) diff[k] = r[k];
+    if (Object.keys(diff).length > 1) list.push(diff);
+    if (id === "clean" && src.off_dock_s != null && src.off_dock_s !== (config && config.clean && config.clean.off_dock_s)) clean = { off_dock_s: src.off_dock_s | 0 };
+  }
+  if (!list.length && !clean) { toast("Nothing changed", ""); return; }
+  const doc = { schema: CFG_SCHEMA }; if (list.length) doc.reminders = list; if (clean) doc.clean = clean;
+  send(doc);
+}
+
+// ---------------------------------------------------------------- render: settings sections (APP-13..16)
+function fieldHtml(path, label, kind, a, b) {
+  const has = secEdits[path] !== undefined, v = has ? secEdits[path] : getPath(config || {}, path);
+  const known = v !== undefined;
+  const id = "f-" + path.replace(/\./g, "-");
+  let input;
+  if (kind === "bool") input = `<input type="checkbox" id="${id}" data-path="${path}" data-kind="bool" ${v ? "checked" : ""}>`;
+  else if (kind === "range") input = `<div class="row"><input type="range" id="${id}" data-path="${path}" data-kind="int" min="${a}" max="${b}" value="${v ?? Math.round((a + b) / 2)}" style="flex:1"><span class="mono">${v ?? "–"}</span></div>`;
+  else if (kind === "int") input = `<input type="number" id="${id}" data-path="${path}" data-kind="int" min="${a}" max="${b}" value="${v ?? ""}" placeholder="${known ? "" : "not reported"}">`;
+  else if (kind === "color") input = `<input type="color" id="${id}" data-path="${path}" data-kind="color" value="${String(v || "#000000").toLowerCase()}">`;
+  else if (kind === "time") input = `<input type="time" id="${id}" data-path="${path}" data-kind="time" value="${v || ""}">`;
+  else if (kind === "select") input = `<select id="${id}" data-path="${path}" data-kind="select">${a.map(([val, t]) => `<option value="${val}" ${String(v) === val ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  return `<label for="${id}">${label}${known || !config ? "" : ' <span class="pill k-off" title="The firmware did not report this field">new</span>'}${has ? " ●" : ""}</label>${input}`;
+}
+function renderSections() {
+  document.querySelectorAll("[data-sections]").forEach(host => {
+    host.innerHTML = host.dataset.sections.split(",").map(key => {
+      const S = SECTIONS[key], root = S.fields[0][0].split(".")[0];
+      const missing = config && S.fields.every(f => getPath(config, f[0]) === undefined);
+      const dirty = S.fields.some(f => secEdits[f[0]] !== undefined);
+      return `<div class="card" data-sec="${key}"><div class="row" style="justify-content:space-between"><h2>${S.title}</h2><span class="muted" style="font-size:11px">${S.req}</span></div>
+        <div class="form">${S.fields.map(f => fieldHtml(...f)).join("")}</div>
+        ${S.hint ? `<p class="hint">${S.hint}</p>` : ""}
+        ${missing ? `<p class="note">The firmware on the board did not report <span class="mono">${esc(root)}</span>. Saving sends it anyway; an older firmware replies with an error.</p>` : ""}
+        <div class="row"><button class="btn primary" data-sec-save="${key}" ${dirty ? "" : "disabled"}>Save to device</button><button class="btn" data-sec-undo="${key}" ${dirty ? "" : "disabled"}>Undo</button></div></div>`;
+    }).join("");
+  });
+  $("sound-preview").innerHTML = SOUNDS.filter(s => s !== "none").map(s => `<button class="btn" data-play="${s}">${s}</button>`).join("");
+}
+function onSectionInput(e) {
+  const el = e.target, path = el.dataset.path; if (!path) return;
+  let v = el.dataset.kind === "bool" ? el.checked : el.value;
+  if (el.dataset.kind === "int") v = v === "" ? undefined : +v;
+  if (el.dataset.kind === "color") v = v.toUpperCase();
+  if (el.dataset.kind === "select") v = v === "true" ? true : v === "false" ? false : v;
+  if (el.type === "range") el.nextElementSibling.textContent = v;
+  const orig = getPath(config || {}, path);
+  if (v === undefined || JSON.stringify(v) === JSON.stringify(orig)) delete secEdits[path]; else secEdits[path] = v;
+  if (e.type === "change") renderSections();
+  else { const card = el.closest("[data-sec]"); const S = SECTIONS[card.dataset.sec]; const dirty = S.fields.some(f => secEdits[f[0]] !== undefined); card.querySelectorAll("[data-sec-save],[data-sec-undo]").forEach(b => b.disabled = !dirty); }
+}
+function saveSection(key) {
+  const doc = { schema: CFG_SCHEMA };
+  for (const [path] of SECTIONS[key].fields) if (secEdits[path] !== undefined) setPath(doc, path, secEdits[path]);
+  if (Object.keys(doc).length === 1) { toast("Nothing changed", ""); return; }
+  if (doc.ack && doc.ack.debounce_ms != null) doc.ack.debounce_ms = Math.min(2000, Math.max(10, doc.ack.debounce_ms | 0));
+  if (doc.goal && doc.goal.count != null && !(doc.goal.count >= 1 && doc.goal.count <= 50)) { toast("Drinks per day must be 1 to 50", "bad"); return; }
+  send(doc);
+}
+
+// ---------------------------------------------------------------- render: sensor (FW-1..7)
+function renderSensor() {
+  const s = status, c = (config && config.ack) || {};
+  $("sensor-facts").innerHTML = [
+    ["Bottle now", s && s.bottle_present != null ? (s.bottle_present ? "on the dock" : `lifted${liftAt ? " for " + dur((Date.now() - liftAt) / 1000) : ""}`) : "–"],
+    ["Acknowledge on", esc(c.edge || "–")], ["Clears", esc(c.clears || "–")], ["Debounce", c.debounce_ms != null ? c.debounce_ms + " ms" : "–"],
+    ["Lifts timed here", lifts.length + ` (${lifts.filter(l => l.drink).length} drinks)`],
+  ].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
+  $("lift-table").tBodies[0].innerHTML = lifts.map(l => `<tr><td>${new Date(l.at).toLocaleTimeString()}</td><td class="n">${l.secs.toFixed(1)} s</td><td>${l.drink ? '<span class="pill k-ok">drink</span>' : '<span class="pill k-off">too short</span>'}</td></tr>`).join("")
+    || `<tr><td colspan="3" class="muted">No lifts yet. Status is read every 3 s, so very short lifts can be missed here; the firmware counts them itself.</td></tr>`;
+}
+
+// ---------------------------------------------------------------- history & statistics (APP-21..26, IF-6)
+let pendingHistory = false;
+function syncHistory() {
+  if (!send({ cmd: "get_history", since: hist.seq || 0 })) return;
+  pendingHistory = true; $("hist-state").textContent = "asking the Aqua…";
+  setTimeout(() => { if (pendingHistory) { pendingHistory = false; if (histSupported == null) histSupported = false; renderHistory(); } }, 4000);
+}
+function onHistory(d) {
+  pendingHistory = false; histSupported = true;
+  let n = 0;
+  for (const e of d.events || []) {
+    if (!hist.events.some(x => x.key === "s" + e.seq)) n++;
+    addEvent({ seq: e.seq, t: e.t ?? e.time, type: e.type, id: e.id || e.reminder, stage: e.stage, after: e.after_s ?? e.after, src: "device" });
+    hist.seq = Math.max(hist.seq || 0, e.seq || 0);
+  }
+  for (const day of d.days || []) hist.days[day.date] = { drinks: day.drinks, goal: day.goal ?? day.target, met: day.met ?? (day.drinks >= (day.goal ?? day.target ?? 1e9)) };
+  hist.syncedAt = Date.now(); saveHistory();
+  $("hist-state").textContent = `${n} new event${n === 1 ? "" : "s"} from the Aqua`;
+  if (d.more) send({ cmd: "get_history", since: hist.seq });
+  renderHistory(); renderDevice();
+}
+function dayKey(t) { const d = new Date(t * 1000); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function perDay(days) {
+  const out = [], target = (config && config.goal && config.goal.count) || 8;
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i);
+    const k = dayKey(d.getTime() / 1000);
+    const fromDev = hist.days[k];
+    const n = fromDev ? fromDev.drinks : hist.events.filter(e => dayKey(e.t) === k && (e.type === "drink" || (e.type === "ack" && e.id === "drink"))).length;
+    out.push({ k, n, met: fromDev ? fromDev.met : n >= target, goal: fromDev ? fromDev.goal : target });
+  }
+  return out;
+}
+function renderHistory() {
+  const note = $("hist-note");
+  note.hidden = histSupported !== false;
+  note.textContent = "The firmware on this Aqua has no get_history yet (IF-6 and FW-32 are new). The stats below use events this Console saw while it was connected; they fill in from the device once the firmware keeps a log.";
+  const days = perDay(rangeDays), max = Math.max(1, ...days.map(d => d.n), ...days.map(d => d.goal || 0));
+  $("days").innerHTML = days.map(d => `<div class="${d.n ? (d.met ? "met" : "") : "empty"}" style="height:${Math.max(3, d.n / max * 100)}%" title="${d.k}: ${d.n} drinks${d.met ? ", goal met" : ""}"></div>`).join("");
+  $("daylabels").innerHTML = `<span>${days[0].k}</span><span>today</span>`;
+  // streak of goal days ending today (or yesterday if today is still open)
+  const all = perDay(60); let streak = 0;
+  for (let i = all.length - 1; i >= 0; i--) { if (all[i].met) streak++; else if (i === all.length - 1) continue; else break; }
+  const metDays = days.filter(d => d.met).length, total = days.reduce((a, d) => a + d.n, 0), sip = +$("sip").value || 150;
+  $("hist-kpis").innerHTML = [
+    [total, `Drinks, last ${rangeDays} days`], [(total / rangeDays).toFixed(1), "Drinks per day"], [`${metDays}/${rangeDays}`, "Days goal met"],
+    [streak, "Current streak (days)"], [`≈ ${(total * sip / 1000 / rangeDays).toFixed(1)} L`, `Per day at ${sip} ml a sip (estimate)`],
+  ].map(([b, s]) => `<div class="kpi"><b>${b}</b><span>${s}</span></div>`).join("");
+  // response share at green / yellow / red / missed (APP-22)
+  const since = Date.now() / 1000 - rangeDays * 86400;
+  const outs = hist.events.filter(e => e.t >= since && (e.type === "ack" || e.type === "missed"));
+  const cnt = { green: 0, yellow: 0, red: 0, missed: 0 };
+  for (const e of outs) { if (e.type === "missed") cnt.missed++; else if (cnt[e.stage] != null) cnt[e.stage]++; }
+  const n = Math.max(1, outs.length);
+  bars($("bars-resp"), [["At green", cnt.green], ["At yellow", cnt.yellow], ["At red", cnt.red], ["Missed", cnt.missed]], v => outs.length ? Math.round(v / n * 100) + "%" : "–");
+  const ackT = outs.filter(e => e.type === "ack" && e.after != null).map(e => e.after);
+  $("resp-facts").innerHTML = `<dt>Average to acknowledge</dt><dd>${ackT.length ? dur(ackT.reduce((a, b) => a + b, 0) / ackT.length) : "–"}</dd><dt>Outcomes counted</dt><dd>${outs.length}</dd>`;
+  // clean bottle (APP-23)
+  const cleans = hist.events.filter(e => e.type === "clean" || (e.type === "ack" && e.id === "clean"));
+  const last = cleans[cleans.length - 1], month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
+  $("clean-facts").innerHTML = [
+    ["Last cleaned", last ? new Date(last.t * 1000).toLocaleString() : "–"],
+    ["Days since", last ? Math.floor((Date.now() / 1000 - last.t) / 86400) : "–"],
+    ["Cleans this month", cleans.filter(e => e.t * 1000 >= month.getTime()).length],
+  ].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("");
+  $("event-table").tBodies[0].innerHTML = hist.events.slice(-400).reverse().map(e =>
+    `<tr><td>${new Date(e.t * 1000).toLocaleString()}</td><td>${esc(e.type)}</td><td>${esc(e.id ? remCfg(e.id).label || DEFAULT_LABEL[e.id] || e.id : "")}</td><td>${e.stage ? `<span class="pill k-${esc(e.stage)}">${esc(e.stage)}</span>` : ""}</td><td class="n">${e.after != null ? dur(e.after) : ""}</td><td class="muted">${esc(e.src || "")}</td></tr>`
+  ).join("") || `<tr><td colspan="6" class="muted">No events yet. Sync from the device, or keep the Console connected while you use the Aqua.</td></tr>`;
+  renderStatsBoot();
+}
+function bars(el, rows, fmt) {
+  const max = Math.max(1, ...rows.map(r => r[1] || 0));
+  el.innerHTML = rows.map(([name, v]) => `<div class="bar-row"><span>${esc(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${((v || 0) / max * 100).toFixed(1)}%"></div></div><span class="mono" style="text-align:right">${fmt(v)}</span></div>`).join("");
+}
+function renderStatsBoot() {
+  bars($("bars-acks"), IDS.map(id => [remCfg(id).label || DEFAULT_LABEL[id], (remStatus(id) || {}).acks]), v => v ?? "–");
+}
+
+// ---------------------------------------------------------------- requirements table
+function renderReqs() {
+  const q = $("req-q").value.trim().toLowerCase(), g = $("req-group").value, st = $("req-status").value;
+  const rows = REQS.filter(r => (!q || (r[0] + " " + r[1]).toLowerCase().includes(q)) && (!g || r[0].startsWith(g + "-")) && (!st || r[2] === st));
+  $("req-count").textContent = `${rows.length} of ${REQS.length}`;
+  $("req-table").tBodies[0].innerHTML = rows.map(r => `<tr><td class="mono">${r[0]}</td><td>${esc(r[1])}</td><td><span class="pill k-${r[2] === "App" ? "off" : r[2]}">${r[2]}</span></td><td>${r[3]}</td><td>${r[4] ? `<a href="#${r[4]}" data-goto="${r[4]}">${esc(document.querySelector(`nav.tabs [data-tab="${r[4]}"]`)?.textContent || r[4])}</a>` : '<span class="muted">hardware / app</span>'}</td></tr>`).join("");
+}
+
+// ---------------------------------------------------------------- demo device (same JSON as the firmware, 1 min = 1 s)
+class DemoAqua {
+  constructor(out) {
+    this.out = out; this.t0 = Date.now(); this.clock = null; this.bottle = true; this.seq = 0; this.log = [];
+    this.cfg = { brightness: 120, colors: { green: "#00FF40", yellow: "#FFB000", red: "#FF1000" }, ack: { edge: "lift", ir_active_low: true, debounce_ms: 80, clears: "all" }, tz_offset_min: 0,
+      goal: { enabled: true, count: 8, celebrate_s: 30 }, clean: { off_dock_s: 60, color: "#A35CFF" }, dock: { level_pct: 40, docked: "#22D37A", lifted: "#FF3B30" },
+      sound: { enabled: true, volume: 70, quiet: { start: "22:00", end: "07:00" }, red_repeat_min: 10, ack_sound: true },
+      reminders: [
+        { id: "drink", label: "Drink water", enabled: true, led: 0, mode: "interval", interval_min: 45, times: [], window: { start: "08:00", end: "20:00" }, yellow_after_min: 10, red_after_min: 20, sound: "bubble" },
+        { id: "bell", label: "Custom reminder", enabled: false, led: 1, mode: "daily", times: ["13:00"], yellow_after_min: 5, red_after_min: 15, sound: "chime" },
+        { id: "clean", label: "Clean bottle", enabled: true, led: 2, mode: "daily", times: ["09:00"], yellow_after_min: 60, red_after_min: 180, sound: "beep" } ] };
+    this.today = 0;
+    this.st = {}; for (const r of this.cfg.reminders) this.st[r.id] = { stage: "off", fired: 0, next: this.ms() + 6000, acks: 0, red: 0, last: 0 };
+    this.timer = setInterval(() => this.tick(), 250);
+    this.liftTimer = setInterval(() => { if (Math.random() < 0.3) this.lift(); }, 8000);
+    this.out("FROST Aqua fw demo");
+  }
+  ms() { return (Date.now() - this.t0) * 60; }
+  now() { return this.clock ? Math.floor(this.clock.t + (Date.now() - this.clock.at) / 1000) : Math.floor(Date.now() / 1000); }
+  stop() { clearInterval(this.timer); clearInterval(this.liftTimer); }
+  send(o) { setTimeout(() => this.out(JSON.stringify(o)), 30); }
+  reply(ok, m) { this.send(ok ? { ok: true, info: m } : { ok: false, error: m }); }
+  ev(type, id, stage, after) { this.log.push({ seq: ++this.seq, t: this.now(), type, id, stage, after_s: after }); }
+  receive(text) {
+    for (const line of text.split("\n")) {
+      if (!line.trim()) continue;
+      let d; try { d = JSON.parse(line); } catch { this.reply(false, "invalid JSON"); continue; }
+      const c = d.cmd;
+      if (!c) { const err = this.apply(d); if (err) this.reply(false, err); else { this.reply(true, "config saved"); this.status(); } }
+      else if (c === "get_config") this.send(this.config());
+      else if (c === "get_status") this.status();
+      else if (c === "set_time") { if (d.time) { this.clock = { at: Date.now(), t: d.time }; if (d.tz_offset_min != null) this.cfg.tz_offset_min = d.tz_offset_min; this.reply(true, "time set"); } else this.reply(false, "time (unix seconds) missing"); }
+      else if (c === "ack") this.ackEdge(d.id);
+      else if (c === "trigger") { if (!this.st[d.id]) this.reply(false, "unknown id"); else this.fire(d.id); }
+      else if (c === "celebrate") { this.reply(true, "celebrating"); }
+      else if (c === "goal_reset") { this.today = 0; this.reply(true, "goal reset"); this.status(); }
+      else if (c === "play") { this.reply(SOUNDS.includes(d.sound), SOUNDS.includes(d.sound) ? "playing " + d.sound : "unknown sound"); }
+      else if (c === "get_history") { const ev = this.log.filter(e => e.seq > (d.since || 0)); this.send({ schema: "frost-aqua-history/1", events: ev, days: [{ date: dayKey(this.now()), drinks: this.today, goal: this.cfg.goal.count, met: this.today >= this.cfg.goal.count }] }); }
+      else if (c === "factory_reset") { this.reply(true, "reset, restarting"); }
+      else this.reply(false, "unknown cmd");
+    }
+  }
+  apply(d) {
+    if (d.schema && d.schema !== CFG_SCHEMA) return "unknown schema";
+    for (const r of d.reminders || []) {
+      const c = this.cfg.reminders.find(x => x.id === r.id); if (!c) return "unknown reminder id";
+      if ((r.red_after_min ?? c.red_after_min) < (r.yellow_after_min ?? c.yellow_after_min)) return r.id + ": red_after_min must be >= yellow_after_min";
+    }
+    if (d.goal && d.goal.count != null && !(d.goal.count >= 1 && d.goal.count <= 50)) return "goal.count must be 1..50";
+    const merge = (a, b) => { for (const k of Object.keys(b)) { if (b[k] && typeof b[k] === "object" && !Array.isArray(b[k])) { a[k] = a[k] || {}; merge(a[k], b[k]); } else a[k] = b[k]; } };
+    for (const k of ["colors", "ack", "goal", "clean", "dock", "sound", "night"]) if (d[k]) { this.cfg[k] = this.cfg[k] || {}; merge(this.cfg[k], d[k]); }
+    if (d.brightness != null) this.cfg.brightness = d.brightness;
+    for (const r of d.reminders || []) {
+      const c = this.cfg.reminders.find(x => x.id === r.id); Object.assign(c, r);
+      if (r.window === false) delete c.window;
+      const s = this.st[c.id]; if (s.stage === "off") s.next = this.ms() + (c.interval_min || 45) * 60000;
+    }
+    return null;
+  }
+  config() { return { schema: CFG_SCHEMA, ...JSON.parse(JSON.stringify(this.cfg)) }; }
+  fire(id) { const s = this.st[id]; s.stage = "green"; s.fired = this.ms(); this.status(); }
+  lift() {
+    this.bottle = false; this.status(); const held = 2000 + Math.random() * 6000;
+    if (this.cfg.ack.edge !== "place") this.ackEdge();
+    setTimeout(() => { this.bottle = true; if (held >= 3000) { this.today++; this.ev("drink", null, null, Math.round(held / 1000)); } if (this.cfg.ack.edge !== "lift") this.ackEdge(); this.status(); }, held);
+  }
+  ackEdge(only) {
+    let act = this.cfg.reminders.filter(r => this.st[r.id].stage !== "off" && (only ? r.id === only : r.id !== "clean")).sort((a, b) => this.st[a.id].fired - this.st[b.id].fired);
+    if (!act.length) return;
+    for (const r of this.cfg.ack.clears === "all" || only ? act : act.slice(0, 1)) {
+      const s = this.st[r.id]; s.acks++; s.last = Math.round((this.ms() - s.fired) / 1000);
+      this.ev(r.id === "clean" ? "clean" : "ack", r.id, s.stage, s.last);
+      if (r.id === "drink") this.today++;
+      s.stage = "off"; s.next = this.ms() + (r.interval_min || 45) * 60000;
+    }
+    this.status();
+  }
+  tick() {
+    const now = this.ms(); let changed = false;
+    for (const r of this.cfg.reminders) {
+      const s = this.st[r.id]; if (!r.enabled) { if (s.stage !== "off") { s.stage = "off"; changed = true; } continue; }
+      if (s.stage === "off") { if (r.mode === "interval" && now >= s.next) { s.stage = "green"; s.fired = now; changed = true; } continue; }
+      const m = (now - s.fired) / 60000, want = m >= r.red_after_min ? "red" : m >= r.yellow_after_min ? "yellow" : "green";
+      if (want !== s.stage) { if (want === "red") s.red++; s.stage = want; changed = true; }
+    }
+    if (changed) this.status();
+  }
+  status() {
+    const now = this.ms();
+    this.send({ schema: "frost-aqua-status/1", fw: "demo", uptime_s: Math.floor(now / 1000), clock_set: !!this.clock,
+      ...(this.clock ? { time: this.now() } : {}), bottle_present: this.bottle,
+      goal: { today: this.today, target: this.cfg.goal.count, reached: this.today >= this.cfg.goal.count },
+      reminders: this.cfg.reminders.map(r => { const s = this.st[r.id], o = { id: r.id, state: r.enabled ? s.stage : "disabled" };
+        if (s.stage !== "off") o.active_s = Math.floor((now - s.fired) / 1000); else if (r.enabled && r.mode === "interval") o.next_in_s = Math.floor((s.next - now) / 1000);
+        o.acks = s.acks; o.reached_red = s.red; o.last_ack_s = s.last; return o; }) });
+  }
+}
+
+// ---------------------------------------------------------------- tabs (also driven by the FROST Console side menu through the URL hash)
+const EMBEDDED = window.self !== window.top;
+if (EMBEDDED) document.body.classList.add("embedded");
+function showTab(name) {
+  if (!document.querySelector(`nav.tabs [data-tab="${name}"]`)) name = "overview";
+  document.querySelectorAll("nav.tabs button").forEach(x => x.setAttribute("aria-selected", x.dataset.tab === name));
+  document.querySelectorAll("section.panel").forEach(p => p.hidden = p.id !== "tab-" + name);
+  if (name === "history") renderHistory();
+  if (name === "requirements") renderReqs();
+  if (name === "display" && !$("display-frame").getAttribute("src")) $("display-frame").src = "/aqua/display";
+  if (location.hash.slice(1) !== name) window.history.replaceState(null, "", "#" + name);
+}
+document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+
+// ---------------------------------------------------------------- wiring
+$("btn-usb").onclick = () => guarded(() => connectUsb());
+$("btn-ble").onclick = () => guarded(connectBle);
+$("btn-demo").onclick = () => guarded(connectDemo);
+$("btn-disconnect").onclick = () => disconnect();
+$("btn-port-connect").onclick = () => guarded(async () => { const p = $("port-sel").value; if (link && link.kind !== "USB") await disconnect(); await connectUsb(p); });
+$("btn-find").onclick = () => guarded(async () => { toast("Looking for the Aqua on the free ESP32 ports…"); const r = await act("aqua_find"); toast(r.output, "ok"); if (!link) setLink(usbLink(), false); });
+$("btn-release").onclick = () => guarded(async () => { if (link && link.kind === "USB") { link = null; stopPoll(); reset("Disconnected", "port released"); } const r = await act("aqua_disconnect"); toast(r.output, "ok"); });
+$("btn-reset").onclick = () => guarded(async () => toast((await act("aqua_reset")).output, "ok"));
+$("btn-ports").onclick = () => pollUsb();
+const fwDir = () => $("fw-path").value.trim() || $("fw-sel").value;
+$("btn-flash").onclick = () => guarded(async () => toast((await act("aqua_flash", { dir: fwDir(), flash: true })).output, "ok"));
+$("btn-build").onclick = () => guarded(async () => toast((await act("aqua_flash", { dir: fwDir(), flash: false })).output, "ok"));
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-trigger]"); if (t) { send({ cmd: "trigger", id: t.dataset.trigger }); return; }
+  const a = e.target.closest("[data-ack]"); if (a) { send({ cmd: "ack", id: a.dataset.ack }); return; }
+  const c = e.target.closest("[data-cmd]"); if (c) { send(c.dataset.cmd); return; }
+  const p = e.target.closest("[data-play]"); if (p) { send({ cmd: "play", sound: p.dataset.play }); return; }
+  const ps = e.target.closest("[data-play-sel]"); if (ps) { const v = ps.parentElement.querySelector("select").value || remCfg(ps.dataset.playSel).sound || "chime"; send({ cmd: "play", sound: v }); return; }
+  const s = e.target.closest("[data-save]"); if (s) { saveReminders([s.dataset.save]); return; }
+  const ss = e.target.closest("[data-sec-save]"); if (ss) { saveSection(ss.dataset.secSave); return; }
+  const su = e.target.closest("[data-sec-undo]"); if (su) { SECTIONS[su.dataset.secUndo].fields.forEach(f => delete secEdits[f[0]]); renderSections(); return; }
+  const g = e.target.closest("[data-goto]"); if (g) { e.preventDefault(); showTab(g.dataset.goto); }
+});
+$("rem-editors").addEventListener("input", onEditorInput);
+$("rem-editors").addEventListener("change", onEditorInput);
+document.querySelectorAll("[data-sections]").forEach(h => { h.addEventListener("input", onSectionInput); h.addEventListener("change", onSectionInput); });
+$("btn-save-all").onclick = () => saveReminders(IDS);
+$("btn-reload").onclick = () => { edits = {}; send({ cmd: "get_config" }); };
+function armed(btn, label, fn) {
+  if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = label; fn(); return; }
+  btn.dataset.armed = "1"; btn.textContent = "Press again to confirm"; setTimeout(() => { delete btn.dataset.armed; btn.textContent = label; }, 4000);
+}
+$("btn-factory").onclick = () => armed($("btn-factory"), "Factory reset", () => send({ cmd: "factory_reset" }));
+$("btn-goal-reset").onclick = () => armed($("btn-goal-reset"), "Reset today's count", () => send({ cmd: "goal_reset" }));
+const setTime = () => send({ cmd: "set_time", time: Math.floor(Date.now() / 1000), tz_offset_min: tzOffsetMin() });
+$("btn-time").onclick = setTime; $("btn-time2").onclick = setTime;
+$("btn-status").onclick = $("btn-status2").onclick = () => send({ cmd: "get_status" });
+$("btn-getcfg").onclick = $("btn-getcfg2").onclick = () => send({ cmd: "get_config" });
+$("btn-fast").onclick = () => { if (send({ schema: CFG_SCHEMA, reminders: IDS.map(id => ({ id, yellow_after_min: 1, red_after_min: 2 })) })) setTimeout(() => send({ cmd: "trigger", id: "drink" }), 400); };
+$("btn-raw").onclick = () => { const t = $("raw").value.trim(); if (!t) return; try { JSON.parse(t); } catch (e) { toast("Not valid JSON: " + e.message, "bad"); return; } send(t.replace(/\s*\n\s*/g, " ")); };
+$("btn-log-clear").onclick = () => $("log").textContent = "";
+$("btn-download").onclick = () => {
+  if (!config) { toast("Connect first to read the config", "bad"); return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2)], { type: "application/json" }));
+  a.download = "frost-aqua-config.json"; a.click(); URL.revokeObjectURL(a.href);
+};
+$("file-config").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { const d = JSON.parse(await f.text()); delete d.time; send(d); } catch (err) { toast("Not valid JSON: " + err.message, "bad"); }
+};
+$("btn-history").onclick = syncHistory;
+$("btn-hist-clear").onclick = () => armed($("btn-hist-clear"), "Clear stored history", () => { hist = { events: [], days: {}, seq: 0 }; saveHistory(); renderHistory(); });
+$("btn-hist-csv").onclick = () => {
+  const rows = [["time_utc", "type", "reminder", "stage", "after_s", "source", "seq"], ...hist.events.map(e => [new Date(e.t * 1000).toISOString(), e.type, e.id || "", e.stage || "", e.after ?? "", e.src || "", e.seq ?? ""])];
+  const days = Object.entries(hist.days).sort().map(([k, v]) => [k, v.drinks, v.goal ?? "", v.met ? 1 : 0]);
+  const csv = rows.map(r => r.join(",")).join("\n") + (days.length ? "\n\ndate,drinks,goal,met\n" + days.map(r => r.join(",")).join("\n") : "");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = "frost-aqua-history.csv"; a.click(); URL.revokeObjectURL(a.href);
+};
+$("sip").oninput = () => { localStorage.setItem("aqua-sip", $("sip").value); renderHistory(); renderOverview(); };
+$("sip").value = localStorage.getItem("aqua-sip") || 150;
+$("range-seg").onclick = e => { const b = e.target.closest("button"); if (!b) return; rangeDays = +b.dataset.days; $("range-seg").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); renderHistory(); };
+["req-q", "req-group", "req-status"].forEach(id => $(id).addEventListener("input", renderReqs));
+$("req-group").innerHTML += [...new Set(REQS.map(r => r[0].split("-")[0]))].map(g => `<option>${g}</option>`).join("");
+
+renderAll(); renderReqs(); showTab(location.hash.slice(1) || "overview");
+pollUsb(true); setInterval(() => { if (!document.hidden) pollUsb(); }, 700);
+</script>
+</body>
+</html>
