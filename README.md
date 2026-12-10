@@ -33,6 +33,7 @@ Firmware: [frost-aqua-firmware](https://github.com/FROSTACTIVE36/frost-aqua-firm
 | Actions & test | APP-17, IF-5 |
 | History & stats | APP-21..26, IF-6 |
 | Display designer | frost-aqua-display/1 LED states |
+| Mobile app | the FROST Active app simulated against the board: home, first-time setup, stats, the app self test and LED order (ported from [frost-aqua-tool](https://github.com/frost-active/frost-aqua-tool)) |
 | JSON & log | IF-2/3/9 |
 | Requirements | all 94 v1.0 requirements with status and the tab that tests each |
 
