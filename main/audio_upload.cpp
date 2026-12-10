@@ -17,6 +17,7 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "lwip/sockets.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -131,8 +132,44 @@ bool track_name_ok(const char* name, char* out8)
     return true;
 }
 
+/*
+ * Diagnostics: one log line per HTTP request, so the Console's "Audio upload log" can show whether the
+ * phone reached the board at all, from which address, with what body, and whether the token matched.
+ * The token itself is never logged.
+ */
+void log_request(httpd_req_t* req)
+{
+    char ip[48] = "?";
+    sockaddr_in6 addr = {};
+    socklen_t len = sizeof(addr);
+    if (getpeername(httpd_req_to_sockfd(req), reinterpret_cast<sockaddr*>(&addr), &len) == 0)
+    {
+        if (addr.sin6_family == AF_INET6 && IN6_IS_ADDR_V4MAPPED(&addr.sin6_addr))
+            inet_ntop(AF_INET, &addr.sin6_addr.un.u32_addr[3], ip, sizeof(ip));
+        else if (addr.sin6_family == AF_INET6) inet_ntop(AF_INET6, &addr.sin6_addr, ip, sizeof(ip));
+        else inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(&addr)->sin_addr, ip, sizeof(ip));
+    }
+    char path[64] = {};
+    std::strncpy(path, req->uri, sizeof(path) - 1);
+    if (char* q = std::strchr(path, '?')) *q = '\0';
+    char query[96] = {}, track[8] = {}, folder[8] = {}, ctype[64] = {}, given[40] = {};
+    const bool have_query = httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK;
+    if (have_query) httpd_query_key_value(query, "track", track, sizeof(track));
+    if (have_query) httpd_query_key_value(query, "folder", folder, sizeof(folder));
+    httpd_req_get_hdr_value_str(req, "Content-Type", ctype, sizeof(ctype));
+    const bool hdr = httpd_req_get_hdr_value_str(req, "X-Frost-Token", given, sizeof(given)) == ESP_OK;
+    const bool qtok = !hdr && have_query && httpd_query_key_value(query, "token", given, sizeof(given)) == ESP_OK;
+    const char* tok = !(hdr || qtok) ? "missing" : (token[0] && std::strcmp(given, token) == 0) ? "ok" : "wrong";
+    const char* method = req->method == HTTP_POST ? "POST" : req->method == HTTP_GET ? "GET"
+                       : req->method == HTTP_OPTIONS ? "OPTIONS" : "OTHER";
+    ESP_LOGI(TAG, "HTTP %s %s from %s len=%u type=%s token=%s%s%s%s%s", method, path, ip,
+             static_cast<unsigned>(req->content_len), ctype[0] ? ctype : "-", tok, hdr ? "(header)" : qtok ? "(query)" : "",
+             track[0] ? " track=" : "", track, folder[0] ? " folder=set" : "");
+}
+
 esp_err_t send_text(httpd_req_t* req, const char* status, const char* text)
 {
+    if (status[0] != '2') ESP_LOGW(TAG, "HTTP reply %s: %s", status, text);
     httpd_resp_set_status(req, status);
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
@@ -141,6 +178,7 @@ esp_err_t send_text(httpd_req_t* req, const char* status, const char* text)
 
 esp_err_t root_handler(httpd_req_t* req)
 {
+    log_request(req);
     last_activity_ms.store(now_ms());
     if (home_mode) return send_text(req, "200 OK", "FROST audio upload: POST /upload with X-Frost-Token");
     httpd_resp_set_type(req, "text/html");
@@ -152,6 +190,7 @@ esp_err_t root_handler(httpd_req_t* req)
 
 esp_err_t tracks_handler(httpd_req_t* req)
 {
+    log_request(req);
     last_activity_ms.store(now_ms());
     if (!token_ok(req)) return send_text(req, "403 Forbidden", "BAD_TOKEN");
     refresh_cache();
@@ -161,6 +200,7 @@ esp_err_t tracks_handler(httpd_req_t* req)
 /* POST /delete?track=N (user range only). */
 esp_err_t delete_handler(httpd_req_t* req)
 {
+    log_request(req);
     last_activity_ms.store(now_ms());
     if (!token_ok(req)) return send_text(req, "403 Forbidden", "BAD_TOKEN");
     char query[96] = {}, track[8] = {};
@@ -175,6 +215,7 @@ esp_err_t delete_handler(httpd_req_t* req)
 
 esp_err_t options_handler(httpd_req_t* req)
 {
+    log_request(req);
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "POST, GET, OPTIONS");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type, X-Frost-Token");
@@ -255,6 +296,7 @@ bool commit_file(const char* tmp_path, const char* final_path)
  */
 esp_err_t upload_handler(httpd_req_t* req)
 {
+    log_request(req);
     last_activity_ms.store(now_ms());
     if (!token_ok(req)) return send_text(req, "403 Forbidden", "BAD_TOKEN");
     if (sd_share_owner() != SdOwner::ESP32) return send_text(req, "503 Service Unavailable", "SD card not ready");
@@ -359,6 +401,7 @@ esp_err_t upload_handler(httpd_req_t* req)
         mkdir(dir, 0775);
     }
     std::snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", final_path);
+    ESP_LOGI(TAG, "Receiving %s (%u bytes in the request)", label, static_cast<unsigned>(req->content_len));
     if (!stage || !batch) return fail("500 Internal Server Error", "NO_MEMORY", nullptr, nullptr);
     sink.fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (sink.fd < 0) return fail("500 Internal Server Error", "SD_OPEN", nullptr, nullptr);
@@ -379,7 +422,7 @@ esp_err_t upload_handler(httpd_req_t* req)
     }
 
     // 2) Body: write everything before "\r\n--boundary"; keep bl-1 bytes back in case it straddles chunks.
-    size_t written = 0;
+    size_t written = 0, last_progress = 0;
     bool found = false;
     while (true)
     {
@@ -402,6 +445,12 @@ esp_err_t upload_handler(httpd_req_t* req)
         }
         if (!fill()) break;
         last_activity_ms.store(now_ms());
+        if (written / (512U * 1024U) != last_progress)
+        {
+            last_progress = written / (512U * 1024U);
+            ESP_LOGI(TAG, "Receiving %s: %u KB of about %u KB", label, static_cast<unsigned>(written / 1024),
+                     static_cast<unsigned>(req->content_len / 1024));
+        }
         if (written > MAX_FILE_BYTES) return fail("413 Payload Too Large", "FILE_SIZE", f, tmp_path);
     }
     // Drain anything left of the request (closing boundary).
@@ -411,7 +460,12 @@ esp_err_t upload_handler(httpd_req_t* req)
         if (r <= 0 && r != HTTPD_SOCK_ERR_TIMEOUT) break;
         if (r > 0) remaining -= static_cast<size_t>(r);
     }
-    if (!found || written == 0) return fail("400 Bad Request", "INCOMPLETE", f, tmp_path);
+    if (!found || written == 0)
+    {
+        ESP_LOGW(TAG, "Upload of %s ended early: %u bytes, %u of the request not received, closing boundary %s",
+                 label, static_cast<unsigned>(written), static_cast<unsigned>(remaining), found ? "found" : "missing");
+        return fail("400 Bad Request", "INCOMPLETE", f, tmp_path);
+    }
     if (!sink.close_file()) return fail("500 Internal Server Error", "SD_WRITE", nullptr, tmp_path);
     if (!commit_file(tmp_path, final_path)) return fail("500 Internal Server Error", "SD_RENAME", nullptr, tmp_path);
 

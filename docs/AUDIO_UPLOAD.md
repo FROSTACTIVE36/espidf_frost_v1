@@ -116,3 +116,21 @@ curl -H "X-Frost-Token: <token>" -F "audio=@1050.mp3" http://<ip>/upload
 ```
 
 Then `FROST BLE AUDIO:UPLOAD_STOP` and `FROST BLE AUDIO:PLAY:1050`.
+
+## Diagnosing an upload from the app
+
+Console > Automate > **Audio upload log** (`/audiolog`) follows the board's serial log while the app sends a
+file. It shows the nine steps of the flow above with the time each one happened, the session (mode, board IP,
+last 4 characters of the token, how often the app read the status), every HTTP request the phone made, and
+the board log filtered to BLE, upload, Wi-Fi, SD card and HTTP lines. Hints name the likely cause when a step
+fails or never happens (for example: ready for 30 s but no HTTP request at all means the phone never reached
+the board: wrong network, mobile data taking over on the access point, or cleartext HTTP blocked in the app).
+**Save log** downloads the text; the token is shortened to its last 4 characters.
+
+The firmware logs one line per HTTP request (the token itself is never logged):
+
+    AUDIO_UPLOAD: HTTP POST /upload from 192.168.4.2 len=834512 type=multipart/form-data; boundary=… token=ok(header) track=1042
+    AUDIO_UPLOAD: HTTP reply 403 Forbidden: BAD_TOKEN
+    AUDIO_UPLOAD: Receiving 1042.mp3 (834512 bytes in the request)
+    AUDIO_UPLOAD: Receiving 1042.mp3: 512 KB of about 814 KB
+    AUDIO_UPLOAD: Upload of 1042.mp3 ended early: 301120 bytes, 533392 of the request not received, closing boundary missing

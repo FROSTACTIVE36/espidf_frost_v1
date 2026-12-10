@@ -39,6 +39,7 @@ import mirror  # noqa: E402
 import ota  # noqa: E402
 import voices  # noqa: E402
 import audio_bridge  # noqa: E402
+import audiodiag  # noqa: E402
 import sysmon  # noqa: E402
 import tune  # noqa: E402
 import flasher  # noqa: E402
@@ -118,6 +119,7 @@ class Board:
         self.config = config_sync.ConfigPush(self, os.path.join(HERE, "out"))
         self.voices = voices.Voices(self, HERE)
         self.bridge = audio_bridge.AudioBridge(self, self.voices)
+        self.audiodiag = audiodiag.AudioDiag(self)
         self.eol = eol.Eol(self, os.path.join(HERE, "out"))
         self.sysmon = sysmon.SysMon(self)
         self.tune = tune.Tune(self)
@@ -168,6 +170,7 @@ class Board:
             self.ser.flush()
 
     def _parse(self, line):
+        self.audiodiag.on_line(line)
         if "FROST_ANIM:" in line:
             self.uploader.on_line(line)
         if "FROST_BLE:" in line or "JSON configuration" in line or "SCHEDULE " in line:
@@ -574,6 +577,8 @@ def act(name, body, board):
             raise ValueError("Voice must be 0-99 (0 = original tones)")
         board.voices.board_line(f"VOICE:SET:{folder}")
         return {"ok": True, "output": f"Sent VOICE:SET:{folder}"}
+    elif name == "audiolog_clear":
+        return {"ok": True, "output": board.audiodiag.clear()}
     elif name == "bridge_start":
         return {"ok": True, "output": board.bridge.start(body.get("mode"))}
     elif name == "bridge_stop":
@@ -684,6 +689,19 @@ def make_handler(board):
                     q = parse_qs(u.query)
                     since = int((q.get("since") or ["0"])[0] or 0)
                     return self.send(200, {**AQUA.status(brief=False), **AQUA.since(since)})
+                if u.path == "/audiolog":
+                    # Audio upload log: the board's log while the mobile app sends audio, with the flow's steps.
+                    with open(os.path.join(HERE, "web", "audiolog.html"), encoding="utf-8") as fh:
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/audiolog":
+                    q = parse_qs(u.query)
+                    out = board.audiodiag.since(int((q.get("since") or ["0"])[0] or 0))
+                    out["bridge_state"] = board.bridge.state if hasattr(board.bridge, "state") else None
+                    out["board"] = {"port": board.port, "monitor": board.monitor, "attached": board.ser is not None}
+                    return self.send(200, out)
+                if u.path == "/api/audiolog.txt":
+                    return self.send(200, board.audiodiag.text().encode("utf-8"), "text/plain; charset=utf-8")
                 if u.path == "/api/macros":
                     return self.send(200, board.tune.status())
                 if u.path == "/api/sysmon":

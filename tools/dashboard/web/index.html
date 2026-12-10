@@ -200,6 +200,7 @@
       <button role="tab" data-tab="portal">Animation portal</button>
       <button role="tab" data-tab="reminders">Reminders</button>
       <button role="tab" data-tab="voices">Voices</button>
+      <button role="tab" data-tab="audiolog">Audio upload log</button>
     </div>
     <button type="button" class="grp" data-grp="projectdata" aria-expanded="true"><span class="sw" style="background:var(--accent)"></span>Project data<span class="chev" aria-hidden="true">›</span></button>
     <div class="items" data-items="projectdata">
@@ -383,6 +384,15 @@
       <a class="muted" style="font-size:13px" href="/voices" target="_blank" rel="noopener">Open in its own window ↗</a>
     </div>
     <iframe id="voices-frame" title="Voice prompts" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
+  </section>
+
+  <!-- Audio upload log: the board's log while the mobile app sends audio (web/audiolog.html) -->
+  <section class="panel" id="tab-audiolog" hidden>
+    <div class="row" style="justify-content: space-between; margin-bottom: 8px">
+      <span class="muted" style="font-size:13px">Start an audio upload from the mobile app and watch each step on the board: BLE, upload mode, Wi-Fi, SD card, the phone's HTTP request and the result.</span>
+      <a class="muted" style="font-size:13px" href="/audiolog" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="audiolog-frame" title="Audio upload log" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
   </section>
 
   <!-- Animations from the portal -->
@@ -591,6 +601,7 @@ function showTab(name) {
   if (name === 'portal' && !$('#portal-frame').src) $('#portal-frame').src = '/portal';
   if (name === 'reminders' && !$('#reminders-frame').src) $('#reminders-frame').src = '/reminders';
   if (name === 'voices' && !$('#voices-frame').src) $('#voices-frame').src = '/voices';
+  if (name === 'audiolog' && !$('#audiolog-frame').src) $('#audiolog-frame').src = '/audiolog';
   if (name === 'eol' && !$('#eol-frame').src) $('#eol-frame').src = '/eol';
   if (name === 'requirements' && !$('#requirements-frame').src) $('#requirements-frame').src = '/requirements';
   // Memory & CPU: load while shown, unload when leaving so the board stops reporting (its lease runs out after 30 s).

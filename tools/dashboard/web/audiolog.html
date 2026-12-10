@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura &middot; Audio upload log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<style>
+  /* Same FROST web style as the Memory & CPU, Voices and EOL tabs. */
+  :root{
+    --blue:#3A9ED7; --blue-deep:#2A80B5; --blue-dark:#1E6FA0; --blue-tint:#EAF5FC; --blue-pale:#F5FAFE;
+    --ink:#12222B; --char:#3A4750; --mut:#6C7A85; --line:#E8EEF2; --bad:#C0392B; --warn:#A86400; --warn-bg:#FFF4E0;
+    --teal:#1D9E75; --violet:#7C5CC4;
+    --d:'Syne',sans-serif; --b:'DM Sans',system-ui,sans-serif; --m:ui-monospace,'Cascadia Mono',Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;font:14.5px/1.55 var(--b);color:var(--char);background:var(--blue-pale);min-height:100vh}
+  body.embedded .head{display:none}
+  .wrap{max-width:1360px;margin:0 auto;padding:22px 24px 60px}
+  .kicker{font:700 12px var(--d);letter-spacing:.34em;text-transform:uppercase;color:var(--blue-deep);margin:0}
+  h1{font:800 clamp(26px,3.2vw,36px)/1.06 var(--d);color:var(--ink);margin:6px 0 4px}
+  h1 span{color:var(--blue)}
+  .lede{color:var(--mut);margin:0 0 16px;max-width:900px}
+  .grid{display:grid;gap:14px;grid-template-columns:minmax(300px,420px) minmax(0,1fr);align-items:start}
+  @media (max-width:980px){.grid{grid-template-columns:1fr}}
+  .card{background:rgba(255,255,255,.9);border:1px solid rgba(58,158,215,.14);border-radius:20px;padding:16px 18px;box-shadow:0 14px 40px rgba(6,30,46,.07);min-width:0}
+  .card h2{font:800 16px var(--d);color:var(--ink);margin:0 0 8px;display:flex;align-items:center;gap:10px}
+  .badge{margin-left:auto;font:700 11px var(--b);letter-spacing:.06em;text-transform:uppercase;padding:3px 10px;border-radius:999px;background:var(--line);color:var(--mut)}
+  .badge.ok{background:#E3F6EF;color:var(--teal)} .badge.warn{background:var(--warn-bg);color:var(--warn)} .badge.bad{background:#FBE9E7;color:var(--bad)}
+  .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+  .btn{font:700 12px var(--b);letter-spacing:.06em;text-transform:uppercase;padding:8px 15px;border-radius:999px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;text-decoration:none}
+  .btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+  .state{font-size:13px;color:var(--mut)} .state b{color:var(--ink)}
+  ol.steps{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+  ol.steps li{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:start;padding:7px 4px;border-bottom:1px solid var(--line)}
+  ol.steps li:last-child{border-bottom:0}
+  .dot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 12px var(--b);background:var(--line);color:var(--mut)}
+  li.ok .dot{background:#E3F6EF;color:var(--teal)} li.bad .dot{background:#FBE9E7;color:var(--bad)} li.wait .dot{background:var(--warn-bg);color:var(--warn)}
+  .stitle{font-weight:700;color:var(--ink);font-size:13.5px} .sdet{font-size:12.5px;color:var(--mut);word-break:break-word}
+  li.bad .sdet{color:var(--bad)}
+  .when{font-size:11.5px;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .hints{display:grid;gap:8px;margin-top:12px}
+  .hint{padding:10px 14px;border-radius:12px;font-size:13px;background:var(--warn-bg);color:#6b4300}
+  .hint.bad{background:#FBE9E7;color:#7d241a} .hint.ok{background:#E3F6EF;color:#0f5e46}
+  .hint b{display:block;margin-bottom:2px}
+  dl.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:6px 0 0;font-size:12.5px}
+  dl.kv dt{color:var(--mut)} dl.kv dd{margin:0;color:var(--ink);word-break:break-all}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{font:700 11px var(--b);letter-spacing:.06em;text-transform:uppercase;color:var(--mut);text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}
+  td{padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  .filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+  .chip{font:700 11px var(--b);padding:4px 10px;border-radius:999px;border:1.5px solid var(--line);background:#fff;color:var(--mut);cursor:pointer;user-select:none}
+  .chip[aria-pressed="true"]{border-color:var(--c,var(--blue));color:var(--ink)}
+  .chip::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c,var(--blue));margin-right:6px}
+  .log{font:12px/1.5 var(--m);background:#0E1A22;color:#CFE3EF;border-radius:14px;padding:10px 12px;height:62vh;min-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+  .log div{padding:1px 0;border-left:3px solid transparent;padding-left:8px}
+  .log .t{color:#6F8A9A} .log .c{display:inline-block;min-width:74px;color:var(--c)}
+  .log .warn{border-left-color:#E0A030;color:#FFD99A} .log .error{border-left-color:#FF6B5B;color:#FFB4AA}
+  .log .mark{border-left-color:#5DCAA5;color:#9EF0D2;font-weight:700}
+  .muted{color:var(--mut);font-size:12.5px}
+  input[type=search]{font:inherit;font-size:13px;padding:5px 12px;border-radius:999px;border:1.5px solid var(--line);min-width:200px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <p class="kicker">FROST Aura · diagnostics</p>
+    <h1>Audio upload <span>log</span></h1>
+    <p class="lede">Follows the board's log while the mobile app sends an audio file: BLE commands and replies, upload mode,
+      Wi-Fi, the SD card hand-over, every HTTP request the phone makes, and the result. Steps that never happen are as telling as errors.</p>
+  </div>
+  <div class="toolbar">
+    <span class="state" id="link">…</span>
+    <span style="flex:1"></span>
+    <button class="btn" id="mark">Add marker</button>
+    <a class="btn" href="/api/audiolog.txt" download="frost-audio-upload-log.txt" id="save">Save log</a>
+    <button class="btn" id="clear">Clear</button>
+  </div>
+  <div class="grid">
+    <div style="display:grid;gap:14px">
+      <div class="card">
+        <h2>Transfer flow <span class="badge" id="overall">waiting</span></h2>
+        <ol class="steps" id="steps"></ol>
+        <div class="hints" id="hints"></div>
+      </div>
+      <div class="card">
+        <h2>Session</h2>
+        <dl class="kv" id="session"></dl>
+      </div>
+      <div class="card">
+        <h2>HTTP requests from the phone</h2>
+        <table><thead><tr><th>Time</th><th>Request</th><th>From</th><th>Size</th><th>Token</th><th>Reply</th></tr></thead><tbody id="http"></tbody></table>
+        <p class="muted" id="http-note"></p>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Board log <span class="badge" id="count">0 lines</span></h2>
+      <div class="filters" id="filters"></div>
+      <div class="toolbar" style="margin:0 0 8px"><input type="search" id="q" placeholder="Filter text"><label class="muted"><input type="checkbox" id="follow" checked> Follow</label><label class="muted"><input type="checkbox" id="errs"> Warnings and errors only</label></div>
+      <div class="log" id="log" aria-live="off"></div>
+    </div>
+  </div>
+</div>
+<script>
+const TOKEN = "__FROST_TOKEN__";
+if (window.self !== window.top) document.body.classList.add("embedded");
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hhmmss = t => new Date(t * 1000).toLocaleTimeString([], { hour12: false });
+const CATS = { ble: ["BLE link", "#7FB8FF"], ble_cmd: ["BLE command", "#5DCAA5"], ble_reply: ["BLE reply", "#B79CFF"], upload: ["Upload", "#3A9ED7"],
+  http: ["HTTP", "#FFB347"], wifi: ["Wi-Fi", "#7FD6E8"], card: ["SD card", "#E8C07F"], player: ["DFPlayer", "#C0C9D0"], ota: ["OTA", "#C0C9D0"], crash: ["Crash", "#FF6B5B"], mark: ["Marker", "#5DCAA5"] };
+const on = Object.fromEntries(Object.keys(CATS).map(k => [k, true]));
+$("filters").innerHTML = Object.entries(CATS).map(([k, [n, c]]) => `<span class="chip" style="--c:${c}" data-cat="${k}" aria-pressed="true">${n}</span>`).join("");
+$("filters").onclick = e => { const c = e.target.closest(".chip"); if (!c) return; on[c.dataset.cat] = !on[c.dataset.cat]; c.setAttribute("aria-pressed", on[c.dataset.cat]); redraw(); };
+$("q").oninput = () => redraw(); $("errs").onchange = () => redraw();
+
+const STEPS = [
+  ["ble", "1. App connects over BLE", "BLE connected, app writes AUDIO:UPLOAD_START"],
+  ["start", "2. Upload mode starts", "AUDIO_UPLOAD_STARTED"],
+  ["network", "3. Network", "Home Wi-Fi, or the FROST_Audio access point"],
+  ["card", "4. SD card to the ESP32", "Mux switch, power cycle, mount"],
+  ["ready", "5. Ready, token sent over BLE", "AUDIO_UPLOAD_READY mode=… ip=… token=…"],
+  ["http", "6. Phone reaches the board", "POST /upload with X-Frost-Token"],
+  ["receive", "7. File received", "AUDIO_UPLOAD_BUSY, then the bytes"],
+  ["result", "8. Saved on the card", "AUDIO_UPLOAD_OK:NNNN.mp3 bytes=…"],
+  ["stop", "9. Upload mode ends", "AUDIO:UPLOAD_STOP or 2 min idle; card back to the DFPlayer"],
+];
+let lines = [], seq = 0, data = null, marks = [];
+
+function lineHtml(x) {
+  const [n, c] = CATS[x.cat] || [x.cat, "#C0C9D0"];
+  return `<div class="${x.cat === "mark" ? "mark" : x.level}"><span class="t">${hhmmss(x.t)}</span> <span class="c" style="--c:${c}">${esc(n)}</span> ${esc(x.line)}</div>`;
+}
+function visible(x) {
+  if (!on[x.cat]) return false;
+  if ($("errs").checked && x.level === "info" && x.cat !== "mark") return false;
+  const q = $("q").value.trim().toLowerCase();
+  return !q || x.line.toLowerCase().includes(q);
+}
+function allLines() { return [...lines, ...marks].sort((a, b) => a.t - b.t); }
+function redraw() {
+  const el = $("log");
+  el.innerHTML = allLines().filter(visible).map(lineHtml).join("") || '<div class="t">No audio upload lines yet. Start the upload from the app; every step will show here.</div>';
+  if ($("follow").checked) el.scrollTop = el.scrollHeight;
+}
+function append(newLines) {
+  const el = $("log"), atEnd = el.scrollTop + el.clientHeight > el.scrollHeight - 30;
+  if (!lines.length && !marks.length) el.innerHTML = "";
+  el.insertAdjacentHTML("beforeend", newLines.filter(visible).map(lineHtml).join(""));
+  if ($("follow").checked && atEnd) el.scrollTop = el.scrollHeight;
+}
+
+function hints(d) {
+  const s = d.session, st = s.steps, out = [], now = Date.now() / 1000, http = s.http.filter(h => h.method !== "OPTIONS");
+  const H = (cls, title, text) => out.push(`<div class="hint ${cls}"><b>${esc(title)}</b>${text}</div>`);
+  if (!d.board.attached) H("bad", "The Console is not reading the board", "Attach the serial monitor on the Board tab, or nothing can be logged.");
+  if (!s.started_at) {
+    if (d.ble.connected === false) H("", "Phone not connected", "The board saw the BLE link drop. Connect from the app first.");
+    else if (d.ble.connected) H("", "Phone connected, no upload yet", "The app is connected but has not sent <code>AUDIO:UPLOAD_START</code>. Check the app writes it to characteristic 4AF12345-… as plain text.");
+    else H("", "Waiting for the app", "No BLE connection or audio command seen since the Console started. Start the upload in the app.");
+    return out.join("");
+  }
+  for (const e of s.errors) {
+    const r = String(e);
+    if (/OTA_BUSY/.test(r)) H("bad", "OTA update running", "Upload mode cannot start during an OTA update. Wait for it to finish.");
+    else if (/NO_WIFI_CREDENTIALS/.test(r)) H("bad", "No home Wi-Fi saved", "AUDIO:UPLOAD_START:HOME needs Wi-Fi credentials on the board. Use AUDIO:UPLOAD_START (falls back to the access point) or send the Wi-Fi first.");
+    else if (/HOME_WIFI/.test(r)) H("bad", "Home Wi-Fi not reachable", "The board could not join the home network within 20 s. Use the access point mode, or check the SSID and password.");
+    else if (/WIFI_AP/.test(r)) H("bad", "Access point failed", "The board could not start FROST_Audio. Restart the board and try again.");
+    else if (/SD_MOUNT/.test(r)) H("bad", "SD card not mounted", "The ESP32 could not mount the card after the hand-over. Check the card is inserted (FAT32) and the mux/supply wiring (GPIO40 / GPIO38).");
+    else if (/BAD_TOKEN|403/.test(r)) H("bad", "Wrong or missing token (403)", "The app must send the token from the latest <code>AUDIO_UPLOAD_READY</code> line, as header <code>X-Frost-Token</code> or <code>?token=</code>. A new token is made for every session, so an old one is refused.");
+    else if (/NOT_MP3|415/.test(r)) H("bad", "Not an MP3 (415)", "The file must start with an ID3 tag or an MPEG frame. M4A, AAC, WAV or OGG from the phone recorder are refused: convert to MP3 in the app.");
+    else if (/BAD_NAME/.test(r)) H("bad", "Bad file name", "Name the multipart file 1000.mp3 … 9999.mp3, or add <code>?track=1042</code>.");
+    else if (/BAD_BOUNDARY|NO_PART_HEADER|multipart/i.test(r)) H("bad", "Request is not multipart/form-data", "Send <code>multipart/form-data</code> with one file field named <code>audio</code>. A raw body (application/octet-stream) is not accepted.");
+    else if (/INCOMPLETE|ended early/.test(r)) H("bad", "Upload cut off", "The connection stopped before the whole file arrived (15 s without data ends it). Keep the app in the foreground, the phone on the same Wi-Fi, and compare the byte count.");
+    else if (/FILE_SIZE|413/.test(r)) H("bad", "File too big", "16 MB at most.");
+    else if (/SD_WRITE|SD_OPEN|SD_RENAME/.test(r)) H("bad", "Card write failed", "The board could not write the card. Try again; if it repeats, check the card and its supply.");
+    else if (/503/.test(r)) H("bad", "SD card not ready (503)", "The request came before the card was handed to the ESP32. Wait for AUDIO_UPLOAD_READY.");
+    else if (/BLE disconnected/.test(r)) H("", "BLE dropped during upload mode", "Fine for the HTTP upload itself, but the app then cannot read the result or stop the mode. Upload mode ends 2 min after the last request.");
+    else H("bad", "Error", esc(r));
+  }
+  if (st.ready && st.ready.ok && !http.length) {
+    const wait = Math.round(now - st.ready.at);
+    if (wait > 15) H("bad", `Ready for ${wait} s, but the phone never reached the board`, (s.mode === "ap"
+      ? `The phone must join Wi-Fi <b>${esc(s.ssid || "FROST_Audio")}</b> (password 12345678) and send to <b>http://${esc(s.ip)}/upload</b>. Phones often leave an access point with no internet: turn off mobile data or "switch to mobile data" during the upload.`
+      : `The phone must be on the same Wi-Fi as the board and send to <b>http://${esc(s.ip)}/upload</b>.`) +
+      ` Android needs cleartext HTTP allowed (<code>usesCleartextTraffic</code> / network security config) and iOS an ATS exception for local networking, or the request never leaves the phone.`);
+    else H("", "Ready", `Waiting for the phone's request to http://${esc(s.ip)}/upload.`);
+  }
+  if (st.ready && st.ready.ok && s.status_polls === 0 && !http.length) H("", "App has not read the status", "No <code>AUDIO:UPLOAD_STATUS</code> yet. The app gets the IP and token only by reading the status characteristic after the start.");
+  if (http.length && http.every(h => h.method === "GET")) H("", "Only GET requests", "The phone reaches the board, but no POST /upload yet.");
+  if (s.http.some(h => h.method === "OPTIONS") && !http.length) H("", "Only a CORS preflight", "A browser/webview sent OPTIONS but not the POST. Check the app's fetch call and headers.");
+  if (st.result && st.result.ok) H("ok", "Upload worked", "Compare the byte count with the file the app sent. Play it with AUDIO:PLAY:&lt;n&gt; after AUDIO:UPLOAD_STOP.");
+  return out.join("");
+}
+
+function render(d) {
+  data = d;
+  const s = d.session, st = s.steps;
+  $("link").innerHTML = `Board <b>${esc(d.board.port || "–")}</b> · ${d.board.attached ? "monitor attached" : "<b style='color:var(--bad)'>monitor not attached</b>"} · BLE <b>${d.ble.connected == null ? "not seen" : d.ble.connected ? "connected" : "disconnected"}</b>${d.ble.mtu ? " (MTU " + d.ble.mtu + ")" : ""}`;
+  let firstBad = null, reached = 0;
+  $("steps").innerHTML = STEPS.map(([k, title, def], i) => {
+    const x = st[k];
+    if (x) reached = i;
+    const cls = !x ? "" : x.ok ? "ok" : "bad";
+    if (x && !x.ok && !firstBad) firstBad = title;
+    return `<li class="${cls}"><span class="dot">${!x ? i + 1 : x.ok ? "✓" : "!"}</span><span><span class="stitle">${esc(title)}</span><br><span class="sdet">${esc(x ? x.text : def)}</span></span><span class="when">${x ? hhmmss(x.at) : ""}</span></li>`;
+  }).join("");
+  const ov = $("overall");
+  if (!s.started_at) { ov.textContent = "waiting"; ov.className = "badge"; }
+  else if (st.result && st.result.ok) { ov.textContent = "saved"; ov.className = "badge ok"; }
+  else if (firstBad || s.errors.length) { ov.textContent = "failed"; ov.className = "badge bad"; }
+  else { ov.textContent = "in progress"; ov.className = "badge warn"; }
+  $("hints").innerHTML = hints(d);
+  $("session").innerHTML = [
+    ["Started", s.started_at ? hhmmss(s.started_at) : "–"], ["Mode", s.mode ? (s.mode === "ap" ? "access point " + (s.ssid || "") : "home Wi-Fi") : "–"],
+    ["Board IP", s.ip ? `http://${s.ip}/upload` : "–"], ["Token", s.token_tail ? "…" + s.token_tail + " (last 4)" : "–"],
+    ["Status reads by the app", s.status_polls], ["State", s.state || d.bridge_state || "–"], ["Files saved", s.files.join(", ") || "–"],
+  ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  $("http").innerHTML = s.http.slice(-30).reverse().map(h => `<tr><td>${hhmmss(h.at)}</td><td>${esc(h.method + " " + h.path)}</td><td>${esc(h.from)}</td><td>${(h.len / 1024).toFixed(0)} KB</td><td style="color:${h.token === "ok" ? "var(--teal)" : "var(--bad)"}">${esc(h.token)}</td><td>${esc(h.reply || "")}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">None yet</td></tr>';
+  $("http-note").textContent = s.http.length ? "" : "Each request the phone makes shows here (board firmware with HTTP request logging).";
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/audiolog?since=" + seq, { cache: "no-store" });
+    const d = await r.json();
+    if (d.seq < seq) { lines = []; seq = 0; redraw(); }
+    if (d.lines.length) { lines.push(...d.lines); if (lines.length > 4000) lines = lines.slice(-4000); append(d.lines); }
+    seq = d.seq;
+    $("count").textContent = lines.length + " lines";
+    render(d);
+  } catch (e) { $("link").textContent = "Console not reachable: " + e.message; }
+  setTimeout(poll, 700);
+}
+$("clear").onclick = async () => {
+  await fetch("/api/act/audiolog_clear", { method: "POST", headers: { "Content-Type": "application/json", "X-Frost-Token": TOKEN }, body: "{}" });
+  lines = []; marks = []; seq = 0; redraw();
+};
+$("mark").onclick = () => {
+  const text = prompt("Marker text (for example: pressed Upload in the app)", "pressed Upload in the app");
+  if (text == null) return;
+  const m = { t: Date.now() / 1000, cat: "mark", level: "info", line: "— " + text + " —" };
+  marks.push(m); append([m]);
+};
+setInterval(() => data && render(data), 1000);   // keep "ready for N s" hints current
+poll();
+</script>
+</body>
+</html>
