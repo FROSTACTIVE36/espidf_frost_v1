@@ -265,6 +265,8 @@
           <button class="btn" data-cmd='{"cmd":"celebrate"}'>Preview trophy</button>
           <button class="btn danger" id="btn-goal-reset">Reset today's count</button>
         </div>
+        <h3>Identify an LED (white for 3 s)</h3>
+        <div class="row"><button class="btn" data-cmd='{"cmd":"identify","led":0}'>Drop</button><button class="btn" data-cmd='{"cmd":"identify","led":1}'>Bell</button><button class="btn" data-cmd='{"cmd":"identify","led":2}'>Bottle</button><button class="btn" data-cmd='{"cmd":"identify","led":3}'>Trophy</button></div>
         <h3>Clock and status</h3>
         <div class="row"><button class="btn" id="btn-time">Set clock from this PC</button><button class="btn" id="btn-status">Get status</button><button class="btn" id="btn-getcfg">Get config</button></div>
         <label class="row muted" style="font-size:13px"><input type="checkbox" id="poll" checked> Ask for status every 3 s</label>
@@ -368,7 +370,7 @@ const IDS = ["drink", "bell", "clean"];
 const DEFAULT_LABEL = { drink: "Drink water", clean: "Clean bottle", bell: "Custom reminder" };
 const DEFAULT_LED = { drink: 0, bell: 1, clean: 2 };
 const LED_NAMES = ["Drop (top left)", "Bell (top right)", "Bottle (bottom left)", "Trophy (bottom right)"];
-const SOUNDS = ["chime", "bubble", "beep", "melody", "alarm", "happy", "startup", "none"];
+const SOUNDS = ["chime", "bubble", "beep", "melody", "robot", "alarm", "happy", "startup", "none"];
 const ICONS = [
   '<path d="M12 2.5C9 7 5.5 10.8 5.5 14.6a6.5 6.5 0 0 0 13 0C18.5 10.8 15 7 12 2.5z"/>',
   '<path d="M12 2.5a1.5 1.5 0 0 1 1.5 1.5v.7A6.5 6.5 0 0 1 18.5 11v4.2l1.8 2.3v1H3.7v-1l1.8-2.3V11a6.5 6.5 0 0 1 5-6.3V4A1.5 1.5 0 0 1 12 2.5zM9.8 19.8h4.4a2.2 2.2 0 0 1-4.4 0z"/>',
@@ -384,12 +386,12 @@ const SECTIONS = {
   lights: { title: "Brightness", req: "APP-14, LED-4", fields: [ ["brightness", "Brightness (0–255)", "range", 0, 255] ] },
   colors: { title: "Reminder colours", req: "LED-1", fields: [ ["colors.green", "Due (green)", "color"], ["colors.yellow", "Waiting (yellow)", "color"], ["colors.red", "Overdue (red)", "color"] ] },
   dock: { title: "Bottle dock LED", req: "LED-2, FW-7", fields: [
-    ["dock.level_pct", "Dock LED level (%)", "int", 0, 100], ["dock.docked", "Docked colour", "color"], ["dock.lifted", "Lifted colour", "color"],
+    ["dock.enabled", "Show dock state", "bool"], ["dock.level_pct", "Dock LED level (%)", "int", 0, 100], ["dock.present", "Docked colour", "color"], ["dock.lifted", "Lifted colour", "color"],
     ["clean.color", "Clean due colour", "color"] ],
     hint: "Soft green when docked, soft red when lifted; a clean reminder overrides it with a blink." },
   night: { title: "Night dim", req: "LED-5 (new)", fields: [
     ["night.enabled", "Night dim on", "bool"], ["night.level_pct", "Night level (%)", "int", 5, 100], ["night.start", "From", "time"], ["night.end", "Until", "time"] ],
-    hint: "New in the requirements: firmware 0.3.0 may not know this section yet and reply with an error." },
+    hint: "New in the requirements (LED-5). Firmware 0.3.1-idf does not have it yet: it answers “config saved” but ignores these fields." },
   sound: { title: "Sound", req: "APP-15, SND-3..6", fields: [
     ["sound.enabled", "Sound on", "bool"], ["sound.volume", "Volume (0–100)", "range", 0, 100],
     ["sound.quiet.start", "Quiet from", "time"], ["sound.quiet.end", "Quiet until", "time"],
@@ -483,7 +485,7 @@ const REQS = [
   ["IF-2", "One JSON document per message ending in \\n; split across writes; up to 4 KB", "Done", "M", "json"],
   ["IF-3", "Config frost-aqua-reminders/1; partial documents; ok/error reply", "Done", "M", "json"],
   ["IF-4", "Status frost-aqua-status/1, pushed on every change", "Done", "M", "overview"],
-  ["IF-5", "Commands: get_config, get_status, set_time, ack, trigger, celebrate, goal_reset, play, factory_reset", "Done", "M", "test"],
+  ["IF-5", "Commands: get_config, get_status, set_time, ack, trigger, celebrate, goal_reset, play, identify, factory_reset", "Done", "M", "test"],
   ["IF-6", "get_history since seq → frost-aqua-history/1 events and daily totals", "New", "M", "history"],
   ["IF-7", "Bonded, encrypted link before config writes; 2 min pairing window", "New", "M", ""],
   ["IF-8", "OTA: ota_begin / chunks / ota_end with SHA-256, or ESP BLE OTA", "New", "M", ""],
@@ -747,9 +749,9 @@ function ledLook() {
     if (id === "clean") out[i] = { c: (config && config.clean && config.clean.color) || "#A35CFF", cls: "blink", why: "clean due" };
     else out[i] = { c: col[s.state], cls: s.state === "yellow" ? "pulse" : s.state === "red" ? "blink" : "", why: `${id} ${s.state}` };
   }
-  if (!out[2] && status && status.bottle_present != null) {
+  if (!out[2] && status && status.bottle_present != null && !(config && config.dock && config.dock.enabled === false)) {
     const dock = (config && config.dock) || {};
-    out[2] = status.bottle_present ? { c: dock.docked || "#22D37A", dim: true, why: "docked" } : { c: dock.lifted || "#FF3B30", dim: true, why: "lifted" };
+    out[2] = status.bottle_present ? { c: dock.present || dock.docked || "#22D37A", dim: true, why: "docked" } : { c: dock.lifted || "#FF3B30", dim: true, why: "lifted" };
   }
   const g = goalNow(status);
   if (g && g.reached) out[3] = { c: "#FFB81C", cls: "rainbow", why: "goal reached" };
@@ -1072,7 +1074,7 @@ class DemoAqua {
   constructor(out) {
     this.out = out; this.t0 = Date.now(); this.clock = null; this.bottle = true; this.seq = 0; this.log = [];
     this.cfg = { brightness: 120, colors: { green: "#00FF40", yellow: "#FFB000", red: "#FF1000" }, ack: { edge: "lift", ir_active_low: true, debounce_ms: 80, clears: "all" }, tz_offset_min: 0,
-      goal: { enabled: true, count: 8, celebrate_s: 30 }, clean: { off_dock_s: 60, color: "#A35CFF" }, dock: { level_pct: 40, docked: "#22D37A", lifted: "#FF3B30" },
+      goal: { enabled: true, count: 8, celebrate_s: 30 }, clean: { off_dock_s: 60, color: "#A35CFF" }, dock: { enabled: true, level_pct: 40, present: "#22D37A", lifted: "#FF3B30" },
       sound: { enabled: true, volume: 70, quiet: { start: "22:00", end: "07:00" }, red_repeat_min: 10, ack_sound: true },
       reminders: [
         { id: "drink", label: "Drink water", enabled: true, led: 0, mode: "interval", interval_min: 45, times: [], window: { start: "08:00", end: "20:00" }, yellow_after_min: 10, red_after_min: 20, sound: "bubble" },
