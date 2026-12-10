@@ -166,7 +166,8 @@ function hints(d) {
   for (const e of s.errors) {
     const key = String(e).replace(/[^A-Z_]/g, "").slice(0, 20) || e; if (shown.has(key)) continue; shown.add(key);
     const r = String(e);
-    if (/OTA_BUSY/.test(r)) H("bad", "OTA update running", "Upload mode cannot start during an OTA update. Wait for it to finish.");
+    if (/^BUSY/.test(r)) H("bad", "Upload start refused: BUSY", "The app sent AUDIO:UPLOAD_START while the board was still scanning the card for AUDIO:LIST_TRACKS. Firmware 0d7c6ad and later queues the start instead; with older firmware the app should wait for TRACKS_READY (or retry after 2 s).");
+    else if (/OTA_BUSY/.test(r)) H("bad", "OTA update running", "Upload mode cannot start during an OTA update. Wait for it to finish.");
     else if (/NO_WIFI_CREDENTIALS/.test(r)) H("bad", "No home Wi-Fi saved", "AUDIO:UPLOAD_START:HOME needs Wi-Fi credentials on the board. Use AUDIO:UPLOAD_START (falls back to the access point) or send the Wi-Fi first.");
     else if (/HOME_WIFI/.test(r)) H("bad", "Home Wi-Fi not reachable", "The board could not join the home network within 20 s. Use the access point mode, or check the SSID and password.");
     else if (/WIFI_AP/.test(r)) H("bad", "Access point failed", "The board could not start FROST_Audio. Restart the board and try again.");
