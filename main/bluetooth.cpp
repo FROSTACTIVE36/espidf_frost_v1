@@ -1800,6 +1800,18 @@ static int command_characteristic_access(
         BLE_GATT_ACCESS_OP_READ_CHR
     )
     {
+        /*
+         * Diagnostics: log a read once per status value, so the Console's Audio upload log
+         * can show whether the app actually read AUDIO_UPLOAD_READY (IP and token).
+         */
+        static char last_read_logged[96] = "";
+        if (strncmp(last_read_logged, last_ble_status, sizeof(last_read_logged) - 1) != 0)
+        {
+            strncpy(last_read_logged, last_ble_status, sizeof(last_read_logged) - 1);
+            last_read_logged[sizeof(last_read_logged) - 1] = '\0';
+            ESP_LOGI(TAG, "Status read by app: %.80s", last_ble_status);
+        }
+
         int result = os_mbuf_append(
             context->om,
             last_ble_status,

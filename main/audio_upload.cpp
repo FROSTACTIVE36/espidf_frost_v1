@@ -490,6 +490,7 @@ bool start_server()
     config.server_port = 80;
     config.ctrl_port = 32790;   // OTA receive uses 8033
     config.stack_size = 8192;
+    config.core_id = 1;   // core 0 carries Wi-Fi and BLE; the file transfer and SD writes run on core 1
     config.max_open_sockets = 3;
     config.recv_wait_timeout = 15;
     config.send_wait_timeout = 15;
@@ -737,7 +738,7 @@ void worker_task(void*)
 
 bool post(Request r)
 {
-    if (!worker && xTaskCreatePinnedToCore(worker_task, "audio_upload", 6144, nullptr, 4, &worker, 0) != pdPASS)
+    if (!worker && xTaskCreatePinnedToCore(worker_task, "audio_upload", 6144, nullptr, 4, &worker, 1) != pdPASS)
     {
         worker = nullptr;
         return false;
