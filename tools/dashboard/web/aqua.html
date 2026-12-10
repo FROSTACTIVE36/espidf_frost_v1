@@ -114,6 +114,29 @@
   .days div.met { background: var(--ok); }
   .days div.empty { background: var(--chip); }
   .daylabels { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  /* Mobile app simulator (from frost-aqua-tool: the FROST Active app flows, run against the real board) */
+  .phone { width: 340px; max-width: 100%; margin: 0 auto; border-radius: 40px; padding: 14px; background: #0d1216; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .phone-screen { border-radius: 28px; background: #F5FAFE; min-height: 640px; overflow: hidden; display: flex; flex-direction: column; }
+  .phone-top { background: linear-gradient(160deg, #3A9ED7, #1E6FA0); color: #fff; padding: 18px 18px 22px; }
+  .phone-top small { opacity: .85; font-size: 12px; }
+  .phone-top h3 { margin: 2px 0 0; font: 800 20px var(--d); color: #fff; text-transform: none; letter-spacing: 0; }
+  .phone-body { padding: 14px; display: grid; gap: 12px; flex: 1; }
+  .app-card { background: #fff; border-radius: 16px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(18,34,43,.08); display: grid; gap: 8px; }
+  .app-card h4 { margin: 0; font-size: 13px; color: var(--muted); font-weight: 700; }
+  .ring-wrap { display: flex; align-items: center; gap: 14px; }
+  .syms { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .sym { border-radius: 12px; background: #EAF5FC; padding: 8px 4px; text-align: center; font-size: 11px; color: var(--muted); }
+  .sym svg { width: 26px; height: 26px; display: block; margin: 0 auto 2px; }
+  .app-rem { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .app-rem:last-child { border-bottom: 0; }
+  .app-rem .acts { display: flex; gap: 6px; }
+  .app-btn { font: 700 11px var(--sans); border-radius: 999px; padding: 5px 10px; border: 1.5px solid #3A9ED7; background: #fff; color: #1E6FA0; cursor: pointer; }
+  .app-btn.fill { background: #3A9ED7; color: #fff; }
+  .app-btn:disabled { opacity: .45; cursor: default; }
+  .phone-nav { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); background: #fff; }
+  .phone-nav button { border: 0; background: none; padding: 10px 0 12px; font: 700 11px var(--sans); color: var(--muted); cursor: pointer; }
+  .phone-nav button[aria-pressed="true"] { color: #1E6FA0; }
+  .t-pass { color: var(--ok); font-weight: 700; } .t-fail { color: var(--bad); font-weight: 700; }
   .req-filter { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   iframe.sim { width: 100%; height: calc(100vh - 140px); min-height: 700px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
 </style>
@@ -149,6 +172,7 @@
     <button role="tab" data-tab="test">Actions &amp; test</button>
     <button role="tab" data-tab="history">History &amp; stats</button>
     <button role="tab" data-tab="display">Display designer</button>
+    <button role="tab" data-tab="app">Mobile app</button>
     <button role="tab" data-tab="json">JSON &amp; log</button>
     <button role="tab" data-tab="requirements">Requirements</button>
   </nav>
@@ -314,6 +338,37 @@
   <!-- Display designer (frost-aqua-display/1) -->
   <section class="panel" id="tab-display" hidden>
     <iframe class="sim" id="display-frame" title="FROST Aqua display designer"></iframe>
+  </section>
+
+  <!-- Mobile app: simulates the FROST Active app against the board (flows and tests from frost-aqua-tool: aqua_app.py, aqua_tool.py) -->
+  <section class="panel" id="tab-app" hidden>
+    <div class="grid" style="grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); align-items: start">
+      <div>
+        <div class="phone" aria-label="Simulated FROST Active app">
+          <div class="phone-screen">
+            <div class="phone-top"><small id="app-link">Not connected</small><h3 id="app-name">FROST Aqua</h3><small id="app-sync">Tap Sync to connect like the app</small></div>
+            <div class="phone-body" id="app-body"></div>
+            <nav class="phone-nav" id="app-nav"><button aria-pressed="true" data-screen="home">Home</button><button aria-pressed="false" data-screen="setup">Setup</button><button aria-pressed="false" data-screen="stats">Stats</button></nav>
+          </div>
+        </div>
+        <p class="hint" style="text-align:center;margin-top:8px">Every button here sends the same JSON the FROST Active app sends over BLE, to the board on this Console's link (USB, Bluetooth or Demo).</p>
+      </div>
+      <div style="display:grid;gap:16px;min-width:0">
+        <div class="card">
+          <h2>App self test</h2>
+          <p class="hint">Ported from the FROST Aqua tool (aqua_tool.py run_test). Checks replies, rejects bad configs, triggers and acknowledges each reminder, LED order, goal counting, and restores your configuration at the end. The goal test adds two drinks to today's count.</p>
+          <div class="row"><button class="btn primary" id="btn-qtest">Run quick test (about 30 s)</button><button class="btn" id="btn-ftest">Run full test (IR lift + 2.5 min escalation)</button><button class="btn danger" id="btn-stest" disabled>Stop</button></div>
+          <div id="test-msg" class="muted" style="font-size:13px"></div>
+          <div class="tablewrap" style="max-height:420px"><table id="test-table"><thead><tr><th style="width:70px">Result</th><th>Check</th><th>Detail</th></tr></thead><tbody></tbody></table></div>
+        </div>
+        <div class="card">
+          <h2>LED order</h2>
+          <p class="hint">Which LED on the chain sits behind each symbol (led_map). Press Flash: that symbol should blink white for 3 s.</p>
+          <div class="row" id="ledmap"></div>
+          <div class="row"><button class="btn primary" id="btn-ledmap">Save LED order</button><span class="muted" id="ledmap-note" style="font-size:12px"></span></div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- JSON & log -->
@@ -589,6 +644,7 @@ function onLine(line, ts) {
   let d;
   try { d = JSON.parse(line.slice(j)); } catch { logLine("rx", line, ts); onLogText(line, live); return; }
   logLine("rx", line.slice(j), ts);
+  if (live) for (const w of [...waiters]) if (w.want(d)) { waiters.splice(waiters.indexOf(w), 1); clearTimeout(w.timer); w.resolve(d); }
   const sc = String(d.schema || "");
   if (sc.startsWith("frost-aqua-status/")) onStatus(d, live);
   else if (sc.startsWith("frost-aqua-reminders/")) onConfig(d);
@@ -611,7 +667,7 @@ function onLogText(line, live) {
 function onConfig(d) {
   config = d;
   $("cfg-view").textContent = JSON.stringify(d, null, 2);
-  renderEditors(); renderSections(); renderOverview(); renderTriggers();
+  renderEditors(); renderSections(); renderOverview(); renderTriggers(); renderApp(); if (!$("tab-app").hidden) renderLedMap();
 }
 function onStatus(d, live) {
   prevStatus = status; status = d; statusAt = Date.now();
@@ -621,7 +677,7 @@ function onStatus(d, live) {
   $("bar-clock").className = d.clock_set ? "" : "k-yellow";
   $("bar-bottle").textContent = d.bottle_present == null ? "–" : d.bottle_present ? "on dock" : "lifted";
   const g = goalNow(d); $("bar-goal").textContent = g ? `${g.today} / ${g.target}` : "–";
-  renderOverview(); renderSensor(); renderStatsBoot(); renderDevice();
+  renderOverview(); renderSensor(); renderStatsBoot(); renderDevice(); renderApp();
 }
 // Status changes the console sees become history events too, so the stats work before firmware has get_history (IF-6).
 function diffEvents(a, b) {
@@ -1069,13 +1125,240 @@ function renderReqs() {
   $("req-table").tBodies[0].innerHTML = rows.map(r => `<tr><td class="mono">${r[0]}</td><td>${esc(r[1])}</td><td><span class="pill k-${r[2] === "App" ? "off" : r[2]}">${r[2]}</span></td><td>${r[3]}</td><td>${r[4] ? `<a href="#${r[4]}" data-goto="${r[4]}">${esc(document.querySelector(`nav.tabs [data-tab="${r[4]}"]`)?.textContent || r[4])}</a>` : '<span class="muted">hardware / app</span>'}</td></tr>`).join("");
 }
 
+// ---------------------------------------------------------------- request / reply, like aqua_tool.py Aqua.request
+const waiters = [];
+let reqChain = Promise.resolve();
+function request(obj, want, timeout = 4000) {
+  const run = () => new Promise((resolve, reject) => {
+    const w = { want, resolve, timer: setTimeout(() => { waiters.splice(waiters.indexOf(w), 1); reject(new Error("no reply to " + JSON.stringify(obj))); }, timeout) };
+    waiters.push(w);
+    if (!send(obj)) { clearTimeout(w.timer); waiters.splice(waiters.indexOf(w), 1); reject(new Error("not connected")); }
+  });
+  const p = reqChain.then(run, run);
+  reqChain = p.catch(() => {});
+  return p;
+}
+const isStatus = m => String(m.schema || "").startsWith("frost-aqua-status/");
+const isConfig = m => String(m.schema || "").startsWith("frost-aqua-reminders/") && Array.isArray(m.reminders);
+const hasOk = m => "ok" in m;
+const DEV = {
+  status: () => request({ cmd: "get_status" }, isStatus),
+  config: () => request({ cmd: "get_config" }, isConfig),
+  apply: async cfg => { const r = await request({ schema: CFG_SCHEMA, ...cfg }, hasOk); if (!r.ok) throw new Error(r.error || "rejected"); await sleep(300); return r; },   // let the status that follows a save pass
+  setTime: () => request({ cmd: "set_time", time: Math.floor(Date.now() / 1000), tz_offset_min: tzOffsetMin() }, hasOk),
+  trigger: id => request({ cmd: "trigger", id }, m => isStatus(m) || hasOk(m)),
+  ack: id => request(id ? { cmd: "ack", id } : { cmd: "ack" }, m => isStatus(m) || m.ok === false),
+  identify: led => request({ cmd: "identify", led }, hasOk),
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const stateOf = (s, id) => (s.reminders || []).find(r => r.id === id) || {};
+
+// ---------------------------------------------------------------- Mobile app simulator (home, first-time setup, stats)
+let appScreen = "home", appSyncMs = null;
+async function appSync() {
+  const t0 = performance.now();
+  try {
+    await DEV.setTime(); await DEV.config(); await DEV.status();   // APP-3, same order as the app
+    appSyncMs = Math.round(performance.now() - t0);
+    hist.syncedAt = Date.now(); saveHistory();
+  } catch (e) { toast("Sync: " + e.message, "bad"); }
+  renderApp();
+}
+function ring(today, target) {
+  const r = 34, c = 2 * Math.PI * r, k = Math.min(1, today / Math.max(1, target));
+  return `<svg width="86" height="86" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="${r}" fill="none" stroke="#EAF5FC" stroke-width="9"/><circle cx="43" cy="43" r="${r}" fill="none" stroke="${k >= 1 ? "#FFB81C" : "#3A9ED7"}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(c * k).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 43 43)"/><text x="43" y="48" text-anchor="middle" font-size="16" font-weight="700" fill="#12222B">${today}/${target}</text></svg>`;
+}
+function renderApp() {
+  if ($("tab-app").hidden) return;
+  $("app-link").textContent = link ? `Connected · ${link.kind}` : "Not connected";
+  $("app-sync").textContent = appSyncMs != null ? `Synced in ${appSyncMs} ms (clock, config, status)` : "Tap Sync to connect like the app";
+  $("app-nav").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.screen === appScreen));
+  const dis = link ? "" : "disabled";
+  const g = goalNow(status), look = link && status ? ledLook() : [null, null, null, null];
+  let html = "";
+  if (appScreen === "home") {
+    const next = IDS.map(id => ({ id, s: remStatus(id) })).filter(x => x.s && x.s.next_in_s != null).sort((a, b) => a.s.next_in_s - b.s.next_in_s)[0];
+    html += `<div class="app-card"><div class="ring-wrap">${ring(g ? g.today : 0, g ? g.target : (config && config.goal && config.goal.count) || 8)}
+      <div><b>${g ? (g.reached ? "Goal reached!" : `${Math.max(0, g.target - g.today)} drinks to go`) : "–"}</b><div class="muted" style="font-size:12px">${next ? "Next: " + esc(remCfg(next.id).label || DEFAULT_LABEL[next.id]) + " in " + dur(next.s.next_in_s) : ""}</div>
+      <div class="muted" style="font-size:12px">Bottle ${status && status.bottle_present != null ? (status.bottle_present ? "on the dock" : "lifted") : "–"}</div></div></div>
+      <div class="row"><button class="app-btn fill" data-app="sync" ${dis}>Sync</button><button class="app-btn" data-app="clean" ${dis}>Mark cleaned</button><button class="app-btn" data-app="trophy" ${dis}>Preview trophy</button></div></div>`;
+    html += `<div class="app-card"><h4>On the device now</h4><div class="syms">${[0, 1, 2, 3].map(i => `<div class="sym"><svg viewBox="0 0 24 24" style="fill:${look[i] ? look[i].c : "#9fb0bc"}">${ICONS[i]}</svg>${["Drop", "Bell", "Bottle", "Trophy"][i]}</div>`).join("")}</div></div>`;
+    html += `<div class="app-card"><h4>Reminders</h4>${IDS.map(id => { const c = remCfg(id), st = remStatus(id); const state = st ? st.state : "–";
+      return `<div class="app-rem"><div><b>${esc(c.label || DEFAULT_LABEL[id])}</b> <span class="pill k-${esc(state)}">${esc(state)}</span><div class="muted" style="font-size:11px">${c.mode === "interval" ? `every ${c.interval_min} min` : c.mode === "daily" ? `daily ${(c.times || []).join(", ")}` : ""}${c.sound ? " · " + esc(c.sound) : ""}</div></div>
+        <div class="acts"><button class="app-btn" data-trigger="${id}" ${dis}>Test</button><button class="app-btn" data-ack="${id}" ${dis}>Done</button></div></div>`; }).join("")}</div>`;
+  } else if (appScreen === "setup") {
+    // APP-2 first-time setup: name, goal, time zone, test sound, light each LED
+    html += `<div class="app-card"><h4>1. Time zone</h4><div style="font-size:13px">This phone: UTC${tzOffsetMin() >= 0 ? "+" : "−"}${Math.floor(Math.abs(tzOffsetMin()) / 60)}:${String(Math.abs(tzOffsetMin()) % 60).padStart(2, "0")} · device: ${config && config.tz_offset_min != null ? config.tz_offset_min + " min" : "–"}</div><button class="app-btn fill" data-app="time" ${dis}>Send clock and time zone</button></div>`;
+    html += `<div class="app-card"><h4>2. Daily goal</h4><div class="row"><input type="number" id="app-goal" min="1" max="50" value="${(config && config.goal && config.goal.count) || 8}" style="width:70px"> drinks a day <button class="app-btn fill" data-app="goal" ${dis}>Save</button></div></div>`;
+    html += `<div class="app-card"><h4>3. Hear the sounds</h4><div class="row">${SOUNDS.filter(x => x !== "none").map(x => `<button class="app-btn" data-play="${x}" ${dis}>${x}</button>`).join("")}</div></div>`;
+    html += `<div class="app-card"><h4>4. Meet the symbols</h4><div class="row">${["Drop", "Bell", "Bottle", "Trophy"].map((n, i) => `<button class="app-btn" data-cmd='{"cmd":"identify","led":${i}}' ${dis}>${n}</button>`).join("")}</div><div class="muted" style="font-size:11px">Each lights white for 3 s on the device.</div></div>`;
+  } else {
+    const days = perDay(7), total = days.reduce((a, d) => a + d.n, 0), max = Math.max(1, ...days.map(d => d.n));
+    html += `<div class="app-card"><h4>Last 7 days</h4><div class="days" style="height:110px">${days.map(d => `<div class="${d.n ? (d.met ? "met" : "") : "empty"}" style="height:${Math.max(3, d.n / max * 100)}%" title="${d.k}: ${d.n}"></div>`).join("")}</div><div style="font-size:13px">${total} drinks · ${days.filter(d => d.met).length} goal days</div></div>`;
+    html += `<div class="app-card"><h4>Since the device started</h4>${IDS.map(id => { const st = remStatus(id) || {}; return `<div style="font-size:13px">${esc(remCfg(id).label || DEFAULT_LABEL[id])}: ${st.acks ?? "–"} done, ${st.reached_red ?? "–"} reached red</div>`; }).join("")}</div>`;
+    html += `<div class="app-card"><button class="app-btn fill" data-app="history" ${dis}>Sync history</button><div class="muted" style="font-size:11px">${histSupported === false ? "This firmware has no history yet; showing what the Console saw." : "Merged by event, kept on this “phone”."}</div></div>`;
+  }
+  $("app-body").innerHTML = html;
+}
+$("app-nav").onclick = e => { const b = e.target.closest("button"); if (!b) return; appScreen = b.dataset.screen; renderApp(); };
+$("app-body").addEventListener("click", e => {
+  const b = e.target.closest("[data-app]"); if (!b) return;
+  const a = b.dataset.app;
+  if (a === "sync") appSync();
+  else if (a === "clean") send({ cmd: "ack", id: "clean" });
+  else if (a === "trophy") send({ cmd: "celebrate" });
+  else if (a === "time") DEV.setTime().then(() => DEV.config()).catch(err => toast(err.message, "bad"));
+  else if (a === "goal") { const n = +$("app-goal").value; if (!(n >= 1 && n <= 50)) { toast("Goal must be 1 to 50", "bad"); return; } DEV.apply({ goal: { enabled: true, count: n } }).then(() => DEV.config()).catch(err => toast(err.message, "bad")); }
+  else if (a === "history") syncHistory();
+});
+
+// ---------------------------------------------------------------- LED order (led_map, firmware 0.3.1+)
+function renderLedMap() {
+  const m = (config && config.led_map) || [3, 2, 0, 1];
+  $("ledmap").innerHTML = ["Drop", "Bell", "Bottle", "Trophy"].map((n, i) => `<label class="row" style="font-size:13px">${n} <select data-lm="${i}">${[0, 1, 2, 3].map(v => `<option value="${v}" ${m[i] === v ? "selected" : ""}>LED ${v + 1}</option>`).join("")}</select><button class="btn" data-cmd='{"cmd":"identify","led":${i}}'>Flash</button></label>`).join("");
+  $("ledmap-note").textContent = config && !config.led_map ? "This firmware has no LED order setting (needs 0.3.1 or later)." : "";
+}
+$("btn-ledmap").onclick = () => {
+  const m = [...document.querySelectorAll("[data-lm]")].map(x => +x.value);
+  if ([...m].sort().join() !== "0,1,2,3") { toast("Each LED 1-4 must be used exactly once", "bad"); return; }
+  DEV.apply({ led_map: m }).then(() => { toast("LED order saved", "ok"); return DEV.config(); }).catch(e => toast(e.message, "bad"));
+};
+
+// ---------------------------------------------------------------- self test, ported from aqua_tool.py run_test
+let testStop = false;
+async function waitState(id, want, secs) {
+  const end = Date.now() + secs * 1000;
+  while (Date.now() < end) { if (testStop) throw new Error("stopped"); const s = await DEV.status(); if (stateOf(s, id).state === want) return true; await sleep(2000); }
+  return false;
+}
+async function runTest(full) {
+  if (!link) { toast("Connect the Aqua first", "bad"); return; }
+  const tb = $("test-table").tBodies[0]; tb.innerHTML = ""; testStop = false;
+  let pass = 0, n = 0;
+  const msg = t => $("test-msg").textContent = t;
+  const check = (name, ok, detail = "") => { n++; if (ok) pass++; tb.insertAdjacentHTML("beforeend", `<tr><td class="${ok ? "t-pass" : "t-fail"}">${ok ? "PASS" : "FAIL"}</td><td>${esc(name)}</td><td class="muted">${esc(detail)}</td></tr>`); return ok; };
+  ["btn-qtest", "btn-ftest"].forEach(b => $(b).disabled = true); $("btn-stest").disabled = false;
+  $("poll").checked = false;           // keep status polls out of the replies
+  let saved = null;
+  try {
+    msg("Running…");
+    saved = await DEV.config();
+    let s = await DEV.status();
+    check("Device answers get_status", isStatus(s), "fw " + (s.fw || "?"));
+    let c = await DEV.config();
+    check("Device answers get_config", JSON.stringify(c.reminders.map(r => r.id).sort()) === JSON.stringify(["bell", "clean", "drink"]));
+    const r = await DEV.setTime(); s = await DEV.status();
+    check("Clock set from this PC", r.ok && s.clock_set && Math.abs(s.time - Date.now() / 1000) < 5);
+    for (const [bad, why] of [[{ reminders: [{ id: "nope" }] }, "unknown id"], [{ reminders: [{ id: "bell", times: ["25:99"] }] }, "bad time"],
+                              [{ reminders: [{ id: "drink", mode: "weekly" }] }, "bad mode"], [{ schema: "something/9" }, "wrong schema"]]) {
+      const rep = await request({ schema: CFG_SCHEMA, ...bad }, hasOk);
+      check("Rejects config with " + why, rep.ok === false, rep.error || "");
+    }
+    check("Rejects unknown command", (await request({ cmd: "dance" }, hasOk)).ok === false);
+    if (saved.sound) {
+      let rep = await request({ schema: CFG_SCHEMA, reminders: [{ id: "drink", sound: "kazoo" }] }, hasOk);
+      check("Rejects unknown sound", rep.ok === false, rep.error || "");
+      rep = await request({ schema: CFG_SCHEMA, sound: { volume: 150 } }, hasOk);
+      check("Rejects volume over 100", rep.ok === false, rep.error || "");
+      await DEV.apply({ sound: { volume: 33, red_repeat_min: 7 }, reminders: [{ id: "bell", sound: "melody" }] });
+      c = await DEV.config();
+      check("Sound settings saved", c.sound.volume === 33 && c.sound.red_repeat_min === 7 && c.reminders.find(x => x.id === "bell").sound === "melody");
+      rep = await request({ cmd: "play", sound: "chime", volume: 60 }, hasOk);
+      check("Play command accepted", rep.ok === true);
+      await sleep(1500);
+      await DEV.apply({ sound: { enabled: false } });          // keep the trigger tests quiet
+    }
+    await DEV.apply({ reminders: [{ id: "bell", enabled: true, label: "Test bell", mode: "daily", times: ["03:33"], yellow_after_min: 1, red_after_min: 2 }] });
+    c = await DEV.config();
+    const bell = c.reminders.find(x => x.id === "bell");
+    check("Partial update changes only the bell", bell.label === "Test bell" && JSON.stringify(bell.times) === '["03:33"]'
+      && JSON.stringify(c.reminders.find(x => x.id === "drink")) === JSON.stringify(saved.reminders.find(x => x.id === "drink")));
+    const hasGoal = !!saved.goal;
+    await DEV.apply({ ack: { clears: "all" } });
+    for (const id of ["drink", "clean", "bell"]) {
+      if (testStop) throw new Error("stopped");
+      await DEV.apply({ reminders: [{ id, enabled: true }] });
+      await DEV.trigger(id); s = await DEV.status();
+      check(`${id}: trigger makes it due`, stateOf(s, id).state === "green");
+      const before = stateOf(s, id).acks;
+      if (id === "clean" && hasGoal && saved.clean && saved.clean.off_dock_s > 0) {
+        s = await DEV.ack(); check("clean: a quick lift does not clear it", stateOf(s, "clean").state === "green");
+        s = await DEV.ack("clean");
+      } else s = await DEV.ack();
+      check(`${id}: acknowledge turns it off`, stateOf(s, id).state === "off" && stateOf(s, id).acks === before + 1);
+    }
+    await DEV.apply({ ack: { clears: "oldest" } });
+    await DEV.apply({ reminders: [{ id: "bell", enabled: true }] });
+    await DEV.trigger("drink"); await sleep(300); await DEV.trigger("bell");
+    s = await DEV.ack();
+    check("'oldest' clears only the first reminder", stateOf(s, "drink").state === "off" && stateOf(s, "bell").state === "green");
+    await DEV.apply({ ack: { clears: "all" } });
+    await DEV.trigger("drink"); await DEV.trigger("bell");
+    s = await DEV.ack();
+    check("'all' clears every active reminder", ["drink", "bell"].every(x => stateOf(s, x).state === "off"));
+    if (saved.led_map) {
+      const rep = await request({ schema: CFG_SCHEMA, led_map: [0, 0, 1, 2] }, hasOk);
+      check("Rejects an LED order with a repeated position", rep.ok === false, rep.error || "");
+      check("Flash LED command accepted", (await DEV.identify(0)).ok === true);
+    }
+    if (hasGoal) {
+      const rep = await request({ schema: CFG_SCHEMA, goal: { count: 0 } }, hasOk);
+      check("Rejects goal count 0", rep.ok === false, rep.error || "");
+      s = await DEV.status(); const today = s.goal.today;
+      await DEV.apply({ goal: { enabled: true, count: today + 2 } });
+      await DEV.trigger("drink"); s = await DEV.ack();
+      check("Drink acknowledge counts toward the goal", s.goal.today === today + 1 && !s.goal.reached);
+      await DEV.trigger("drink"); s = await DEV.ack();
+      check("Trophy lights when the goal is reached", s.goal.reached === true, `${s.goal.today} of ${s.goal.target}`);
+      await DEV.trigger("bell"); const s2 = await DEV.ack();
+      check("Other reminders do not count", s2.goal.today === s.goal.today);
+    }
+    await DEV.apply({ reminders: [{ id: "bell", enabled: false }] });
+    s = await DEV.status();
+    check("Disabled reminder shows disabled", stateOf(s, "bell").state === "disabled");
+    if (full) {
+      msg("IR test: the drop LED turns green now. Lift the bottle off the sensor within 30 s.");
+      await DEV.apply({ ack: { edge: "lift" } }); await DEV.trigger("drink");
+      check("Lifting the bottle acknowledges (IR edge)", await waitState("drink", "off", 30));
+      msg("Escalation test (about 2.5 min): drink goes green, yellow after 1 min, red after 2 min. Listen for its sound each time.");
+      if (saved.sound) await DEV.apply({ sound: { enabled: true, volume: Math.max(saved.sound.volume, 50), quiet: false } });
+      await DEV.apply({ reminders: [{ id: "drink", enabled: true, yellow_after_min: 1, red_after_min: 2 }] });
+      await DEV.trigger("drink");
+      check("Turns yellow after 1 min", await waitState("drink", "yellow", 75));
+      check("Turns red after 2 min", await waitState("drink", "red", 75));
+      s = await DEV.ack();
+      check("Acknowledge from red turns it off", stateOf(s, "drink").state === "off" && stateOf(s, "drink").reached_red >= 1);
+    }
+  } catch (e) { check("Test stopped", false, e.message); }
+  // restore the original configuration
+  if (saved) {
+    try {
+      const restore = JSON.parse(JSON.stringify(Object.fromEntries(["brightness", "colors", "ack", "tz_offset_min", "reminders", "sound", "goal", "dock", "clean", "led_map"].filter(k => k in saved).map(k => [k, saved[k]]))));
+      if (restore.sound && !("quiet" in restore.sound)) restore.sound.quiet = false;
+      for (const r of restore.reminders) if (!("window" in r)) r.window = false;
+      await DEV.apply(restore);
+      const c = await DEV.config();
+      const same = JSON.stringify(c.reminders) === JSON.stringify(saved.reminders) && JSON.stringify(c.ack) === JSON.stringify(saved.ack)
+        && ["sound", "goal", "dock", "clean", "led_map"].every(k => JSON.stringify(c[k]) === JSON.stringify(saved[k]));
+      check("Original configuration restored", same);
+    } catch (e) { check("Original configuration restored", false, e.message); }
+  }
+  msg(`${pass} of ${n} checks passed.`);
+  $("test-msg").className = pass === n ? "k-ok" : "k-error";
+  ["btn-qtest", "btn-ftest"].forEach(b => $(b).disabled = false); $("btn-stest").disabled = true;
+  $("poll").checked = true;
+}
+$("btn-qtest").onclick = () => runTest(false);
+$("btn-ftest").onclick = () => runTest(true);
+$("btn-stest").onclick = () => { testStop = true; };
+
 // ---------------------------------------------------------------- demo device (same JSON as the firmware, 1 min = 1 s)
 class DemoAqua {
   constructor(out) {
     this.out = out; this.t0 = Date.now(); this.clock = null; this.bottle = true; this.seq = 0; this.log = [];
     this.cfg = { brightness: 120, colors: { green: "#00FF40", yellow: "#FFB000", red: "#FF1000" }, ack: { edge: "lift", ir_active_low: true, debounce_ms: 80, clears: "all" }, tz_offset_min: 0,
       goal: { enabled: true, count: 8, celebrate_s: 30 }, clean: { off_dock_s: 60, color: "#A35CFF" }, dock: { enabled: true, level_pct: 40, present: "#22D37A", lifted: "#FF3B30" },
-      sound: { enabled: true, volume: 70, quiet: { start: "22:00", end: "07:00" }, red_repeat_min: 10, ack_sound: true },
+      sound: { enabled: true, volume: 70, quiet: { start: "22:00", end: "07:00" }, red_repeat_min: 10, ack_sound: true }, led_map: [3, 2, 0, 1],
       reminders: [
         { id: "drink", label: "Drink water", enabled: true, led: 0, mode: "interval", interval_min: 45, times: [], window: { start: "08:00", end: "20:00" }, yellow_after_min: 10, red_after_min: 20, sound: "bubble" },
         { id: "bell", label: "Custom reminder", enabled: false, led: 1, mode: "daily", times: ["13:00"], yellow_after_min: 5, red_after_min: 15, sound: "chime" },
@@ -1104,6 +1387,7 @@ class DemoAqua {
       else if (c === "ack") this.ackEdge(d.id);
       else if (c === "trigger") { if (!this.st[d.id]) this.reply(false, "unknown id"); else this.fire(d.id); }
       else if (c === "celebrate") { this.reply(true, "celebrating"); }
+      else if (c === "identify") { this.reply(d.led >= 0 && d.led <= 3, d.led >= 0 && d.led <= 3 ? "flashing" : "led must be 0-3"); }
       else if (c === "goal_reset") { this.today = 0; this.reply(true, "goal reset"); this.status(); }
       else if (c === "play") { this.reply(SOUNDS.includes(d.sound), SOUNDS.includes(d.sound) ? "playing " + d.sound : "unknown sound"); }
       else if (c === "get_history") { const ev = this.log.filter(e => e.seq > (d.since || 0)); this.send({ schema: "frost-aqua-history/1", events: ev, days: [{ date: dayKey(this.now()), drinks: this.today, goal: this.cfg.goal.count, met: this.today >= this.cfg.goal.count }] }); }
@@ -1118,8 +1402,16 @@ class DemoAqua {
       if ((r.red_after_min ?? c.red_after_min) < (r.yellow_after_min ?? c.yellow_after_min)) return r.id + ": red_after_min must be >= yellow_after_min";
     }
     if (d.goal && d.goal.count != null && !(d.goal.count >= 1 && d.goal.count <= 50)) return "goal.count must be 1..50";
+    for (const r of d.reminders || []) {
+      if (r.mode && !["interval", "daily"].includes(r.mode)) return r.id + ": mode must be interval or daily";
+      if ((r.times || []).some(t => !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(t))) return r.id + ": bad time";
+      if (r.sound && !SOUNDS.includes(r.sound)) return r.id + ": unknown sound";
+    }
+    if (d.sound && d.sound.volume != null && !(d.sound.volume >= 0 && d.sound.volume <= 100)) return "volume must be 0..100";
+    if (d.led_map) { if ([...d.led_map].sort().join() !== "0,1,2,3") return "led_map must use 0-3 once each"; this.cfg.led_map = d.led_map.slice(); }
     const merge = (a, b) => { for (const k of Object.keys(b)) { if (b[k] && typeof b[k] === "object" && !Array.isArray(b[k])) { a[k] = a[k] || {}; merge(a[k], b[k]); } else a[k] = b[k]; } };
     for (const k of ["colors", "ack", "goal", "clean", "dock", "sound", "night"]) if (d[k]) { this.cfg[k] = this.cfg[k] || {}; merge(this.cfg[k], d[k]); }
+    if (d.tz_offset_min != null) this.cfg.tz_offset_min = d.tz_offset_min;
     if (d.brightness != null) this.cfg.brightness = d.brightness;
     for (const r of d.reminders || []) {
       const c = this.cfg.reminders.find(x => x.id === r.id); Object.assign(c, r);
@@ -1137,7 +1429,7 @@ class DemoAqua {
   }
   ackEdge(only) {
     let act = this.cfg.reminders.filter(r => this.st[r.id].stage !== "off" && (only ? r.id === only : r.id !== "clean")).sort((a, b) => this.st[a.id].fired - this.st[b.id].fired);
-    if (!act.length) return;
+    if (!act.length) { this.status(); return; }
     for (const r of this.cfg.ack.clears === "all" || only ? act : act.slice(0, 1)) {
       const s = this.st[r.id]; s.acks++; s.last = Math.round((this.ms() - s.fired) / 1000);
       this.ev(r.id === "clean" ? "clean" : "ack", r.id, s.stage, s.last);
@@ -1176,6 +1468,7 @@ function showTab(name) {
   document.querySelectorAll("section.panel").forEach(p => p.hidden = p.id !== "tab-" + name);
   if (name === "history") renderHistory();
   if (name === "requirements") renderReqs();
+  if (name === "app") { renderApp(); renderLedMap(); }
   if (name === "display" && !$("display-frame").getAttribute("src")) $("display-frame").src = "/aqua/display";
   if (location.hash.slice(1) !== name) window.history.replaceState(null, "", "#" + name);
 }
