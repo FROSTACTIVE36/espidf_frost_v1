@@ -96,7 +96,7 @@ class AudioBridge:
 
     # ---- actions ----------------------------------------------------------
     def start(self, mode):
-        mode = {"home": ":HOME", "ap": ":AP"}.get(str(mode or "").lower(), "")
+        mode = ""   # firmware 2026-12-11: access point only, one start command (mode ignored)
         with self.lock:
             self.session = None
         self._send("FROST BLE AUDIO:UPLOAD_START" + mode)

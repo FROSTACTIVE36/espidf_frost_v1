@@ -713,7 +713,7 @@ void begin_return(uint64_t now, const char* status, const char* display)
     std::snprintf(end_display, sizeof(end_display), "%s", display);
     action_log_show_ota("Returning SD card", true);
     set_state(State::RETURNING_CARD);
-    sd_share_handover_begin(SdOwner::DFPLAYER, now);
+    sd_share_handover_begin(SdOwner::DFPLAYER, now_ms());
 }
 
 void begin_start(uint64_t now)
@@ -779,7 +779,7 @@ void tick(uint64_t now)
             }
             card_op.store(CardOp::NONE);
             set_state(scan_only ? State::SCANNING : State::TAKING_CARD);
-            sd_share_handover_begin(SdOwner::ESP32, now);
+            sd_share_handover_begin(SdOwner::ESP32, now_ms());
             return;
 
         case State::TAKING_CARD:
@@ -807,7 +807,7 @@ void tick(uint64_t now)
             // Mounted: the access point starts one step later, not in the same breath.
             set_state(State::STARTING_AP);
             action_log_show_ota("Starting Wi-Fi", true);
-            step_due_ms = now + STEP_GAP_MS;
+            step_due_ms = now_ms() + STEP_GAP_MS;   // from the end of the mount and the track scan
             return;
         }
 
@@ -854,7 +854,7 @@ void tick(uint64_t now)
                 stop_ap();   // Wi-Fi is only up while needed
                 ap_password[0] = '\0';
                 if (sd_share_owner() == SdOwner::ESP32) refresh_cache();
-                step_due_ms = now + STEP_GAP_MS;
+                step_due_ms = now_ms() + STEP_GAP_MS;
                 return;
             }
             if (now < step_due_ms) return;

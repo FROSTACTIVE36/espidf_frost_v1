@@ -323,7 +323,7 @@ SdHandover sd_share_handover_poll(uint64_t now_ms)
             if (mount_once(++ho.attempt) == ESP_OK) return finish(SdHandover::DONE);
             if (ho.attempt >= MOUNT_ATTEMPTS) return finish(SdHandover::FAILED);
             ho.step = Step::MOUNT_RETRY;
-            ho.due_ms = now_ms + MOUNT_RETRY_MS;
+            ho.due_ms = now_ms_local() + MOUNT_RETRY_MS;   // from the end of this try (a try takes up to 0.5 s)
             return SdHandover::BUSY;
 
         case Step::IDLE:
