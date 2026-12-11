@@ -63,5 +63,16 @@ struct SdLock
     bool held;
 };
 
+/*
+ * Non-blocking hand-over (millisecond deadlines, one step per call):
+ *   mux switch -> 500 ms -> supply off -> 1000 ms -> supply on -> 500 ms ->
+ *   mount (ESP32 side; up to 5 tries, 500 ms apart) -> done.
+ * Call begin once, then poll from the owning task (every ~20 ms) until it
+ * returns DONE or FAILED. The SD mutex is held from begin to the end.
+ */
+enum class SdHandover : uint8_t { BUSY, DONE, FAILED };
+void sd_share_handover_begin(SdOwner to, uint64_t now_ms);
+SdHandover sd_share_handover_poll(uint64_t now_ms);
+
 /* Track numbers 1..9999 found as /mp3/NNNN.mp3 on the mounted card, comma separated. */
 size_t sd_share_list_tracks(char* out, size_t out_size);

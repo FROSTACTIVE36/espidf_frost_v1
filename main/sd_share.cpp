@@ -16,6 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "esp_timer.h"
 #include "sdmmc_cmd.h"
 #include "diskio_impl.h"
 #include "diskio_sdmmc.h"
@@ -38,6 +39,7 @@ constexpr int POWER_ON = 0, POWER_OFF = 1;
 constexpr uint32_t MUX_SETTLE_MS = 500;       // after the mux switch, before the power reset
 constexpr uint32_t POWER_OFF_MS = 1000;       // supply off time
 constexpr uint32_t SD_POWER_SETTLE_MS = 500;  // after power returns, before mounting (250 gave CRC errors on the first try)
+constexpr uint32_t MOUNT_RETRY_MS = 500;      // between mount attempts
 constexpr int MOUNT_ATTEMPTS = 5;   // 2026-12-10 COM11 board: CRC errors on attempts 1-2, mounted on a later one
 constexpr spi_host_device_t SD_HOST = SPI3_HOST;  // the display uses SPI2_HOST
 constexpr int IO_ATTEMPTS = 5;
@@ -148,23 +150,6 @@ void out_pin(gpio_num_t pin, int level)
     gpio_set_level(pin, level);
 }
 
-void power_cycle()
-{
-    ESP_LOGI(TAG, "Power reset: SD/DFPlayer off");
-    gpio_set_level(POWER_PIN, POWER_OFF);
-    vTaskDelay(pdMS_TO_TICKS(POWER_OFF_MS));
-    gpio_set_level(POWER_PIN, POWER_ON);
-    ESP_LOGI(TAG, "Power reset: SD/DFPlayer on");
-}
-
-void switch_mux(int level)
-{
-    gpio_set_level(MUX_PIN, level);
-    ESP_LOGI(TAG, "Mux: SD lines -> %s", level == MUX_ESP32 ? "ESP32" : "DFPlayer");
-    vTaskDelay(pdMS_TO_TICKS(MUX_SETTLE_MS));
-    power_cycle();
-}
-
 void release_bus()
 {
     if (card)
@@ -213,17 +198,10 @@ SdOwner sd_share_owner()
     return owner;
 }
 
-esp_err_t sd_share_take_for_esp32()
+namespace
 {
-    SdLock lock(30000);
-    if (!lock) return ESP_ERR_TIMEOUT;
-    if (owner == SdOwner::ESP32 && card) return ESP_OK;
-
-    out_pin(SD_CS, 1);
-    switch_mux(MUX_ESP32);
-    owner = SdOwner::ESP32;
-    vTaskDelay(pdMS_TO_TICKS(SD_POWER_SETTLE_MS));
-
+bool init_bus()
+{
     spi_bus_config_t bus = {};
     bus.mosi_io_num = SD_MOSI;
     bus.miso_io_num = SD_MISO;
@@ -231,17 +209,22 @@ esp_err_t sd_share_take_for_esp32()
     bus.quadwp_io_num = -1;
     bus.quadhd_io_num = -1;
     bus.max_transfer_sz = 4096;
-    esp_err_t err = spi_bus_initialize(SD_HOST, &bus, SPI_DMA_CH_AUTO);
+    // Called from the upload worker on core 1: the SPI interrupt is allocated there too.
+    const esp_err_t err = spi_bus_initialize(SD_HOST, &bus, SPI_DMA_CH_AUTO);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
     {
         ESP_LOGE(TAG, "SPI bus init failed: %s", esp_err_to_name(err));
-        return err;
+        return false;
     }
     bus_ready = true;
     // The card lines run through the relay mux: weak pull-ups keep DO/DI/CS defined while the card
     // is idle (the SD spec wants pull-ups on these lines; the sketch's Arduino SD library sets them too).
     for (gpio_num_t p : {SD_MISO, SD_MOSI, SD_CS}) gpio_pullup_en(p);
+    return true;
+}
 
+esp_err_t mount_once(int attempt)
+{
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = SD_HOST;
     host.max_freq_khz = 1000;  // the sketch mounts at 1 MHz; the relay mux adds capacitance
@@ -254,33 +237,118 @@ esp_err_t sd_share_take_for_esp32()
     mount.max_files = 3;
     mount.allocation_unit_size = 16 * 1024;
 
-    for (int attempt = 1; attempt <= MOUNT_ATTEMPTS; ++attempt)
+    const esp_err_t err = esp_vfs_fat_sdspi_mount(SD_SHARE_MOUNT, &host, &slot, &mount, &card);
+    if (err == ESP_OK)
     {
-        err = esp_vfs_fat_sdspi_mount(SD_SHARE_MOUNT, &host, &slot, &mount, &card);
-        if (err == ESP_OK)
-        {
-            ESP_LOGI(TAG, "SD card mounted (attempt %d): %s, %llu MB", attempt, card->cid.name,
-                     static_cast<unsigned long long>(card->csd.capacity) * card->csd.sector_size / (1024ULL * 1024ULL));
-            io_card = card;
-            io_dead = false;
-            const BYTE pdrv = ff_diskio_get_pdrv_card(card);
-            if (pdrv != 0xFF) ff_diskio_register(pdrv, &RETRY_IO);
-            mkdir(MP3_DIR, 0775);
-            return ESP_OK;
-        }
-        ESP_LOGW(TAG, "SD mount attempt %d of %d failed: %s", attempt, MOUNT_ATTEMPTS, esp_err_to_name(err));
-        card = nullptr;
-        vTaskDelay(pdMS_TO_TICKS(200));
+        ESP_LOGI(TAG, "SD card mounted (attempt %d): %s, %llu MB", attempt, card->cid.name,
+                 static_cast<unsigned long long>(card->csd.capacity) * card->csd.sector_size / (1024ULL * 1024ULL));
+        io_card = card;
+        io_dead = false;
+        const BYTE pdrv = ff_diskio_get_pdrv_card(card);
+        if (pdrv != 0xFF) ff_diskio_register(pdrv, &RETRY_IO);
+        mkdir(MP3_DIR, 0775);
+        return ESP_OK;
     }
+    ESP_LOGW(TAG, "SD mount attempt %d of %d failed: %s", attempt, MOUNT_ATTEMPTS, esp_err_to_name(err));
+    card = nullptr;
     return err;
+}
+
+enum class Step : uint8_t { IDLE, MUX_SETTLE, POWER_OFF, POWER_SETTLE, MOUNT_RETRY };
+struct
+{
+    Step step = Step::IDLE;
+    SdOwner to = SdOwner::DFPLAYER;
+    uint64_t due_ms = 0;
+    int attempt = 0;
+    bool locked = false;
+} ho;
+
+SdHandover finish(SdHandover result)
+{
+    ho.step = Step::IDLE;
+    if (ho.locked) sd_share_unlock();
+    ho.locked = false;
+    return result;
+}
+
+uint64_t now_ms_local()
+{
+    return static_cast<uint64_t>(esp_timer_get_time() / 1000);
+}
+} // namespace
+
+void sd_share_handover_begin(SdOwner to, uint64_t now_ms)
+{
+    if (!ho.locked) ho.locked = sd_share_lock(30000);   // a running write finishes first
+    ho.to = to;
+    ho.attempt = 0;
+    if (to == SdOwner::ESP32) out_pin(SD_CS, 1);
+    else release_bus();   // unmount and free the SPI bus before the lines go to the DFPlayer
+    gpio_set_level(MUX_PIN, to == SdOwner::ESP32 ? MUX_ESP32 : MUX_DFPLAYER);
+    ESP_LOGI(TAG, "Mux: SD lines -> %s (power reset in %u ms)", to == SdOwner::ESP32 ? "ESP32" : "DFPlayer",
+             static_cast<unsigned>(MUX_SETTLE_MS));
+    ho.step = Step::MUX_SETTLE;
+    ho.due_ms = now_ms + MUX_SETTLE_MS;
+}
+
+SdHandover sd_share_handover_poll(uint64_t now_ms)
+{
+    if (ho.step == Step::IDLE) return SdHandover::DONE;
+    if (now_ms < ho.due_ms) return SdHandover::BUSY;
+    switch (ho.step)
+    {
+        case Step::MUX_SETTLE:
+            gpio_set_level(POWER_PIN, POWER_OFF);
+            ESP_LOGI(TAG, "Power reset: SD/DFPlayer off for %u ms", static_cast<unsigned>(POWER_OFF_MS));
+            ho.step = Step::POWER_OFF;
+            ho.due_ms = now_ms + POWER_OFF_MS;
+            return SdHandover::BUSY;
+
+        case Step::POWER_OFF:
+            gpio_set_level(POWER_PIN, POWER_ON);
+            owner = ho.to;
+            ESP_LOGI(TAG, "Power reset: SD/DFPlayer on (%s in %u ms)",
+                     ho.to == SdOwner::ESP32 ? "mount" : "DFPlayer start", static_cast<unsigned>(SD_POWER_SETTLE_MS));
+            ho.step = Step::POWER_SETTLE;
+            ho.due_ms = now_ms + SD_POWER_SETTLE_MS;
+            return SdHandover::BUSY;
+
+        case Step::POWER_SETTLE:
+            if (ho.to == SdOwner::DFPLAYER) return finish(SdHandover::DONE);
+            if (!init_bus()) return finish(SdHandover::FAILED);
+            [[fallthrough]];
+
+        case Step::MOUNT_RETRY:
+            if (mount_once(++ho.attempt) == ESP_OK) return finish(SdHandover::DONE);
+            if (ho.attempt >= MOUNT_ATTEMPTS) return finish(SdHandover::FAILED);
+            ho.step = Step::MOUNT_RETRY;
+            ho.due_ms = now_ms + MOUNT_RETRY_MS;
+            return SdHandover::BUSY;
+
+        case Step::IDLE:
+            break;
+    }
+    return SdHandover::DONE;
+}
+
+/* Blocking forms of the same sequence (not used by the upload worker, which polls). */
+esp_err_t sd_share_take_for_esp32()
+{
+    SdLock lock(30000);
+    if (!lock) return ESP_ERR_TIMEOUT;
+    if (owner == SdOwner::ESP32 && card) return ESP_OK;
+    sd_share_handover_begin(SdOwner::ESP32, now_ms_local());
+    SdHandover r;
+    while ((r = sd_share_handover_poll(now_ms_local())) == SdHandover::BUSY) vTaskDelay(pdMS_TO_TICKS(10));
+    return r == SdHandover::DONE ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t sd_share_return_to_dfplayer()
 {
-    SdLock lock(30000);   // waits for a running write; the hand-back must happen even if it times out
-    release_bus();
-    switch_mux(MUX_DFPLAYER);
-    owner = SdOwner::DFPLAYER;
+    SdLock lock(30000);
+    sd_share_handover_begin(SdOwner::DFPLAYER, now_ms_local());
+    while (sd_share_handover_poll(now_ms_local()) == SdHandover::BUSY) vTaskDelay(pdMS_TO_TICKS(10));
     return ESP_OK;
 }
 

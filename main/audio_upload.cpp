@@ -61,12 +61,13 @@ enum class CardOp : uint8_t { NONE, SUSPEND_AUDIO, DONE };
  * (mux, power cycle, SPI mount), file writes, deletes and track scans.
  * Core 0 keeps the main loop (display, buttons, reminders), Wi-Fi and BLE.
  */
-enum class State : uint8_t { IDLE, TAKING_CARD, STARTING_AP, READY, RECEIVING, STOPPING, RETURNING_CARD, SCANNING };
+enum class State : uint8_t { IDLE, SUSPENDING_AUDIO, TAKING_CARD, STARTING_AP, READY, RECEIVING, STOPPING, RETURNING_CARD, SCANNING };
 const char* state_name(State s)
 {
     switch (s)
     {
         case State::IDLE: return "IDLE";
+        case State::SUSPENDING_AUDIO: return "SUSPENDING_AUDIO";
         case State::TAKING_CARD: return "TAKING_CARD";
         case State::STARTING_AP: return "STARTING_AP";
         case State::READY: return "READY";
@@ -149,6 +150,13 @@ void set_state(State next)
 {
     const State prev = state.exchange(next);
     if (prev != next) ESP_LOGI(TAG, "State %s -> %s", state_name(prev), state_name(next));
+}
+
+/* For the web server: change the state only if the worker has not moved it on (e.g. to STOPPING). */
+void swap_state(State from, State to)
+{
+    State expected = from;
+    if (state.compare_exchange_strong(expected, to)) ESP_LOGI(TAG, "State %s -> %s", state_name(from), state_name(to));
 }
 
 /* ------------------------------------------------------------------ HTTP */
@@ -366,7 +374,7 @@ esp_err_t upload_handler(httpd_req_t* req)
     if (!receiving.compare_exchange_strong(expected, true))
         return send_text(req, "409 Conflict", "Another upload is in progress");
     set_status("AUDIO_UPLOAD_BUSY");
-    set_state(State::RECEIVING);
+    swap_state(State::READY, State::RECEIVING);
 
     Sink sink;
     auto fail = [&](const char* http_status, const char* reason, Sink* f, const char* tmp) {
@@ -379,7 +387,7 @@ esp_err_t upload_handler(httpd_req_t* req)
         char line[96];
         std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_ERROR:%s", reason);
         set_status(line);
-        set_state(State::READY);
+        swap_state(State::RECEIVING, State::READY);
         action_log_show_ota("Upload failed: send again", true);
         receiving.store(false);
         last_activity_ms.store(now_ms());
@@ -567,7 +575,7 @@ esp_err_t upload_handler(httpd_req_t* req)
     char shown[40];
     std::snprintf(shown, sizeof(shown), "Saved %s", label);
     action_log_show_ota(shown, true);
-    set_state(State::READY);
+    swap_state(State::RECEIVING, State::READY);
     receiving.store(false);
     last_activity_ms.store(now_ms());
     char reply[64];
@@ -659,56 +667,6 @@ void new_ap_credentials()
 
 /* ------------------------------------------------------------------ steps */
 
-/*
- * Card hand-over, on core 1 (this worker). Only stopping the audio player is
- * left to app_main's loop, where the audio manager lives; it takes about 0.1 s,
- * so the display keeps running. The mux, the power cycle, the SPI mount
- * (interrupts on core 1) and the DFPlayer reconnect all run here.
- */
-bool suspend_audio_in_main_loop()
-{
-    card_op.store(CardOp::SUSPEND_AUDIO);
-    for (int i = 0; i < 50; ++i)   // the main loop runs every 20 ms
-    {
-        if (card_op.load() == CardOp::DONE)
-        {
-            card_op.store(CardOp::NONE);
-            return true;
-        }
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
-    card_op.store(CardOp::NONE);
-    ESP_LOGW(TAG, "Main loop did not stop the audio player in 1 s; taking the card anyway");
-    dfplayer_set_card_available(false);
-    return false;
-}
-
-bool take_card()
-{
-    action_log_show_ota("Preparing SD card", true);
-    suspend_audio_in_main_loop();
-    if (sd_share_take_for_esp32() == ESP_OK) return true;
-    sd_share_return_to_dfplayer();
-    audio_manager_resume_after_sd();
-    return false;
-}
-
-void give_card_back()
-{
-    sd_share_return_to_dfplayer();
-    audio_manager_resume_after_sd();
-}
-
-/* Main loop side: stop the player (about 0.1 s). */
-void service_card_op()
-{
-    if (card_op.load() == CardOp::SUSPEND_AUDIO)
-    {
-        audio_manager_suspend_for_sd();
-        card_op.store(CardOp::DONE);
-    }
-}
-
 void new_token()
 {
     uint8_t b[16];
@@ -716,16 +674,31 @@ void new_token()
     for (size_t i = 0; i < sizeof(b); ++i) std::snprintf(token + i * 2, 3, "%02x", b[i]);
 }
 
-bool home_ip(char* out, size_t n)
-{
-    esp_netif_t* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    esp_netif_ip_info_t info = {};
-    if (!sta || esp_netif_get_ip_info(sta, &info) != ESP_OK || info.ip.addr == 0) return false;
-    std::snprintf(out, n, IPSTR, IP2STR(&info.ip));
-    return true;
-}
 
-/* Ends a start that failed or a finished session: frees Wi-Fi and the display for OTA. */
+/*
+ * The worker's step machine. Each step starts when its millisecond deadline
+ * (esp_timer) is reached; the worker wakes every 20 ms while a step is due
+ * and never runs two hand-over steps back to back:
+ *
+ *   START: SUSPENDING_AUDIO (main loop stops the player)
+ *          -> TAKING_CARD: mux -> 500 ms -> supply off 1000 ms -> on -> 500 ms -> mount (5 tries, 500 ms apart)
+ *          -> 500 ms -> STARTING_AP: access point, then the web server -> READY
+ *   STOP:  STOPPING (a file being received finishes) -> server and AP off -> 500 ms
+ *          -> RETURNING_CARD: mux -> 500 ms -> supply off 1000 ms -> on -> 500 ms -> DFPlayer reconnect -> IDLE
+ *   LIST:  SCANNING: the same take, read /mp3, the same return.
+ */
+constexpr uint32_t STEP_GAP_MS = 500;          // between mount and access point, and between AP off and card return
+constexpr uint32_t SUSPEND_TIMEOUT_MS = 1000;   // main loop answers within 20 ms normally
+constexpr uint32_t STOP_WAIT_MS = 30000;        // a file being received may finish
+
+bool scan_only = false;          // this card visit is a track scan, not an upload session
+bool start_after_scan = false;   // AUDIO:UPLOAD_START arrived during a scan
+bool stop_requested = false;     // AUDIO:UPLOAD_STOP arrived before READY
+uint64_t step_due_ms = 0;
+uint64_t stop_deadline_ms = 0;
+char end_status[96] = "";        // status line once the card is back with the DFPlayer
+char end_display[40] = "";
+
 void end_session()
 {
     active.store(false);
@@ -733,121 +706,188 @@ void end_session()
     transfer_release(TransferOwner::AUDIO);
 }
 
-void do_start()
+/* Starts giving the card back; `status` and `display` are shown when it is done. */
+void begin_return(uint64_t now, const char* status, const char* display)
 {
-    if (active.load()) return;
+    std::snprintf(end_status, sizeof(end_status), "%s", status);
+    std::snprintf(end_display, sizeof(end_display), "%s", display);
+    action_log_show_ota("Returning SD card", true);
+    set_state(State::RETURNING_CARD);
+    sd_share_handover_begin(SdOwner::DFPLAYER, now);
+}
+
+void begin_start(uint64_t now)
+{
     // OTA is priority 1: no audio upload while it runs, and none can start until it ends.
     if (ota_manager_is_busy() || !transfer_claim(TransferOwner::AUDIO))
     {
         set_status("AUDIO_UPLOAD_ERROR:OTA_BUSY");
         return;
     }
+    scan_only = false;
+    stop_requested = false;
     set_status("AUDIO_UPLOAD_STARTED");
     active.store(true);
-    action_log_show_ota("Preparing audio upload", true);
     new_token();
-
-    // 1) SD card first: mux to the ESP32, power cycle, mount. No card, no access point.
-    set_state(State::TAKING_CARD);
-    if (!take_card())
-    {
-        end_session();
-        set_status("AUDIO_UPLOAD_ERROR:SD_MOUNT");
-        action_log_show_ota_result("SD card not found", 3500);
-        return;
-    }
-    refresh_cache();
-
-    // 2) The board's own access point (the phone joins it).
-    set_state(State::STARTING_AP);
-    const char* ip = "192.168.4.1";
-    home_mode = false;
-    new_ap_credentials();
-    action_log_show_ota("Starting Wi-Fi", true);
-    if (!start_ap())
-    {
-        stop_ap();
-        give_card_back();
-        end_session();
-        set_status("AUDIO_UPLOAD_ERROR:WIFI_AP");
-        action_log_show_ota_result("Wi-Fi start failed", 3500);
-        return;
-    }
-
-    // 3) HTTP server on port 80.
-    if (!start_server())
-    {
-        stop_ap();
-        give_card_back();
-        end_session();
-        set_status("AUDIO_UPLOAD_ERROR:SERVER");
-        action_log_show_ota_result("Upload server failed", 3500);
-        return;
-    }
-    last_activity_ms.store(now_ms());
-    char line[160];
-    std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_READY mode=ap ssid=%s pass=%s ip=%s port=80 token=%s", ap_ssid,
-                  ap_password, ip, token);
-    set_state(State::READY);
-    set_status(line);
-    action_log_show_ota("Ready: send audio from the app", true);
+    action_log_show_ota("Preparing SD card", true);
+    set_state(State::SUSPENDING_AUDIO);
+    card_op.store(CardOp::SUSPEND_AUDIO);
+    step_due_ms = now + SUSPEND_TIMEOUT_MS;
 }
 
-void do_stop(const char* why)
+void begin_scan(uint64_t now)
 {
-    if (!active.load()) return;
-    set_status("AUDIO_UPLOAD_STOPPING");
-    action_log_show_ota("Finishing audio upload", true);
-    // Let a running upload finish (the handler ends on its own within the receive timeout).
-    for (int i = 0; i < 300 && receiving.load(); ++i) vTaskDelay(pdMS_TO_TICKS(100));
-    if (server) httpd_stop(server);
-    server = nullptr;
-    token[0] = '\0';
-    stop_ap();   // as after OTA: Wi-Fi is only up while needed
-    ap_password[0] = '\0';
-    home_mode = false;
-    set_state(State::STOPPING);
-    if (sd_share_owner() == SdOwner::ESP32) refresh_cache();
-    set_state(State::RETURNING_CARD);
-    action_log_show_ota("Returning SD card", true);
-    give_card_back();
-    end_session();
-    set_status("AUDIO_UPLOAD_STOPPED");
-    action_log_show_ota_result("Audio upload finished", 2500);
-    ESP_LOGI(TAG, "Upload mode ended (%s)", why);
-}
-
-void do_list()
-{
-    // Idle: borrow the card for a moment to read /mp3, then give it back. Not during OTA.
-    if (!transfer_claim(TransferOwner::AUDIO))
+    if (!transfer_claim(TransferOwner::AUDIO))   // not during OTA
     {
         set_status("AUDIO_UPLOAD_ERROR:OTA_BUSY");
         return;
     }
+    scan_only = true;
     set_status("AUDIO_TRACKS_SCANNING");
-    set_state(State::SCANNING);
     action_log_show_ota("Reading track list", true);
-    if (!take_card())
-    {
-        set_state(State::IDLE);
-        transfer_release(TransferOwner::AUDIO);
-        action_log_show_ota_result("SD card not found", 2500);
-        // An upload start that arrived during this scan reports its own result: an SD_MOUNT here would
-        // reach the app after its AUDIO_UPLOAD_STARTED and look like the upload failed before it ran.
-        if (request.load() == Request::START) ESP_LOGW(TAG, "Track scan: SD card not mounted (upload start pending)");
-        else set_status("AUDIO_UPLOAD_ERROR:SD_MOUNT");
-        return;
-    }
-    refresh_cache();
-    give_card_back();
-    set_state(State::IDLE);
-    transfer_release(TransferOwner::AUDIO);
-    action_log_show_ota_result("Track list ready", 1500);
-    char line[96];
-    std::snprintf(line, sizeof(line), "TRACKS_READY count=%u", static_cast<unsigned>(std::count(track_cache, track_cache + std::strlen(track_cache), ',') + (track_cache[0] ? 1 : 0)));
-    set_status(line);
+    set_state(State::SUSPENDING_AUDIO);
+    card_op.store(CardOp::SUSPEND_AUDIO);
+    step_due_ms = now + SUSPEND_TIMEOUT_MS;
 }
+
+void begin_stop(uint64_t now, const char* why)
+{
+    ESP_LOGI(TAG, "Stopping upload mode (%s)", why);
+    set_status("AUDIO_UPLOAD_STOPPING");
+    action_log_show_ota("Finishing audio upload", true);
+    set_state(State::STOPPING);
+    stop_deadline_ms = now + STOP_WAIT_MS;
+    step_due_ms = 0;
+}
+
+/* One pass of the step machine. */
+void tick(uint64_t now)
+{
+    switch (state.load())
+    {
+        case State::IDLE:
+        case State::RECEIVING:   // the web server moves RECEIVING back to READY
+            return;
+
+        case State::SUSPENDING_AUDIO:
+            if (card_op.load() != CardOp::DONE && now < step_due_ms) return;
+            if (card_op.load() != CardOp::DONE)
+            {
+                ESP_LOGW(TAG, "Main loop did not stop the audio player in %u ms; taking the card anyway",
+                         static_cast<unsigned>(SUSPEND_TIMEOUT_MS));
+                dfplayer_set_card_available(false);
+            }
+            card_op.store(CardOp::NONE);
+            set_state(scan_only ? State::SCANNING : State::TAKING_CARD);
+            sd_share_handover_begin(SdOwner::ESP32, now);
+            return;
+
+        case State::TAKING_CARD:
+        case State::SCANNING:
+        {
+            const SdHandover r = sd_share_handover_poll(now);
+            if (r == SdHandover::BUSY) return;
+            if (r == SdHandover::FAILED)
+            {
+                // An upload start that arrived during a scan reports its own result.
+                const bool quiet = scan_only && start_after_scan;
+                begin_return(now, quiet ? "" : "AUDIO_UPLOAD_ERROR:SD_MOUNT", "SD card not found");
+                return;
+            }
+            refresh_cache();
+            if (scan_only)
+            {
+                char line[96];
+                std::snprintf(line, sizeof(line), "TRACKS_READY count=%u",
+                              static_cast<unsigned>(std::count(track_cache, track_cache + std::strlen(track_cache), ',') +
+                                                    (track_cache[0] ? 1 : 0)));
+                begin_return(now, line, "Track list ready");
+                return;
+            }
+            // Mounted: the access point starts one step later, not in the same breath.
+            set_state(State::STARTING_AP);
+            action_log_show_ota("Starting Wi-Fi", true);
+            step_due_ms = now + STEP_GAP_MS;
+            return;
+        }
+
+        case State::STARTING_AP:
+        {
+            if (now < step_due_ms) return;
+            new_ap_credentials();
+            if (!start_ap())
+            {
+                stop_ap();
+                begin_return(now, "AUDIO_UPLOAD_ERROR:WIFI_AP", "Wi-Fi start failed");
+                return;
+            }
+            if (!start_server())
+            {
+                stop_ap();
+                begin_return(now, "AUDIO_UPLOAD_ERROR:SERVER", "Upload server failed");
+                return;
+            }
+            last_activity_ms.store(now);
+            char line[160];
+            std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_READY mode=ap ssid=%s pass=%s ip=192.168.4.1 port=80 token=%s",
+                          ap_ssid, ap_password, token);
+            set_state(State::READY);
+            set_status(line);
+            action_log_show_ota("Ready: send audio from the app", true);
+            if (stop_requested) begin_stop(now, "app request during start");
+            return;
+        }
+
+        case State::READY:
+            if (!receiving.load() && now - last_activity_ms.load() >= IDLE_TIMEOUT_MS)
+                begin_stop(now, "2 min without an upload");
+            return;
+
+        case State::STOPPING:
+            if (step_due_ms == 0)
+            {
+                // Let a running upload finish (its handler ends within the receive timeout).
+                if (receiving.load() && now < stop_deadline_ms) return;
+                if (server) httpd_stop(server);
+                server = nullptr;
+                token[0] = '\0';
+                stop_ap();   // Wi-Fi is only up while needed
+                ap_password[0] = '\0';
+                if (sd_share_owner() == SdOwner::ESP32) refresh_cache();
+                step_due_ms = now + STEP_GAP_MS;
+                return;
+            }
+            if (now < step_due_ms) return;
+            begin_return(now, "AUDIO_UPLOAD_STOPPED", "Audio upload finished");
+            return;
+
+        case State::RETURNING_CARD:
+        {
+            if (sd_share_handover_poll(now) == SdHandover::BUSY) return;
+            audio_manager_resume_after_sd();   // DFPlayer reconnect (waits for its power-on frame, up to 5 s)
+            const bool was_scan = scan_only;
+            scan_only = false;
+            if (was_scan)
+            {
+                set_state(State::IDLE);
+                transfer_release(TransferOwner::AUDIO);
+            }
+            else
+            {
+                end_session();
+            }
+            if (end_status[0]) set_status(end_status);
+            action_log_show_ota_result(end_display, 2500);
+            if (start_after_scan)
+            {
+                start_after_scan = false;
+                begin_start(now_ms());
+            }
+            return;
+        }
+    }
+}
+
 /* Deletes /mp3/NNNN.mp3; runs on core 1 (worker or web server). 0 ok, 1 not found, 3 not possible now. */
 int delete_on_core1(int n)
 {
@@ -873,15 +913,30 @@ void worker_task(void*)
 {
     while (true)
     {
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+        const State st = state.load();
+        const bool stepping = st != State::IDLE && st != State::READY && st != State::RECEIVING;
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(stepping ? 20 : 500));
+        const uint64_t now = now_ms();
+
         const Request r = request.exchange(Request::NONE);
-        if (r == Request::START) do_start();
-        else if (r == Request::STOP) do_stop("app request");
-        else if (r == Request::LIST && !active.load()) do_list();
+        if (r == Request::START)
+        {
+            if (state.load() == State::IDLE) begin_start(now);
+            else if (scan_only) start_after_scan = true;   // after the running scan
+        }
+        else if (r == Request::STOP && active.load())
+        {
+            const State s = state.load();
+            if (s == State::READY || s == State::RECEIVING) begin_stop(now, "app request");
+            else if (s != State::STOPPING && s != State::RETURNING_CARD) stop_requested = true;
+        }
+        else if (r == Request::LIST && state.load() == State::IDLE)
+        {
+            begin_scan(now);
+        }
         if (const int d = delete_request.exchange(0)) delete_result.store(delete_on_core1(d));
 
-        if (active.load() && !receiving.load() && now_ms() - last_activity_ms.load() >= IDLE_TIMEOUT_MS)
-            do_stop("2 min without an upload");
+        tick(now);
     }
 }
 
@@ -944,9 +999,14 @@ bool audio_upload_is_busy()
     return state.load() != State::IDLE;
 }
 
+/* Main loop side (core 0): only stops the audio player before the card leaves it (about 0.1 s). */
 void audio_upload_service()
 {
-    service_card_op();
+    if (card_op.load() == CardOp::SUSPEND_AUDIO)
+    {
+        audio_manager_suspend_for_sd();
+        card_op.store(CardOp::DONE);
+    }
 }
 
 void audio_upload_get_status(char* out, size_t out_size)
