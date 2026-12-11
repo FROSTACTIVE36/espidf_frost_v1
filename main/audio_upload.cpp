@@ -57,18 +57,18 @@ enum class CardOp : uint8_t { NONE, SUSPEND_AUDIO, DONE };
 
 /*
  * Upload state machine. Everything here runs in the upload worker and the
- * upload web server, both pinned to core 1: Wi-Fi join, the card hand-over
+ * upload web server, both pinned to core 1: the card hand-over
  * (mux, power cycle, SPI mount), file writes, deletes and track scans.
  * Core 0 keeps the main loop (display, buttons, reminders), Wi-Fi and BLE.
  */
-enum class State : uint8_t { IDLE, CONNECTING, TAKING_CARD, READY, RECEIVING, STOPPING, RETURNING_CARD, SCANNING };
+enum class State : uint8_t { IDLE, TAKING_CARD, STARTING_AP, READY, RECEIVING, STOPPING, RETURNING_CARD, SCANNING };
 const char* state_name(State s)
 {
     switch (s)
     {
         case State::IDLE: return "IDLE";
-        case State::CONNECTING: return "CONNECTING";
         case State::TAKING_CARD: return "TAKING_CARD";
+        case State::STARTING_AP: return "STARTING_AP";
         case State::READY: return "READY";
         case State::RECEIVING: return "RECEIVING";
         case State::STOPPING: return "STOPPING";
@@ -744,29 +744,13 @@ void do_start()
     }
     set_status("AUDIO_UPLOAD_STARTED");
     active.store(true);
-    set_state(State::CONNECTING);
     action_log_show_ota("Preparing audio upload", true);
     new_token();
 
-    // 1) Network: the board's own access point (the phone joins it).
-    const char* ip = "192.168.4.1";
-    home_mode = false;
-    new_ap_credentials();
-    action_log_show_ota("Starting Wi-Fi", true);
-    if (!start_ap())
-    {
-        stop_ap();
-        end_session();
-        set_status("AUDIO_UPLOAD_ERROR:WIFI_AP");
-        action_log_show_ota_result("Wi-Fi start failed", 3500);
-        return;
-    }
-
-    // 2) Card to the ESP32.
+    // 1) SD card first: mux to the ESP32, power cycle, mount. No card, no access point.
     set_state(State::TAKING_CARD);
     if (!take_card())
     {
-        stop_ap();
         end_session();
         set_status("AUDIO_UPLOAD_ERROR:SD_MOUNT");
         action_log_show_ota_result("SD card not found", 3500);
@@ -774,7 +758,23 @@ void do_start()
     }
     refresh_cache();
 
-    // 3) HTTP server.
+    // 2) The board's own access point (the phone joins it).
+    set_state(State::STARTING_AP);
+    const char* ip = "192.168.4.1";
+    home_mode = false;
+    new_ap_credentials();
+    action_log_show_ota("Starting Wi-Fi", true);
+    if (!start_ap())
+    {
+        stop_ap();
+        give_card_back();
+        end_session();
+        set_status("AUDIO_UPLOAD_ERROR:WIFI_AP");
+        action_log_show_ota_result("Wi-Fi start failed", 3500);
+        return;
+    }
+
+    // 3) HTTP server on port 80.
     if (!start_server())
     {
         stop_ap();

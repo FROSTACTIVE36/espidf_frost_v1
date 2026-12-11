@@ -1035,17 +1035,13 @@ static bool process_ble_command(
     }
 
     /*
-     * Audio upload (shared SD card, audio_upload.hpp): access point only. The board starts
-     * FROST_Audio_XXXX with a new password, replies AUDIO_UPLOAD_READY mode=ap ssid=.. pass=..
-     * ip=192.168.4.1 port=80 token=..; the app joins it, POSTs NNNN.mp3 files to
-     * http://192.168.4.1/upload and polls AUDIO:UPLOAD_STATUS for AUDIO_UPLOAD_OK:NNNN.mp3.
+     * Audio upload (shared SD card, audio_upload.hpp). AUDIO:UPLOAD_START: the board moves
+     * the card to the ESP32 (mux, power cycle, mount), then starts its access point
+     * FROST_Audio_XXXX with a new password. The app polls AUDIO:UPLOAD_STATUS until
+     * AUDIO_UPLOAD_READY mode=ap ssid=.. pass=.. ip=192.168.4.1 port=80 token=.., joins the
+     * network, POSTs NNNN.mp3 files to http://192.168.4.1/upload and ends with AUDIO:UPLOAD_STOP.
      */
-    if (strcmp(command, "AUDIO:UPLOAD_START:HOME") == 0)
-    {
-        set_ble_status("AUDIO_UPLOAD_ERROR:HOME_NOT_SUPPORTED");
-        return false;
-    }
-    if (strcmp(command, "AUDIO:UPLOAD_START") == 0 || strcmp(command, "AUDIO:UPLOAD_START:AP") == 0)
+    if (strcmp(command, "AUDIO:UPLOAD_START") == 0)
     {
         const bool queued = audio_upload_request_start(AudioUploadMode::ACCESS_POINT);
         set_ble_status(queued ? "AUDIO_UPLOAD_STARTED" : "AUDIO_UPLOAD_ERROR:BUSY");

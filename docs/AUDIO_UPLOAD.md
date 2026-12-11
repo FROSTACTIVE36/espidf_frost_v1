@@ -41,9 +41,7 @@ Status replies are read from the status characteristic (the app polls, as with O
 | Command | Reply |
 |---|---|
 | `AUDIO:GET_DEVICE_ID` | `DEVICE_ID:3C0F02D80F12` (BLE MAC) |
-| `AUDIO:UPLOAD_START` | `AUDIO_UPLOAD_STARTED`, then (poll) `AUDIO_UPLOAD_READY …` (below). Starts the device's own access point `FROST_Audio_XXXX`; the phone joins it. |
-| `AUDIO:UPLOAD_START:AP` | Same as `AUDIO:UPLOAD_START` (kept for older apps). |
-| `AUDIO:UPLOAD_START:HOME` | `AUDIO_UPLOAD_ERROR:HOME_NOT_SUPPORTED`: uploads over the home Wi-Fi were removed on 2026-12-11. |
+| `AUDIO:UPLOAD_START` | `AUDIO_UPLOAD_STARTED`. The device moves the card to the ESP32 (mux, power cycle, mount); if it mounts, it starts its access point `FROST_Audio_XXXX` and the web server. Poll `AUDIO:UPLOAD_STATUS` for `AUDIO_UPLOAD_READY …` (network name, password, IP, port, token) or `AUDIO_UPLOAD_ERROR:SD_MOUNT`. |
 | `AUDIO:UPLOAD_STATUS` | current state (below) |
 | `AUDIO:UPLOAD_STOP` | `AUDIO_UPLOAD_STOPPING`, then `AUDIO_UPLOAD_STOPPED` |
 | `AUDIO:LIST_TRACKS[:first]` | `TRACKS:1,2,7,1000` (numbers ≥ first; use `:1000` for user audio). Ends in `,+` when cut at 512 bytes: ask again from the last number + 1. When idle and not known yet: `AUDIO_TRACKS_SCANNING`, poll status for `TRACKS_READY count=N`, then ask again. |
@@ -67,8 +65,8 @@ the network after `AUDIO:UPLOAD_STOP`.
 
 States: `AUDIO_UPLOAD_IDLE`, `AUDIO_UPLOAD_STARTED`, `AUDIO_UPLOAD_READY …`,
 `AUDIO_UPLOAD_BUSY` (receiving), `AUDIO_UPLOAD_OK:1042.mp3`, `AUDIO_UPLOAD_STOPPING`,
-`AUDIO_UPLOAD_STOPPED`, `AUDIO_UPLOAD_ERROR:<reason>` (`HOME_NOT_SUPPORTED`,
-`SD_MOUNT`, `WIFI_AP`, `SERVER`, `OTA_BUSY`, `BAD_NAME …`, `NOT_MP3`, `SD_WRITE`,
+`AUDIO_UPLOAD_STOPPED`, `AUDIO_UPLOAD_ERROR:<reason>` (`SD_MOUNT`,
+, `WIFI_AP`, `SERVER`, `OTA_BUSY`, `BAD_NAME …`, `NOT_MP3`, `SD_WRITE`,
 `FILE_SIZE`, `INCOMPLETE`, …).
 
 ## HTTP
@@ -146,7 +144,7 @@ The firmware logs one line per HTTP request (the token itself is never logged):
 ## Firmware structure (2026-12-11)
 
 - **Core 1:** the upload worker task (`audio_upload`) and the upload web server run the
-  state machine IDLE → CONNECTING → TAKING_CARD → READY ⇄ RECEIVING → STOPPING →
+  state machine IDLE → TAKING_CARD → STARTING_AP → READY ⇄ RECEIVING → STOPPING →
   RETURNING_CARD → IDLE (SCANNING for a track scan): access point, card hand-over (mux,
   power cycle, SPI mount, DFPlayer reconnect), file writes, deletes and track scans.
   App_main's loop (core 0) only stops the audio player before the card leaves it.
