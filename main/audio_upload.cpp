@@ -17,9 +17,11 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "esp_mac.h"
 #include "lwip/sockets.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 
 #include "action_log.hpp"
 #include "audio_manager.hpp"
@@ -27,22 +29,55 @@
 #include "ota_manager.hpp"
 #include "wifi_manager.hpp"
 #include "sd_share.hpp"
+#include "transfer_arbiter.hpp"
 
 namespace
 {
 const char* TAG = "AUDIO_UPLOAD";
 
-constexpr const char* AP_SSID = "FROST_Audio";
-constexpr const char* AP_PASSWORD = "12345678";   // as in the app developer spec
+/*
+ * Access point only (2026-12-11): the phone joins the board's own network, so the
+ * upload does not depend on the home router or on the phone being on the same LAN.
+ * SSID FROST_Audio_XXXX (last 4 hex digits of the BLE MAC), new random WPA2
+ * password every session; both go to the app in the READY line over BLE.
+ */
+constexpr const char* AP_SSID_PREFIX = "FROST_Audio_";
+constexpr size_t AP_PASSWORD_LEN = 8;
+char ap_ssid[24] = "FROST_Audio";
+char ap_password[AP_PASSWORD_LEN + 1] = "";
 constexpr uint8_t AP_CHANNEL = 6;
 constexpr uint64_t IDLE_TIMEOUT_MS = 120000;     // stop 2 minutes after the last upload / start
 constexpr size_t MAX_FILE_BYTES = 16U * 1024U * 1024U;
 constexpr size_t CHUNK = 4096;
 constexpr int USER_TRACK_MIN = 1000;              // 1..999 are the built-in tones and prompts
-constexpr unsigned HOME_CONNECT_MS = 20000;
 
 enum class Request : uint8_t { NONE, START, STOP, LIST };
-enum class CardOp : uint8_t { NONE, TAKE, GIVE, DONE_OK, DONE_FAIL };
+/* The only step left in app_main's loop: stop the audio player before the card leaves it (about 0.1 s). */
+enum class CardOp : uint8_t { NONE, SUSPEND_AUDIO, DONE };
+
+/*
+ * Upload state machine. Everything here runs in the upload worker and the
+ * upload web server, both pinned to core 1: Wi-Fi join, the card hand-over
+ * (mux, power cycle, SPI mount), file writes, deletes and track scans.
+ * Core 0 keeps the main loop (display, buttons, reminders), Wi-Fi and BLE.
+ */
+enum class State : uint8_t { IDLE, CONNECTING, TAKING_CARD, READY, RECEIVING, STOPPING, RETURNING_CARD, SCANNING };
+const char* state_name(State s)
+{
+    switch (s)
+    {
+        case State::IDLE: return "IDLE";
+        case State::CONNECTING: return "CONNECTING";
+        case State::TAKING_CARD: return "TAKING_CARD";
+        case State::READY: return "READY";
+        case State::RECEIVING: return "RECEIVING";
+        case State::STOPPING: return "STOPPING";
+        case State::RETURNING_CARD: return "RETURNING_CARD";
+        case State::SCANNING: return "SCANNING";
+    }
+    return "?";
+}
+std::atomic<State> state{State::IDLE};
 
 std::atomic<Request> request{Request::NONE};
 std::atomic<uint8_t> wanted_mode{0};               // AudioUploadMode
@@ -53,6 +88,8 @@ char token[33] = "";                               // per-session upload token
 std::atomic<bool> active{false};
 std::atomic<bool> receiving{false};
 std::atomic<uint64_t> last_activity_ms{0};
+std::atomic<int> delete_request{0};     // track to delete, set by BLE (core 0), done by the worker
+std::atomic<int> delete_result{-1};
 
 portMUX_TYPE status_lock = portMUX_INITIALIZER_UNLOCKED;
 char status_text[160] = "AUDIO_UPLOAD_IDLE";
@@ -60,22 +97,38 @@ constexpr size_t TRACK_CACHE_SIZE = 50000;   // up to 9999 numbers, comma separa
 char empty_cache[1] = "";
 char* track_cache = empty_cache;               // PSRAM buffer once allocated
 bool track_cache_valid = false;
+SemaphoreHandle_t cache_mutex = nullptr;       // track_cache: written on core 1, read by BLE on core 0
+StaticSemaphore_t cache_mutex_buf;
+
+bool lock_cache(uint32_t timeout_ms)
+{
+    if (!cache_mutex) cache_mutex = xSemaphoreCreateMutexStatic(&cache_mutex_buf);
+    return xSemaphoreTake(cache_mutex, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+}
+void unlock_cache() { xSemaphoreGive(cache_mutex); }
 
 httpd_handle_t server = nullptr;
 esp_netif_t* ap_netif = nullptr;
 
-/* Reads /mp3 of the mounted card into the track cache. */
+/* Reads /mp3 of the mounted card into the track cache (core 1 only: it reads the card). */
 void refresh_cache()
 {
+    if (!lock_cache(5000)) return;
     if (track_cache == empty_cache)
     {
         auto* p = static_cast<char*>(heap_caps_malloc(TRACK_CACHE_SIZE, MALLOC_CAP_SPIRAM));
-        if (!p) return;
-        p[0] = '\0';
-        track_cache = p;
+        if (p)
+        {
+            p[0] = '\0';
+            track_cache = p;
+        }
     }
-    sd_share_list_tracks(track_cache, TRACK_CACHE_SIZE);
-    track_cache_valid = true;
+    if (track_cache != empty_cache)
+    {
+        sd_share_list_tracks(track_cache, TRACK_CACHE_SIZE);
+        track_cache_valid = true;
+    }
+    unlock_cache();
 }
 
 uint64_t now_ms()
@@ -90,6 +143,12 @@ void set_status(const char* text)
     status_text[sizeof(status_text) - 1] = '\0';
     taskEXIT_CRITICAL(&status_lock);
     ESP_LOGI(TAG, "%s", text);
+}
+
+void set_state(State next)
+{
+    const State prev = state.exchange(next);
+    if (prev != next) ESP_LOGI(TAG, "State %s -> %s", state_name(prev), state_name(next));
 }
 
 /* ------------------------------------------------------------------ HTTP */
@@ -233,6 +292,7 @@ constexpr size_t STAGE_SIZE = 4096;
 constexpr size_t BATCH_SIZE = 256U * 1024U;
 uint8_t* stage = nullptr;
 uint8_t* batch = nullptr;
+char* recv_buf = nullptr;   // HTTP receive buffer, PSRAM
 
 struct Sink
 {
@@ -253,6 +313,8 @@ struct Sink
     }
     bool flush()
     {
+        SdLock lock(10000);
+        if (!lock) return false;
         bool ok = true;
         for (size_t off = 0; ok && off < used; off += STAGE_SIZE)
         {
@@ -304,14 +366,21 @@ esp_err_t upload_handler(httpd_req_t* req)
     if (!receiving.compare_exchange_strong(expected, true))
         return send_text(req, "409 Conflict", "Another upload is in progress");
     set_status("AUDIO_UPLOAD_BUSY");
+    set_state(State::RECEIVING);
 
     Sink sink;
     auto fail = [&](const char* http_status, const char* reason, Sink* f, const char* tmp) {
-        if (f && f->fd >= 0) { close(f->fd); f->fd = -1; }
-        if (tmp && tmp[0]) unlink(tmp);
+        if ((f && f->fd >= 0) || (tmp && tmp[0]))
+        {
+            SdLock lock(5000);
+            if (f && f->fd >= 0) { close(f->fd); f->fd = -1; }
+            if (tmp && tmp[0]) unlink(tmp);
+        }
         char line[96];
         std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_ERROR:%s", reason);
         set_status(line);
+        set_state(State::READY);
+        action_log_show_ota("Upload failed: send again", true);
         receiving.store(false);
         last_activity_ms.store(now_ms());
         return send_text(req, http_status, reason);
@@ -333,13 +402,16 @@ esp_err_t upload_handler(httpd_req_t* req)
     if (req->content_len == 0 || req->content_len > MAX_FILE_BYTES + 4096)
         return fail("413 Payload Too Large", "FILE_SIZE", nullptr, nullptr);
 
-    static char buf[CHUNK + 96];
+    // Receive buffer in PSRAM (allocated with the server): internal RAM is short while Wi-Fi and BLE run.
+    char* const buf = recv_buf;
+    constexpr size_t BUF_SIZE = CHUNK + 96;
+    if (!buf) return fail("500 Internal Server Error", "NO_MEMORY", nullptr, nullptr);
     size_t have = 0;
     size_t remaining = req->content_len;
 
     auto fill = [&]() -> bool {
         if (remaining == 0) return false;
-        const size_t room = sizeof(buf) - 1 - have;
+        const size_t room = BUF_SIZE - 1 - have;
         if (room == 0) return false;
         const int r = httpd_req_recv(req, buf + have, std::min(remaining, room));
         // A stalled client ends the upload (each wait is recv_wait_timeout = 15 s).
@@ -353,7 +425,7 @@ esp_err_t upload_handler(httpd_req_t* req)
     char* hdr_end = nullptr;
     while (!(hdr_end = static_cast<char*>(memmem(buf, have, "\r\n\r\n", 4))))
     {
-        if (have >= sizeof(buf) - 1 || !fill()) return fail("400 Bad Request", "NO_PART_HEADER", nullptr, nullptr);
+        if (have >= BUF_SIZE - 1 || !fill()) return fail("400 Bad Request", "NO_PART_HEADER", nullptr, nullptr);
     }
     *hdr_end = '\0';
     char name8[9] = {};
@@ -398,12 +470,16 @@ esp_err_t upload_handler(httpd_req_t* req)
     {
         char dir[16];
         std::snprintf(dir, sizeof(dir), "%s/%s", SD_SHARE_MOUNT, folder_dir);
+        SdLock lock(5000);
         mkdir(dir, 0775);
     }
     std::snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", final_path);
     ESP_LOGI(TAG, "Receiving %s (%u bytes in the request)", label, static_cast<unsigned>(req->content_len));
     if (!stage || !batch) return fail("500 Internal Server Error", "NO_MEMORY", nullptr, nullptr);
-    sink.fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    {
+        SdLock lock(5000);
+        if (lock) sink.fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    }
     if (sink.fd < 0) return fail("500 Internal Server Error", "SD_OPEN", nullptr, nullptr);
     Sink* f = &sink;
 
@@ -423,6 +499,8 @@ esp_err_t upload_handler(httpd_req_t* req)
 
     // 2) Body: write everything before "\r\n--boundary"; keep bl-1 bytes back in case it straddles chunks.
     size_t written = 0, last_progress = 0;
+    int shown_percent = -1;
+    action_log_show_transfer_progress("Receiving", 0);
     bool found = false;
     while (true)
     {
@@ -445,6 +523,12 @@ esp_err_t upload_handler(httpd_req_t* req)
         }
         if (!fill()) break;
         last_activity_ms.store(now_ms());
+        const int percent = static_cast<int>(std::min<uint64_t>(100, written * 100ULL / std::max<size_t>(1, req->content_len)));
+        if (percent != shown_percent)
+        {
+            shown_percent = percent;
+            action_log_show_transfer_progress("Receiving", percent);
+        }
         if (written / (512U * 1024U) != last_progress)
         {
             last_progress = written / (512U * 1024U);
@@ -466,14 +550,24 @@ esp_err_t upload_handler(httpd_req_t* req)
                  label, static_cast<unsigned>(written), static_cast<unsigned>(remaining), found ? "found" : "missing");
         return fail("400 Bad Request", "INCOMPLETE", f, tmp_path);
     }
-    if (!sink.close_file()) return fail("500 Internal Server Error", "SD_WRITE", nullptr, tmp_path);
-    if (!commit_file(tmp_path, final_path)) return fail("500 Internal Server Error", "SD_RENAME", nullptr, tmp_path);
+    bool closed = false, committed = false;
+    {
+        SdLock lock(5000);
+        closed = lock && sink.close_file();
+        committed = closed && commit_file(tmp_path, final_path);
+    }
+    if (!closed) return fail("500 Internal Server Error", "SD_WRITE", nullptr, tmp_path);
+    if (!committed) return fail("500 Internal Server Error", "SD_RENAME", nullptr, tmp_path);
 
     char line[96];
     std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_OK:%s bytes=%u", label, static_cast<unsigned>(written));
     set_status(line);
     ESP_LOGI(TAG, "Saved %s (%u bytes)", final_path, static_cast<unsigned>(written));
-    track_cache_valid = false;
+    refresh_cache();   // this task is on core 1: the BLE track list then needs no card access
+    char shown[40];
+    std::snprintf(shown, sizeof(shown), "Saved %s", label);
+    action_log_show_ota(shown, true);
+    set_state(State::READY);
     receiving.store(false);
     last_activity_ms.store(now_ms());
     char reply[64];
@@ -485,7 +579,8 @@ bool start_server()
 {
     if (!stage) stage = static_cast<uint8_t*>(heap_caps_aligned_alloc(4, STAGE_SIZE, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
     if (!batch) batch = static_cast<uint8_t*>(heap_caps_malloc(BATCH_SIZE, MALLOC_CAP_SPIRAM));
-    if (!stage || !batch) return false;
+    if (!recv_buf) recv_buf = static_cast<char*>(heap_caps_malloc(CHUNK + 96, MALLOC_CAP_SPIRAM));
+    if (!stage || !batch || !recv_buf) return false;
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.ctrl_port = 32790;   // OTA receive uses 8033
@@ -532,9 +627,9 @@ bool start_ap()
     esp_wifi_disconnect();
     if (esp_wifi_set_mode(WIFI_MODE_AP) != ESP_OK) return false;
     wifi_config_t cfg = {};
-    std::snprintf(reinterpret_cast<char*>(cfg.ap.ssid), sizeof(cfg.ap.ssid), "%s", AP_SSID);
-    std::snprintf(reinterpret_cast<char*>(cfg.ap.password), sizeof(cfg.ap.password), "%s", AP_PASSWORD);
-    cfg.ap.ssid_len = static_cast<uint8_t>(std::strlen(AP_SSID));
+    std::snprintf(reinterpret_cast<char*>(cfg.ap.ssid), sizeof(cfg.ap.ssid), "%s", ap_ssid);
+    std::snprintf(reinterpret_cast<char*>(cfg.ap.password), sizeof(cfg.ap.password), "%s", ap_password);
+    cfg.ap.ssid_len = static_cast<uint8_t>(std::strlen(ap_ssid));
     cfg.ap.channel = AP_CHANNEL;
     cfg.ap.max_connection = 2;
     cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
@@ -546,52 +641,71 @@ bool start_ap()
 
 void stop_ap()
 {
-    esp_wifi_set_mode(WIFI_MODE_STA);   // the Wi-Fi manager reconnects to the home network on its own
+    // Back to station mode, not connected: Wi-Fi is only up while needed (OTA joins the home network itself).
+    esp_wifi_set_mode(WIFI_MODE_STA);
+    esp_wifi_disconnect();
+}
+
+/* SSID from the BLE MAC (the app already knows it from AUDIO:GET_DEVICE_ID); a fresh password per session. */
+void new_ap_credentials()
+{
+    uint8_t mac[6] = {};
+    esp_read_mac(mac, ESP_MAC_BT);
+    std::snprintf(ap_ssid, sizeof(ap_ssid), "%s%02X%02X", AP_SSID_PREFIX, mac[4], mac[5]);
+    static const char alphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";   // no 0/o, 1/l/i
+    for (size_t i = 0; i < AP_PASSWORD_LEN; ++i) ap_password[i] = alphabet[esp_random() % (sizeof(alphabet) - 1)];
+    ap_password[AP_PASSWORD_LEN] = '\0';
 }
 
 /* ------------------------------------------------------------------ steps */
 
-/* Card hand-over runs in app_main's loop (audio_upload_service), where the audio manager lives. */
-bool run_card_op(CardOp op)
+/*
+ * Card hand-over, on core 1 (this worker). Only stopping the audio player is
+ * left to app_main's loop, where the audio manager lives; it takes about 0.1 s,
+ * so the display keeps running. The mux, the power cycle, the SPI mount
+ * (interrupts on core 1) and the DFPlayer reconnect all run here.
+ */
+bool suspend_audio_in_main_loop()
 {
-    card_op.store(op);
-    for (int i = 0; i < 300; ++i)   // a hand-over takes 2..7 s
+    card_op.store(CardOp::SUSPEND_AUDIO);
+    for (int i = 0; i < 50; ++i)   // the main loop runs every 20 ms
     {
-        const CardOp now = card_op.load();
-        if (now == CardOp::DONE_OK || now == CardOp::DONE_FAIL)
+        if (card_op.load() == CardOp::DONE)
         {
             card_op.store(CardOp::NONE);
-            return now == CardOp::DONE_OK;
+            return true;
         }
-        vTaskDelay(pdMS_TO_TICKS(100));
+        vTaskDelay(pdMS_TO_TICKS(20));
     }
-    ESP_LOGE(TAG, "Card hand-over timed out (main loop busy?)");
+    card_op.store(CardOp::NONE);
+    ESP_LOGW(TAG, "Main loop did not stop the audio player in 1 s; taking the card anyway");
+    dfplayer_set_card_available(false);
     return false;
 }
 
-bool take_card() { return run_card_op(CardOp::TAKE); }
-void give_card_back() { run_card_op(CardOp::GIVE); }
+bool take_card()
+{
+    action_log_show_ota("Preparing SD card", true);
+    suspend_audio_in_main_loop();
+    if (sd_share_take_for_esp32() == ESP_OK) return true;
+    sd_share_return_to_dfplayer();
+    audio_manager_resume_after_sd();
+    return false;
+}
 
-/* Main loop side of the hand-over. */
+void give_card_back()
+{
+    sd_share_return_to_dfplayer();
+    audio_manager_resume_after_sd();
+}
+
+/* Main loop side: stop the player (about 0.1 s). */
 void service_card_op()
 {
-    const CardOp op = card_op.load();
-    if (op == CardOp::TAKE)
+    if (card_op.load() == CardOp::SUSPEND_AUDIO)
     {
         audio_manager_suspend_for_sd();
-        bool ok = sd_share_take_for_esp32() == ESP_OK;
-        if (!ok)
-        {
-            sd_share_return_to_dfplayer();
-            audio_manager_resume_after_sd();
-        }
-        card_op.store(ok ? CardOp::DONE_OK : CardOp::DONE_FAIL);
-    }
-    else if (op == CardOp::GIVE)
-    {
-        sd_share_return_to_dfplayer();
-        audio_manager_resume_after_sd();
-        card_op.store(CardOp::DONE_OK);
+        card_op.store(CardOp::DONE);
     }
 }
 
@@ -611,51 +725,49 @@ bool home_ip(char* out, size_t n)
     return true;
 }
 
+/* Ends a start that failed or a finished session: frees Wi-Fi and the display for OTA. */
+void end_session()
+{
+    active.store(false);
+    set_state(State::IDLE);
+    transfer_release(TransferOwner::AUDIO);
+}
+
 void do_start()
 {
     if (active.load()) return;
-    if (ota_manager_is_busy())
+    // OTA is priority 1: no audio upload while it runs, and none can start until it ends.
+    if (ota_manager_is_busy() || !transfer_claim(TransferOwner::AUDIO))
     {
         set_status("AUDIO_UPLOAD_ERROR:OTA_BUSY");
         return;
     }
     set_status("AUDIO_UPLOAD_STARTED");
-    action_log_show_ota("Preparing audio upload", true);
     active.store(true);
+    set_state(State::CONNECTING);
+    action_log_show_ota("Preparing audio upload", true);
     new_token();
 
-    // 1) Network: the home Wi-Fi (same network as the phone), else the FROST_Audio access point.
-    const auto mode = static_cast<AudioUploadMode>(wanted_mode.load());
-    char ip[20] = "192.168.4.1";
+    // 1) Network: the board's own access point (the phone joins it).
+    const char* ip = "192.168.4.1";
     home_mode = false;
-    if (mode != AudioUploadMode::ACCESS_POINT && wifi_manager_has_credentials())
-    {
-        action_log_show_ota("WiFi connecting...", true);
-        home_mode = wifi_manager_connect(HOME_CONNECT_MS) && home_ip(ip, sizeof(ip));
-        if (!home_mode) ESP_LOGW(TAG, "Home Wi-Fi not reachable");
-    }
-    if (!home_mode && mode == AudioUploadMode::HOME)
-    {
-        active.store(false);
-        set_status(wifi_manager_has_credentials() ? "AUDIO_UPLOAD_ERROR:HOME_WIFI" : "AUDIO_UPLOAD_ERROR:NO_WIFI_CREDENTIALS");
-        action_log_show_ota_result("Wi-Fi not connected", 3500);
-        return;
-    }
-    if (!home_mode && !start_ap())
+    new_ap_credentials();
+    action_log_show_ota("Starting Wi-Fi", true);
+    if (!start_ap())
     {
         stop_ap();
-        active.store(false);
+        end_session();
         set_status("AUDIO_UPLOAD_ERROR:WIFI_AP");
         action_log_show_ota_result("Wi-Fi start failed", 3500);
         return;
     }
 
     // 2) Card to the ESP32.
+    set_state(State::TAKING_CARD);
     if (!take_card())
     {
-        if (home_mode) wifi_manager_disconnect();
-        else stop_ap();
-        active.store(false);
+        stop_ap();
+        end_session();
         set_status("AUDIO_UPLOAD_ERROR:SD_MOUNT");
         action_log_show_ota_result("SD card not found", 3500);
         return;
@@ -665,39 +777,41 @@ void do_start()
     // 3) HTTP server.
     if (!start_server())
     {
-        if (home_mode) wifi_manager_disconnect();
-        else stop_ap();
+        stop_ap();
         give_card_back();
-        active.store(false);
+        end_session();
         set_status("AUDIO_UPLOAD_ERROR:SERVER");
         action_log_show_ota_result("Upload server failed", 3500);
         return;
     }
     last_activity_ms.store(now_ms());
     char line[160];
-    if (home_mode)
-        std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_READY mode=home ip=%s port=80 token=%s", ip, token);
-    else
-        std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_READY mode=ap ssid=%s ip=%s port=80 token=%s", AP_SSID, ip, token);
+    std::snprintf(line, sizeof(line), "AUDIO_UPLOAD_READY mode=ap ssid=%s pass=%s ip=%s port=80 token=%s", ap_ssid,
+                  ap_password, ip, token);
+    set_state(State::READY);
     set_status(line);
-    action_log_show_ota(home_mode ? "Ready: send audio from the app" : "Wi-Fi FROST_Audio: send file", true);
+    action_log_show_ota("Ready: send audio from the app", true);
 }
 
 void do_stop(const char* why)
 {
     if (!active.load()) return;
     set_status("AUDIO_UPLOAD_STOPPING");
+    action_log_show_ota("Finishing audio upload", true);
     // Let a running upload finish (the handler ends on its own within the receive timeout).
     for (int i = 0; i < 300 && receiving.load(); ++i) vTaskDelay(pdMS_TO_TICKS(100));
     if (server) httpd_stop(server);
     server = nullptr;
     token[0] = '\0';
-    if (home_mode) wifi_manager_disconnect();   // as after OTA: Wi-Fi is only up while needed
-    else stop_ap();
+    stop_ap();   // as after OTA: Wi-Fi is only up while needed
+    ap_password[0] = '\0';
     home_mode = false;
+    set_state(State::STOPPING);
     if (sd_share_owner() == SdOwner::ESP32) refresh_cache();
+    set_state(State::RETURNING_CARD);
+    action_log_show_ota("Returning SD card", true);
     give_card_back();
-    active.store(false);
+    end_session();
     set_status("AUDIO_UPLOAD_STOPPED");
     action_log_show_ota_result("Audio upload finished", 2500);
     ESP_LOGI(TAG, "Upload mode ended (%s)", why);
@@ -705,10 +819,20 @@ void do_stop(const char* why)
 
 void do_list()
 {
-    // Idle: borrow the card for a moment to read /mp3, then give it back.
+    // Idle: borrow the card for a moment to read /mp3, then give it back. Not during OTA.
+    if (!transfer_claim(TransferOwner::AUDIO))
+    {
+        set_status("AUDIO_UPLOAD_ERROR:OTA_BUSY");
+        return;
+    }
     set_status("AUDIO_TRACKS_SCANNING");
+    set_state(State::SCANNING);
+    action_log_show_ota("Reading track list", true);
     if (!take_card())
     {
+        set_state(State::IDLE);
+        transfer_release(TransferOwner::AUDIO);
+        action_log_show_ota_result("SD card not found", 2500);
         // An upload start that arrived during this scan reports its own result: an SD_MOUNT here would
         // reach the app after its AUDIO_UPLOAD_STARTED and look like the upload failed before it ran.
         if (request.load() == Request::START) ESP_LOGW(TAG, "Track scan: SD card not mounted (upload start pending)");
@@ -717,10 +841,34 @@ void do_list()
     }
     refresh_cache();
     give_card_back();
+    set_state(State::IDLE);
+    transfer_release(TransferOwner::AUDIO);
+    action_log_show_ota_result("Track list ready", 1500);
     char line[96];
     std::snprintf(line, sizeof(line), "TRACKS_READY count=%u", static_cast<unsigned>(std::count(track_cache, track_cache + std::strlen(track_cache), ',') + (track_cache[0] ? 1 : 0)));
     set_status(line);
 }
+/* Deletes /mp3/NNNN.mp3; runs on core 1 (worker or web server). 0 ok, 1 not found, 3 not possible now. */
+int delete_on_core1(int n)
+{
+    if (!active.load() || sd_share_owner() != SdOwner::ESP32 || receiving.load()) return 3;
+    char path[40];
+    std::snprintf(path, sizeof(path), "%s/mp3/%04d.mp3", SD_SHARE_MOUNT, n);
+    int rc = 0;
+    {
+        SdLock lock(5000);
+        if (!lock) return 3;
+        rc = unlink(path) == 0 ? 0 : 1;
+    }
+    if (rc == 0)
+    {
+        refresh_cache();
+        ESP_LOGI(TAG, "Deleted %s", path);
+    }
+    last_activity_ms.store(now_ms());
+    return rc;
+}
+
 void worker_task(void*)
 {
     while (true)
@@ -730,6 +878,7 @@ void worker_task(void*)
         if (r == Request::START) do_start();
         else if (r == Request::STOP) do_stop("app request");
         else if (r == Request::LIST && !active.load()) do_list();
+        if (const int d = delete_request.exchange(0)) delete_result.store(delete_on_core1(d));
 
         if (active.load() && !receiving.load() && now_ms() - last_activity_ms.load() >= IDLE_TIMEOUT_MS)
             do_stop("2 min without an upload");
@@ -764,13 +913,19 @@ int audio_upload_delete_track(int n)
 {
     if (n < USER_TRACK_MIN || n > 9999) return 2;
     if (!active.load() || sd_share_owner() != SdOwner::ESP32 || receiving.load()) return 3;
-    char path[40];
-    std::snprintf(path, sizeof(path), "%s/mp3/%04d.mp3", SD_SHARE_MOUNT, n);
-    if (unlink(path) != 0) return 1;
-    track_cache_valid = false;
-    last_activity_ms.store(now_ms());
-    ESP_LOGI(TAG, "Deleted %s", path);
-    return 0;
+    if (xPortGetCoreID() == 1) return delete_on_core1(n);   // the upload web server
+    // From BLE (core 0): the card is only touched on core 1, so the worker deletes and reports back.
+    if (!worker) return 3;
+    delete_result.store(-1);
+    delete_request.store(n);
+    xTaskNotifyGive(worker);
+    for (int i = 0; i < 60; ++i)
+    {
+        const int rc = delete_result.load();
+        if (rc >= 0) return rc;
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    return 3;
 }
 
 bool audio_upload_request_stop()
@@ -782,6 +937,11 @@ bool audio_upload_request_stop()
 bool audio_upload_is_active()
 {
     return active.load();
+}
+
+bool audio_upload_is_busy()
+{
+    return state.load() != State::IDLE;
 }
 
 void audio_upload_service()
@@ -798,9 +958,11 @@ void audio_upload_get_status(char* out, size_t out_size)
 
 void audio_upload_list_tracks(char* out, size_t out_size, int first)
 {
-    if (active.load() && sd_share_owner() == SdOwner::ESP32 && !receiving.load())
+    // The cache is refreshed on core 1 (after each upload, delete and scan); BLE only reads it.
+    if (!lock_cache(500))
     {
-        refresh_cache();
+        std::snprintf(out, out_size, "AUDIO_TRACKS_SCANNING");
+        return;
     }
     if (track_cache_valid)
     {
@@ -816,6 +978,7 @@ void audio_upload_list_tracks(char* out, size_t out_size, int first)
                 if (used + static_cast<size_t>(w) + 3 >= out_size)
                 {
                     std::snprintf(out + used, out_size - used, ",+");
+                    unlock_cache();
                     return;
                 }
                 std::memcpy(out + used, item, static_cast<size_t>(w) + 1);
@@ -826,8 +989,10 @@ void audio_upload_list_tracks(char* out, size_t out_size, int first)
             if (!c) break;
             p = c + 1;
         }
+        unlock_cache();
         return;
     }
+    unlock_cache();
     // Not known yet: scan in the background; the app reads AUDIO:UPLOAD_STATUS, then asks again.
     if (request.load() == Request::NONE) post(Request::LIST);
     std::snprintf(out, out_size, "AUDIO_TRACKS_SCANNING");

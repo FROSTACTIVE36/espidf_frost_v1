@@ -36,6 +36,12 @@ void audio_upload_service();
 /* True from start until the card is back on the DFPlayer. */
 bool audio_upload_is_active();
 
+/* Upload mode or a track scan is running (the card is away from the DFPlayer): the display and reminders wait. */
+bool audio_upload_is_busy();
+
+/* Upload mode or a track scan is running (the card is away from the DFPlayer): the display and reminders wait. */
+bool audio_upload_is_busy();
+
 /*
  * Status line for BLE, one of:
  *   AUDIO_UPLOAD_IDLE, AUDIO_UPLOAD_STARTED, AUDIO_UPLOAD_READY ssid=.. ip=..,

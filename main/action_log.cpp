@@ -308,6 +308,25 @@ void action_log_show_ota_progress(int percentage)
     taskEXIT_CRITICAL(&lock);
 }
 
+void action_log_show_transfer_progress(const char* label, int percentage)
+{
+    if (!initialized) action_log_init();
+    const int bounded = std::clamp(percentage, 0, 100);
+    taskENTER_CRITICAL(&lock);
+    const bool starting_new_ota = !visible || source != ActionLogSource::OTA;
+    visible = true;
+    source = ActionLogSource::OTA;
+    ota_active = true;
+    indeterminate = false;
+    if (starting_new_ota) visible_since_ms = now_ms();
+    progress_percentage = bounded;
+    expires_at_ms = 0;
+    char progress_message[64] = {};
+    std::snprintf(progress_message, sizeof(progress_message), "%s %d%%", label, bounded);
+    copy_message(progress_message);
+    taskEXIT_CRITICAL(&lock);
+}
+
 void action_log_show_ota_result(const char* text, uint32_t duration_ms)
 {
     taskENTER_CRITICAL(&lock);

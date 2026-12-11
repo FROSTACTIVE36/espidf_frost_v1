@@ -201,6 +201,7 @@ static SnoozedReminder snoozed_reminder;
  * remain queued until normal activation is restored.
  */
 static bool medication_only_activation = false;
+static bool activation_hold = false;   // OTA / audio upload own the display
 static bool dnd_enabled = false;
 
 static uint64_t current_millis()
@@ -683,7 +684,7 @@ static void finish_active_reminder()
 
 static void start_next_queued_reminder()
 {
-    if (active_reminder.active)
+    if (active_reminder.active || activation_hold)
     {
         return;
     }
@@ -1662,6 +1663,42 @@ void reminder_engine_snooze_active()
 
     finish_active_reminder();
     start_next_queued_reminder();
+}
+
+void reminder_engine_set_hold(bool hold)
+{
+    if (activation_hold == hold) return;
+    activation_hold = hold;
+    ESP_LOGI(TAG, "Reminder hold %s (queued: %u)", hold ? "on: OTA or audio upload owns the display" : "off",
+             static_cast<unsigned>(queue_count));
+    if (hold && active_reminder.active)
+    {
+        // Put the reminder on screen back at the front of the queue; it is shown again in full afterwards.
+        QueuedReminder again;
+        again.type = active_reminder.type;
+        again.item_index = active_reminder.item_index;
+        again.schedule_index = active_reminder.schedule_index;
+        again.display_ms = active_reminder.display_ms;
+        again.require_ack = active_reminder.require_ack;
+        again.snooze_min = active_reminder.snooze_min;
+        if (queue_count < REMINDER_QUEUE_SIZE)
+        {
+            queue_head = (queue_head + REMINDER_QUEUE_SIZE - 1) % REMINDER_QUEUE_SIZE;
+            reminder_queue[queue_head] = again;
+            ++queue_count;
+        }
+        else
+        {
+            ESP_LOGW(TAG, "Queue full: %s on screen is not requeued", reminder_type_name(again.type));
+        }
+        finish_active_reminder();
+    }
+    if (!hold) start_next_queued_reminder();
+}
+
+bool reminder_engine_is_held()
+{
+    return activation_hold;
 }
 
 void reminder_engine_cancel_active()

@@ -15,6 +15,7 @@
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "sdmmc_cmd.h"
 #include "diskio_impl.h"
 #include "diskio_sdmmc.h"
@@ -132,6 +133,8 @@ DRESULT io_ioctl(BYTE, BYTE cmd, void* buff)
 const ff_diskio_impl_t RETRY_IO = {io_init, io_status, io_read, io_write, io_ioctl};
 
 SdOwner owner = SdOwner::DFPLAYER;
+SemaphoreHandle_t sd_mutex = nullptr;
+StaticSemaphore_t sd_mutex_buf;
 sdmmc_card_t* card = nullptr;
 bool bus_ready = false;
 
@@ -184,8 +187,20 @@ void release_bus()
 }
 } // namespace
 
+bool sd_share_lock(uint32_t timeout_ms)
+{
+    if (!sd_mutex) sd_mutex = xSemaphoreCreateRecursiveMutexStatic(&sd_mutex_buf);
+    return xSemaphoreTakeRecursive(sd_mutex, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+}
+
+void sd_share_unlock()
+{
+    if (sd_mutex) xSemaphoreGiveRecursive(sd_mutex);
+}
+
 void sd_share_board_init()
 {
+    if (!sd_mutex) sd_mutex = xSemaphoreCreateRecursiveMutexStatic(&sd_mutex_buf);
     out_pin(POWER_PIN, POWER_ON);
     out_pin(MUX_PIN, MUX_DFPLAYER);
     out_pin(SD_CS, 1);
@@ -200,6 +215,8 @@ SdOwner sd_share_owner()
 
 esp_err_t sd_share_take_for_esp32()
 {
+    SdLock lock(30000);
+    if (!lock) return ESP_ERR_TIMEOUT;
     if (owner == SdOwner::ESP32 && card) return ESP_OK;
 
     out_pin(SD_CS, 1);
@@ -260,6 +277,7 @@ esp_err_t sd_share_take_for_esp32()
 
 esp_err_t sd_share_return_to_dfplayer()
 {
+    SdLock lock(30000);   // waits for a running write; the hand-back must happen even if it times out
     release_bus();
     switch_mux(MUX_DFPLAYER);
     owner = SdOwner::DFPLAYER;
@@ -270,7 +288,8 @@ size_t sd_share_list_tracks(char* out, size_t out_size)
 {
     if (!out || out_size == 0) return 0;
     out[0] = '\0';
-    if (owner != SdOwner::ESP32 || !card) return 0;
+    SdLock lock(5000);
+    if (!lock || owner != SdOwner::ESP32 || !card) return 0;
 
     DIR* dir = opendir(MP3_DIR);
     if (!dir) return 0;

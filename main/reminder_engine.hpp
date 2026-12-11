@@ -46,6 +46,14 @@ void reminder_engine_snooze_active();
 void reminder_engine_cancel_active();
 
 /*
+ * Hold during OTA and audio upload: due reminders are still queued (nothing is
+ * lost), but none is shown until the hold ends. A reminder on screen when the
+ * hold starts goes back to the front of the queue and is shown again afterwards.
+ */
+void reminder_engine_set_hold(bool hold);
+bool reminder_engine_is_held();
+
+/*
  * Next scheduled reminder after now (home screen pill). Searches the rest of
  * today, then tomorrow, with the same rules the engine fires by (days, date
  * range, every-N-days; DND skips all but medication). label is the medicine

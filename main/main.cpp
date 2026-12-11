@@ -76,6 +76,7 @@ enum class SystemState : uint8_t
     POMODORO,
     CALIBRATION,
     OTA,
+    AUDIO_UPLOAD,   // audio transfer (priority 2 after OTA): owns the display, reminders wait
     CONSUMPTION,
     DEMO,
     SERVICE_ERROR
@@ -158,6 +159,9 @@ static const char* system_state_name(SystemState state)
         case SystemState::OTA:
             return "OTA";
 
+        case SystemState::AUDIO_UPLOAD:
+            return "AUDIO_UPLOAD";
+
         case SystemState::CONSUMPTION:
             return "CONSUMPTION";
 
@@ -233,6 +237,11 @@ static SystemState determine_system_state()
     if (ota_manager_is_busy())
     {
         return SystemState::OTA;
+    }
+
+    if (audio_upload_is_busy())
+    {
+        return SystemState::AUDIO_UPLOAD;
     }
 
     if (reminder_engine_has_active_reminder())
@@ -1671,7 +1680,7 @@ static void on_acknowledgement_input()
              * important subsystem is already active.
              */
             if (bottle_calibration_is_active() ||
-                ota_manager_is_busy() ||
+                ota_manager_is_busy() || audio_upload_is_busy() ||
                 consumption_tracker_screen_active() ||
                 pomodoro_is_running())
             {
@@ -1712,7 +1721,7 @@ static void apply_demo_request()
     }
 
     if (bottle_calibration_is_active() ||
-        ota_manager_is_busy() ||
+        ota_manager_is_busy() || audio_upload_is_busy() ||
         consumption_tracker_screen_active() ||
         pomodoro_is_running() ||
         reminder_engine_has_active_reminder() ||
@@ -2653,6 +2662,21 @@ extern "C" void app_main()
         }
 
         /*
+         * OTA (priority 1) and audio upload (priority 2) own the display: a reminder that
+         * comes due meanwhile is queued and shown once they finish; one on screen is requeued.
+         */
+        {
+            static bool transfer_hold = false;
+            const bool hold = ota_manager_is_busy() || audio_upload_is_busy();
+            if (hold != transfer_hold)
+            {
+                transfer_hold = hold;
+                if (hold && reminder_engine_has_active_reminder()) aura_ui_note_outcome(AuraOutcome::CANCEL);
+                reminder_engine_set_hold(hold);
+            }
+        }
+
+        /*
          * Resolve the current state before state-specific work.
          */
         SystemState requested_state =
@@ -2718,19 +2742,38 @@ extern "C" void app_main()
                  * OTA runs in its own task. Keep this main task focused on
                  * the Action Log / progress arc and essential common services.
                  *
-                 * Do not run reminder scheduling, Pomodoro, consumption
-                 * processing, or statistics maintenance while OTA is active.
+                 * Reminders keep being scheduled but are held in the queue
+                 * (reminder_engine_set_hold) until OTA ends. Pomodoro,
+                 * consumption processing and statistics maintenance pause.
                  */
-                if (!reminder_engine_has_active_reminder())
-                {
-                    display_show_home_clock(now);
-                }
+                display_show_home_clock(now);
+                reminder_engine_update(now);
 
                 if (!ota_manager_is_busy())
                 {
                     transition_system_state(
-                        SystemState::IDLE,
+                        determine_system_state(),
                         "OTA finished"
+                    );
+                }
+
+                break;
+            }
+
+            case SystemState::AUDIO_UPLOAD:
+            {
+                /*
+                 * Audio transfer runs on core 1 (audio_upload.cpp). Like OTA, the
+                 * progress arc owns the display and due reminders are queued.
+                 */
+                display_show_home_clock(now);
+                reminder_engine_update(now);
+
+                if (!audio_upload_is_busy())
+                {
+                    transition_system_state(
+                        determine_system_state(),
+                        "audio upload finished"
                     );
                 }
 

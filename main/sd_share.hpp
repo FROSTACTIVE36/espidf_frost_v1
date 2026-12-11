@@ -44,5 +44,24 @@ esp_err_t sd_share_take_for_esp32();
  */
 esp_err_t sd_share_return_to_dfplayer();
 
+/*
+ * SD card mutex (recursive). Every user of the mounted card (mount/unmount,
+ * file writes, deletes, directory scans) holds it, so two tasks never talk to
+ * the card at the same time. take/return/list lock it themselves.
+ */
+bool sd_share_lock(uint32_t timeout_ms);
+void sd_share_unlock();
+
+/* RAII guard: `SdLock lock(2000); if (!lock) ...` */
+struct SdLock
+{
+    explicit SdLock(uint32_t timeout_ms) : held(sd_share_lock(timeout_ms)) {}
+    ~SdLock() { if (held) sd_share_unlock(); }
+    SdLock(const SdLock&) = delete;
+    SdLock& operator=(const SdLock&) = delete;
+    explicit operator bool() const { return held; }
+    bool held;
+};
+
 /* Track numbers 1..9999 found as /mp3/NNNN.mp3 on the mounted card, comma separated. */
 size_t sd_share_list_tracks(char* out, size_t out_size);

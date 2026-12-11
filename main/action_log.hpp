@@ -54,6 +54,8 @@ void action_log_show_ota(
 );
 
 void action_log_show_ota_progress(int percentage);
+/* Same full-screen progress arc as OTA, with its own label, e.g. "Receiving 42%". */
+void action_log_show_transfer_progress(const char* label, int percentage);
 void action_log_show_ota_result(const char* message, uint32_t duration_ms);
 void action_log_clear_ota();
 

@@ -1,5 +1,7 @@
 #include "frost_errors.hpp"
 #include "ota_manager.hpp"
+#include "audio_upload.hpp"
+#include "transfer_arbiter.hpp"
 
 #include <atomic>
 #include <cstdio>
@@ -658,6 +660,34 @@ bool receive_update()
     return false;
 }
 
+/* Ends an OTA run: frees the Wi-Fi/display ownership for an audio upload. */
+void release_ota()
+{
+    transfer_release(TransferOwner::OTA);
+    busy.store(false);
+}
+
+/*
+ * OTA has priority over an audio upload: ask a running upload to stop (a file
+ * being received may finish first), then wait until it has given the SD card back.
+ */
+bool claim_transfer_for_ota()
+{
+    if (transfer_claim(TransferOwner::OTA)) return true;
+    ESP_LOGW(TAG, "Audio upload running: stopping it for the OTA");
+    set_status("OTA:WAITING_AUDIO_UPLOAD");
+    action_log_show_ota("Stopping audio upload", true);
+    for (int i = 0; i < 600; ++i)   // up to 60 s: a file in progress plus the SD hand-back
+    {
+        if (transfer_claim(TransferOwner::OTA)) return true;
+        if (audio_upload_is_active()) audio_upload_request_stop();
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    set_status("OTA:ERROR:AUDIO_UPLOAD_BUSY");
+    action_log_show_ota_result("Audio upload busy", 3000);
+    return false;
+}
+
 void ota_task(void*)
 {
     for (;;)
@@ -681,11 +711,18 @@ void ota_task(void*)
 
         cancel_requested.store(false);
 
+        // OTA (priority 1) and audio upload (priority 2) never run together.
+        if (!claim_transfer_for_ota())
+        {
+            release_ota();
+            continue;
+        }
+
         if (request == Request::RECEIVE)
         {
             if (!receive_update())
             {
-                busy.store(false);
+                release_ota();
                 continue;
             }
             set_status("OTA:COMPLETE");
@@ -702,21 +739,21 @@ void ota_task(void*)
 
         if (!prepared)
         {
-            busy.store(false);
+            release_ota();
             continue;
         }
 
         if (!update_available)
         {
             action_log_show_ota_result("No update available", 3000);
-            busy.store(false);
+            release_ota();
             continue;
         }
 
         if (request == Request::CHECK)
         {
             action_log_show_ota_result("Update available", 3000);
-            busy.store(false);
+            release_ota();
             continue;
         }
 
@@ -735,7 +772,7 @@ void ota_task(void*)
             {
                 action_log_show_ota_result("OTA failed", 3500);
             }
-            busy.store(false);
+            release_ota();
             continue;
         }
 

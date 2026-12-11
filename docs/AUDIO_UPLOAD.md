@@ -41,9 +41,9 @@ Status replies are read from the status characteristic (the app polls, as with O
 | Command | Reply |
 |---|---|
 | `AUDIO:GET_DEVICE_ID` | `DEVICE_ID:3C0F02D80F12` (BLE MAC) |
-| `AUDIO:UPLOAD_START` | `AUDIO_UPLOAD_STARTED`, then (poll) `AUDIO_UPLOAD_READY …` (below). Uses the home Wi-Fi when the device has its credentials and can join; otherwise the `FROST_Audio` access point. |
-| `AUDIO:UPLOAD_START:HOME` | Home Wi-Fi only; `AUDIO_UPLOAD_ERROR:HOME_WIFI` or `…:NO_WIFI_CREDENTIALS` if not possible. |
-| `AUDIO:UPLOAD_START:AP` | `FROST_Audio` access point only. |
+| `AUDIO:UPLOAD_START` | `AUDIO_UPLOAD_STARTED`, then (poll) `AUDIO_UPLOAD_READY …` (below). Starts the device's own access point `FROST_Audio_XXXX`; the phone joins it. |
+| `AUDIO:UPLOAD_START:AP` | Same as `AUDIO:UPLOAD_START` (kept for older apps). |
+| `AUDIO:UPLOAD_START:HOME` | `AUDIO_UPLOAD_ERROR:HOME_NOT_SUPPORTED`: uploads over the home Wi-Fi were removed on 2026-12-11. |
 | `AUDIO:UPLOAD_STATUS` | current state (below) |
 | `AUDIO:UPLOAD_STOP` | `AUDIO_UPLOAD_STOPPING`, then `AUDIO_UPLOAD_STOPPED` |
 | `AUDIO:LIST_TRACKS[:first]` | `TRACKS:1,2,7,1000` (numbers ≥ first; use `:1000` for user audio). Ends in `,+` when cut at 512 bytes: ask again from the last number + 1. When idle and not known yet: `AUDIO_TRACKS_SCANNING`, poll status for `TRACKS_READY count=N`, then ask again. |
@@ -52,14 +52,22 @@ Status replies are read from the status characteristic (the app polls, as with O
 
 Ready line:
 
-- Home Wi-Fi: `AUDIO_UPLOAD_READY mode=home ip=192.168.1.58 port=80 token=<32 hex>`
-- Access point: `AUDIO_UPLOAD_READY mode=ap ssid=FROST_Audio ip=192.168.4.1 port=80 token=<32 hex>`
+`AUDIO_UPLOAD_READY mode=ap ssid=FROST_Audio_0F12 pass=<8 chars> ip=192.168.4.1 port=80 token=<32 hex>`
 
-The token is new for every session and is only sent over BLE. It ends when the mode ends.
+- `ssid`: `FROST_Audio_` plus the last 4 hex digits of the BLE MAC (`AUDIO:GET_DEVICE_ID`).
+- `pass`: WPA2 password, new for every session.
+- `token`: new for every session.
+
+All three are only sent over BLE and end when the mode ends.
+
+Joining from the app: the access point has no internet. On Android join it with
+`WifiNetworkSpecifier` and call `ConnectivityManager.bindProcessToNetwork()` (otherwise
+Android sends the upload over mobile data); on iOS use `NEHotspotConfiguration`. Release
+the network after `AUDIO:UPLOAD_STOP`.
 
 States: `AUDIO_UPLOAD_IDLE`, `AUDIO_UPLOAD_STARTED`, `AUDIO_UPLOAD_READY …`,
 `AUDIO_UPLOAD_BUSY` (receiving), `AUDIO_UPLOAD_OK:1042.mp3`, `AUDIO_UPLOAD_STOPPING`,
-`AUDIO_UPLOAD_STOPPED`, `AUDIO_UPLOAD_ERROR:<reason>` (`HOME_WIFI`, `NO_WIFI_CREDENTIALS`,
+`AUDIO_UPLOAD_STOPPED`, `AUDIO_UPLOAD_ERROR:<reason>` (`HOME_NOT_SUPPORTED`,
 `SD_MOUNT`, `WIFI_AP`, `SERVER`, `OTA_BUSY`, `BAD_NAME …`, `NOT_MP3`, `SD_WRITE`,
 `FILE_SIZE`, `INCOMPLETE`, …).
 
@@ -134,3 +142,21 @@ The firmware logs one line per HTTP request (the token itself is never logged):
     AUDIO_UPLOAD: Receiving 1042.mp3 (834512 bytes in the request)
     AUDIO_UPLOAD: Receiving 1042.mp3: 512 KB of about 814 KB
     AUDIO_UPLOAD: Upload of 1042.mp3 ended early: 301120 bytes, 533392 of the request not received, closing boundary missing
+
+## Firmware structure (2026-12-11)
+
+- **Core 1:** the upload worker task (`audio_upload`) and the upload web server run the
+  state machine IDLE → CONNECTING → TAKING_CARD → READY ⇄ RECEIVING → STOPPING →
+  RETURNING_CARD → IDLE (SCANNING for a track scan): access point, card hand-over (mux,
+  power cycle, SPI mount, DFPlayer reconnect), file writes, deletes and track scans.
+  App_main's loop (core 0) only stops the audio player before the card leaves it.
+- **SD mutex:** every card access holds `sd_share_lock()` (`SdLock`). BLE never touches
+  the card: deletes are handed to the worker; the track list is read from a cache.
+- **Display:** while an upload or track scan runs the system state is `AUDIO_UPLOAD`
+  (right after `OTA` in priority). The OTA progress arc shows the steps and "Receiving N%".
+- **Reminders:** during OTA and audio upload they are queued, not shown
+  (`reminder_engine_set_hold`); they are shown in order afterwards. One on screen when
+  the hold starts goes back to the front of the queue.
+- **OTA vs upload** (`transfer_arbiter.hpp`): never at the same time. OTA is priority 1:
+  an OTA request stops a running upload (a file in progress finishes) and starts once
+  the card is back. An upload request during OTA gets `AUDIO_UPLOAD_ERROR:OTA_BUSY`.

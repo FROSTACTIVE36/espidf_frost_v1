@@ -1035,18 +1035,19 @@ static bool process_ble_command(
     }
 
     /*
-     * Audio upload (shared SD card, audio_upload.hpp): the app starts the FROST_Audio
-     * access point, POSTs NNNN.mp3 files to http://192.168.4.1/upload and polls
-     * AUDIO:UPLOAD_STATUS for AUDIO_UPLOAD_READY / AUDIO_UPLOAD_OK:NNNN.mp3.
+     * Audio upload (shared SD card, audio_upload.hpp): access point only. The board starts
+     * FROST_Audio_XXXX with a new password, replies AUDIO_UPLOAD_READY mode=ap ssid=.. pass=..
+     * ip=192.168.4.1 port=80 token=..; the app joins it, POSTs NNNN.mp3 files to
+     * http://192.168.4.1/upload and polls AUDIO:UPLOAD_STATUS for AUDIO_UPLOAD_OK:NNNN.mp3.
      */
-    if (strcmp(command, "AUDIO:UPLOAD_START") == 0 || strcmp(command, "AUDIO:UPLOAD_START:HOME") == 0 ||
-        strcmp(command, "AUDIO:UPLOAD_START:AP") == 0)
+    if (strcmp(command, "AUDIO:UPLOAD_START:HOME") == 0)
     {
-        // Default: home Wi-Fi (same network as the phone), FROST_Audio access point when it fails.
-        const AudioUploadMode mode = strcmp(command, "AUDIO:UPLOAD_START:HOME") == 0 ? AudioUploadMode::HOME
-                                     : strcmp(command, "AUDIO:UPLOAD_START:AP") == 0 ? AudioUploadMode::ACCESS_POINT
-                                                                                      : AudioUploadMode::AUTO;
-        const bool queued = audio_upload_request_start(mode);
+        set_ble_status("AUDIO_UPLOAD_ERROR:HOME_NOT_SUPPORTED");
+        return false;
+    }
+    if (strcmp(command, "AUDIO:UPLOAD_START") == 0 || strcmp(command, "AUDIO:UPLOAD_START:AP") == 0)
+    {
+        const bool queued = audio_upload_request_start(AudioUploadMode::ACCESS_POINT);
         set_ble_status(queued ? "AUDIO_UPLOAD_STARTED" : "AUDIO_UPLOAD_ERROR:BUSY");
         return queued;
     }
