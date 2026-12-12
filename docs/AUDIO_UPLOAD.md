@@ -51,10 +51,10 @@ Status replies are read from the status characteristic (the app polls, as with O
 
 Ready line:
 
-`AUDIO_UPLOAD_READY mode=ap ssid=FROST_Audio_0F12 pass=<8 chars> ip=192.168.4.1 port=80 token=<32 hex>`
+`AUDIO_UPLOAD_READY mode=ap ssid=FROST_Audio_0F12 pass=aura7890 ip=192.168.4.1 port=80 token=<32 hex>`
 
 - `ssid`: `FROST_Audio_` plus the last 4 hex digits of the BLE MAC (`AUDIO:GET_DEVICE_ID`).
-- `pass`: WPA2 password, new for every session.
+- `pass`: WPA2 password, fixed: `aura7890` on every device (still sent here, so the app should keep using this field).
 - `token`: new for every session.
 
 All three are only sent over BLE and end when the mode ends.

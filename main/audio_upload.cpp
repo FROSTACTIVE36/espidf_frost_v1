@@ -38,10 +38,12 @@ const char* TAG = "AUDIO_UPLOAD";
 /*
  * Access point only (2026-12-11): the phone joins the board's own network, so the
  * upload does not depend on the home router or on the phone being on the same LAN.
- * SSID FROST_Audio_XXXX (last 4 hex digits of the BLE MAC), new random WPA2
- * password every session; both go to the app in the READY line over BLE.
+ * SSID FROST_Audio_XXXX (last 4 hex digits of the BLE MAC) and a fixed WPA2 password
+ * (2026-12-12, same on every device); both still go to the app in the READY line over BLE.
+ * Uploads stay protected by the per-session token.
  */
 constexpr const char* AP_SSID_PREFIX = "FROST_Audio_";
+constexpr const char* AP_PASSWORD = "aura7890";   // WPA2 needs 8 to 63 characters
 constexpr size_t AP_PASSWORD_LEN = 8;
 char ap_ssid[24] = "FROST_Audio";
 char ap_password[AP_PASSWORD_LEN + 1] = "";
@@ -654,15 +656,13 @@ void stop_ap()
     esp_wifi_disconnect();
 }
 
-/* SSID from the BLE MAC (the app already knows it from AUDIO:GET_DEVICE_ID); a fresh password per session. */
+/* SSID from the BLE MAC (the app already knows it from AUDIO:GET_DEVICE_ID); the fixed password. */
 void new_ap_credentials()
 {
     uint8_t mac[6] = {};
     esp_read_mac(mac, ESP_MAC_BT);
     std::snprintf(ap_ssid, sizeof(ap_ssid), "%s%02X%02X", AP_SSID_PREFIX, mac[4], mac[5]);
-    static const char alphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";   // no 0/o, 1/l/i
-    for (size_t i = 0; i < AP_PASSWORD_LEN; ++i) ap_password[i] = alphabet[esp_random() % (sizeof(alphabet) - 1)];
-    ap_password[AP_PASSWORD_LEN] = '\0';
+    std::snprintf(ap_password, sizeof(ap_password), "%s", AP_PASSWORD);
 }
 
 /* ------------------------------------------------------------------ steps */
