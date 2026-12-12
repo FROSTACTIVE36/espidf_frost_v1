@@ -12,6 +12,7 @@ idf_component_register(
         "configuration_storage.cpp"
         "display.cpp"
         "display_mirror.cpp"
+        "display_assets.cpp"
         "aura_face.cpp"
         "aura_live.cpp"
         "aura_ui.cpp"

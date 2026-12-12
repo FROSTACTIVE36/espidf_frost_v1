@@ -16,10 +16,7 @@
 #include "LovyanGFX.hpp"
 #include "qrcode.h"
 
-#include "images/frost_logo.h"
-#include "images/clock_bg.h"
-#include "images/home_bg.h"
-#include "images/home_icons.h"
+#include "display_assets.hpp"   // home_bg, home icons, clock_bg, frost_logo, hydration_consumption (zlib, PSRAM)
 #include "images/home_font_time.h"
 #include "images/home_font_pill.h"
 #include "images/home_font_title.h"
@@ -35,7 +32,6 @@
 #include "images/short_walk.h"
 #include "images/medication_background.h"
 #include "images/meditation.h"
-#include "images/hydration_consumption.h"
 #include "images/bottle_clean.h"
 #include "aura_face.hpp"
 #include "display_mirror.hpp"
@@ -43,6 +39,15 @@
 
 
 static const char *TAG = "FROST_DISPLAY";
+
+/* Pixels of a compressed full-screen picture (display_assets.cpp); black if it cannot be inflated. */
+template <typename Gfx>
+static void push_asset(Gfx& gfx, int32_t x, int32_t y, int32_t w, int32_t h, DisplayAsset asset, size_t offset_px = 0)
+{
+    const uint16_t* px = display_asset(asset);
+    if (px) gfx.pushImage(x, y, w, h, px + offset_px);
+    else gfx.fillRect(x, y, w, h, TFT_BLACK);
+}
 
 /* =========================================================
  * Display configuration
@@ -419,6 +424,8 @@ bool display_init()
     }
 
     sprite_ready = true;
+    display_asset(DisplayAsset::HOME_BG);      // inflate now: the first home frame is not delayed
+    display_asset(DisplayAsset::HOME_ICONS);
     screen_frame_buffer = static_cast<uint16_t*>(sprite_buffer);
     display_mirror_attach(screen_frame_buffer, DISPLAY_WIDTH, DISPLAY_HEIGHT);
 
@@ -572,13 +579,7 @@ void display_show_frost_logo()
     if (sprite_ready)
     {
         screen.setSwapBytes(true);
-        screen.pushImage(
-            0,
-            0,
-            FROST_LOGO_WIDTH,
-            FROST_LOGO_HEIGHT,
-            frost_logo_data
-        );
+        push_asset(screen, 0, 0, FROST_LOGO_WIDTH, FROST_LOGO_HEIGHT, DisplayAsset::FROST_LOGO);
 
         present_screen_frame(false);
         boot_transition_pending = true;
@@ -587,13 +588,7 @@ void display_show_frost_logo()
 
     /* Fallback only if sprite allocation failed. */
     display.setSwapBytes(true);
-    display.pushImage(
-        0,
-        0,
-        FROST_LOGO_WIDTH,
-        FROST_LOGO_HEIGHT,
-        frost_logo_data
-    );
+    push_asset(display, 0, 0, FROST_LOGO_WIDTH, FROST_LOGO_HEIGHT, DisplayAsset::FROST_LOGO);
 }
 
 
@@ -1144,13 +1139,7 @@ void display_show_custom_reminder(
      */
     screen.setSwapBytes(true);
 
-    screen.pushImage(
-        0,
-        0,
-        DISPLAY_WIDTH,
-        DISPLAY_HEIGHT,
-        clock_bg_data
-    );
+    push_asset(screen, 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, DisplayAsset::CLOCK_BG);
 
     /*
      * Draw a clean, compact notification bell instead of the dynamic
@@ -1280,13 +1269,7 @@ static void draw_pomodoro_counter(
      */
     screen.setSwapBytes(true);
 
-    screen.pushImage(
-        0,
-        0,
-        DISPLAY_WIDTH,
-        DISPLAY_HEIGHT,
-        clock_bg_data
-    );
+    push_asset(screen, 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, DisplayAsset::CLOCK_BG);
 
     /*
      * Match the circular progress indicator from the Arduino
@@ -1936,7 +1919,7 @@ void display_show_home(const HomeScreenState& s)
     }
 
     screen.setSwapBytes(true);
-    screen.pushImage(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, home_bg_data);
+    push_asset(screen, 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, DisplayAsset::HOME_BG);
 
     // Status ring: one thin full circle, coloured by how water reminders are being acknowledged
     // (portal homeStatus). No drink yet today and nothing missed: only the track shows.
@@ -2025,8 +2008,9 @@ void display_show_home(const HomeScreenState& s)
         const int icon = static_cast<int>(s.next_type);
         if (icon >= 0 && icon < HOME_ICON_COUNT)
         {
-            screen.pushImage(HOME_PILL_X + 10, HOME_PILL_Y + (HOME_PILL_H - HOME_ICON_SIZE) / 2,
-                             HOME_ICON_SIZE, HOME_ICON_SIZE, home_icon_data[icon]);
+            push_asset(screen, HOME_PILL_X + 10, HOME_PILL_Y + (HOME_PILL_H - HOME_ICON_SIZE) / 2,
+                       HOME_ICON_SIZE, HOME_ICON_SIZE, DisplayAsset::HOME_ICONS,
+                       static_cast<size_t>(icon) * HOME_ICON_SIZE * HOME_ICON_SIZE);
         }
         const bool use_label = (s.next_type == ReminderType::MEDICATION || s.next_type == ReminderType::CUSTOM) &&
                                s.next_label[0];
@@ -2106,6 +2090,7 @@ void display_show_home(const HomeScreenState& s)
 
     present_screen_frame(should_crossfade_to_home);
 
+    if (boot_transition_pending) display_asset_release(DisplayAsset::FROST_LOGO);   // shown only at boot
     normal_reminder_visible = false;
     boot_transition_pending = false;
 }
@@ -2649,19 +2634,11 @@ void display_show_consumption_screen(
 
     /*
      * Draw the dedicated 240 x 240 consumption background first.
-     * The image header must expose:
-     *
-     *     hydration_consumption_data
+     * (zlib in flash, inflated once into PSRAM: display_assets.cpp)
      */
     screen.setSwapBytes(true);
 
-    screen.pushImage(
-        0,
-        0,
-        DISPLAY_WIDTH,
-        DISPLAY_HEIGHT,
-        hydration_consumption_data
-    );
+    push_asset(screen, 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, DisplayAsset::HYDRATION_CONSUMPTION);
 
     char consumed_text[24] = {};
     char today_text[40] = {};

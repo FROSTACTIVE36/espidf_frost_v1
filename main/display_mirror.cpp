@@ -353,6 +353,19 @@ bool display_mirror_handle_line(const char* line)
         }
         return true;
     }
+    if (std::strncmp(rest, "CRC", 3) == 0)
+    {
+        // CRC-32 of the full-resolution frame buffer: compares two builds screen by screen
+        // without streaming the picture ("FMIR CRC <hex> <w>x<h>").
+        if (source && src_w > 0 && src_h > 0)
+        {
+            const uint32_t crc = aura_live_crc32(reinterpret_cast<const uint8_t*>(source),
+                                                 static_cast<size_t>(src_w) * static_cast<size_t>(src_h) * 2U, 0);
+            std::printf("FMIR CRC %08lx %dx%d\n", static_cast<unsigned long>(crc), src_w, src_h);
+            fflush(stdout);
+        }
+        return true;
+    }
     ESP_LOGW(TAG, "ERROR unknown command: %s", line);
     return true;
 }
