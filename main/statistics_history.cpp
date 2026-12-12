@@ -2,7 +2,9 @@
 
 #include <cstdio>
 #include <cstring>
+#include <new>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_spiffs.h"
 
@@ -23,7 +25,15 @@ struct HistoryFile
     DailyStatisticsRecord records[STATISTICS_HISTORY_DAYS] = {};
 };
 
-HistoryFile history = {};
+/* 42 KB: kept in PSRAM, not internal RAM (Wi-Fi, BLE and the SD card need that during audio upload).
+ * The PSRAM heap is ready before global constructors run. */
+HistoryFile& make_history()
+{
+    void* p = heap_caps_malloc(sizeof(HistoryFile), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!p) p = heap_caps_malloc(sizeof(HistoryFile), MALLOC_CAP_8BIT);
+    return *new (p) HistoryFile();
+}
+HistoryFile& history = make_history();
 bool initialized = false;
 int selected_physical_index = -1;
 

@@ -11,6 +11,7 @@
 #include "driver/gpio.h"
 #include "driver/sdspi_host.h"
 #include "driver/spi_common.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
@@ -52,6 +53,17 @@ constexpr int IO_ATTEMPTS = 5;
  */
 sdmmc_card_t* io_card = nullptr;
 unsigned io_retries = 0;
+
+/*
+ * Bounce buffer for sector access from buffers the SPI DMA cannot use (the FATFS window,
+ * a PSRAM buffer). Without it the SD driver allocates one from internal DMA RAM on every such
+ * access; during an upload Wi-Fi can hold all of that RAM, the allocation fails, and the failure
+ * looked like a dead card (2026-12-12: re-init and power cycle mid-file, upload lost).
+ * Allocated once, kept for the life of the firmware.
+ */
+constexpr size_t IO_DMA_BUF_SIZE = 4096;
+void* io_dma_buf = nullptr;
+constexpr int NO_MEM_WAITS = 50;   // 50 x 20 ms: wait for RAM, never treat it as a card fault
 bool io_dead = false;   // recovery failed: fail fast until the card is handed over again
 
 DSTATUS io_init(BYTE) { return io_card ? 0 : STA_NOINIT; }
@@ -84,9 +96,22 @@ template <typename Op>
 DRESULT with_retries(const char* what, uint32_t sector, unsigned count, Op op)
 {
     if (io_dead) return RES_ERROR;
+    int no_mem_waits = 0;
     for (int attempt = 1; attempt <= IO_ATTEMPTS; ++attempt)
     {
         const esp_err_t err = op();
+        if (err == ESP_ERR_NO_MEM && no_mem_waits < NO_MEM_WAITS)
+        {
+            // Out of internal RAM, not a card problem: wait and try again, no re-init or power cycle.
+            if (no_mem_waits++ == 0)
+                ESP_LOGW("SD_SHARE", "SD %s of sector %u+%u: no DMA memory (internal free %u, largest %u), waiting",
+                         what, static_cast<unsigned>(sector), count,
+                         static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)),
+                         static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)));
+            vTaskDelay(pdMS_TO_TICKS(20));
+            --attempt;
+            continue;
+        }
         if (err == ESP_OK)
         {
             if (attempt > 1) ESP_LOGW("SD_SHARE", "SD %s of sector %u+%u worked on attempt %d", what,
@@ -228,6 +253,8 @@ esp_err_t mount_once(int attempt)
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = SD_HOST;
     host.max_freq_khz = 1000;  // the sketch mounts at 1 MHz; the relay mux adds capacitance
+    if (!io_dma_buf) io_dma_buf = heap_caps_malloc(IO_DMA_BUF_SIZE, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    host.dma_aligned_buffer = io_dma_buf;   // nullptr: the driver allocates per access, as before
     sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
     slot.gpio_cs = SD_CS;
     slot.host_id = SD_HOST;

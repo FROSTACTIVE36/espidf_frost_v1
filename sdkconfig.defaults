@@ -32,3 +32,7 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
 # CPU 240 MHz
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# Wi-Fi and lwIP buffers in PSRAM: keeps internal DMA RAM free for the SD card during audio upload (2026-12-12)
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# Large zero-initialised buffers marked EXT_RAM_BSS_ATTR go to PSRAM
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y

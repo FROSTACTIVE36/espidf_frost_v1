@@ -38,6 +38,7 @@
 
 #include "rtc_ds3231.hpp"
 #include "pomodoro.hpp"
+#include "esp_attr.h"
 #include "bottle_calibration.hpp"
 #include "user_statistics.hpp"
 #include "statistics_history.hpp"
@@ -195,7 +196,8 @@ static bluetooth_json_handler_t
  * JSON reception state
  * ========================================================= */
 
-static char json_configuration_buffer[
+/* JSON buffers (2 x 8 KB) live in PSRAM: internal RAM is kept for Wi-Fi, BLE and the SD card. */
+EXT_RAM_BSS_ATTR static char json_configuration_buffer[
     JSON_CONFIG_MAX_LEN
 ];
 
@@ -206,7 +208,7 @@ static bool json_reception_active = false;
  * The NimBLE host callback must remain lightweight. Completed JSON is copied
  * into this worker buffer and parsed by a separate FreeRTOS task.
  */
-static char json_worker_buffer[JSON_CONFIG_MAX_LEN];
+EXT_RAM_BSS_ATTR static char json_worker_buffer[JSON_CONFIG_MAX_LEN];
 static size_t json_worker_length = 0;
 static bool json_worker_busy = false;
 static TaskHandle_t json_worker_task_handle = nullptr;

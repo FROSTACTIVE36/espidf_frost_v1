@@ -542,8 +542,10 @@ esp_err_t upload_handler(httpd_req_t* req)
         if (written / (512U * 1024U) != last_progress)
         {
             last_progress = written / (512U * 1024U);
-            ESP_LOGI(TAG, "Receiving %s: %u KB of about %u KB", label, static_cast<unsigned>(written / 1024),
-                     static_cast<unsigned>(req->content_len / 1024));
+            ESP_LOGI(TAG, "Receiving %s: %u KB of about %u KB (internal free %u, largest DMA %u)", label,
+                     static_cast<unsigned>(written / 1024), static_cast<unsigned>(req->content_len / 1024),
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                     static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)));
         }
         if (written > MAX_FILE_BYTES) return fail("413 Payload Too Large", "FILE_SIZE", f, tmp_path);
     }
@@ -778,6 +780,10 @@ void tick(uint64_t now)
                 dfplayer_set_card_available(false);
             }
             card_op.store(CardOp::NONE);
+            ESP_LOGI(TAG, "Memory before the card hand-over: internal free %u (largest DMA %u), PSRAM free %u",
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                     static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)),
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
             set_state(scan_only ? State::SCANNING : State::TAKING_CARD);
             sd_share_handover_begin(SdOwner::ESP32, now_ms());
             return;
