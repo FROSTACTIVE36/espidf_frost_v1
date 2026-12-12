@@ -12,7 +12,8 @@ Examples:
   python ble_audio_test.py scan                       # find Auras nearby
   python ble_audio_test.py id                         # AUDIO:GET_DEVICE_ID
   python ble_audio_test.py status
-  python ble_audio_test.py list                       # AUDIO:LIST_TRACKS:1000 (waits for a scan if needed)
+  python ble_audio_test.py list                       # AUDIO:LIST_TRACKS -> highest user track, count, next free
+  python ble_audio_test.py listall                    # AUDIO:LIST_TRACKS_ALL:1000, every number (Console use)
   python ble_audio_test.py start                      # start upload mode, wait for READY, print ssid/pass/token
   python ble_audio_test.py stop
   python ble_audio_test.py play 1042 | stopaudio | delete 1042
@@ -131,10 +132,24 @@ class Aura:
         await self.send("AUDIO:UPLOAD_STOP")
         return await self.wait_status(lambda r: r == "AUDIO_UPLOAD_STOPPED", 30)
 
+    async def track_max(self):
+        """AUDIO:LIST_TRACKS -> TRACKS_MAX:1042 count=12 next=1043"""
+        for _ in range(3):
+            reply = await self.send("AUDIO:LIST_TRACKS")
+            if reply == "AUDIO_TRACKS_SCANNING":
+                await self.wait_status(lambda r: r.startswith("TRACKS_READY"), 40)
+                continue
+            if reply.startswith("TRACKS_MAX:"):
+                info = parse_kv(reply.replace("TRACKS_MAX:", "max=", 1))
+                log(f"highest user track {info.get('max')}, {info.get('count')} user track(s), next free {info.get('next')}")
+                return info
+            break
+        return None
+
     async def list_tracks(self, first=1000):
         out, nxt = [], first
         for _ in range(40):
-            reply = await self.send(f"AUDIO:LIST_TRACKS:{nxt}")
+            reply = await self.send(f"AUDIO:LIST_TRACKS_ALL:{nxt}")
             if reply == "AUDIO_TRACKS_SCANNING":
                 await self.wait_status(lambda r: r.startswith("TRACKS_READY"), 40)
                 continue
@@ -252,6 +267,8 @@ async def run(args):
         elif c == "stop":
             await aura.stop()
         elif c == "list":
+            await aura.track_max()
+        elif c == "listall":
             await aura.list_tracks(args.arg or 1000)
         elif c == "play":
             await aura.send(f"AUDIO:PLAY:{args.arg}")
@@ -305,13 +322,13 @@ async def flow(aura, args):
             win_leave(info["ssid"], previous)
         await aura.stop()
     if joined and args.verify:
-        await aura.list_tracks(args.track)
+        await aura.track_max()
         await aura.send(f"AUDIO:PLAY:{args.track}")
 
 
 def main():
     ap = argparse.ArgumentParser(description="FROST Aura audio upload tester over BLE")
-    ap.add_argument("cmd", choices=["scan", "id", "status", "start", "stop", "list", "play", "stopaudio",
+    ap.add_argument("cmd", choices=["scan", "id", "status", "start", "stop", "list", "listall", "play", "stopaudio",
                                     "delete", "raw", "shell", "flow"])
     ap.add_argument("arg", nargs="?", type=int, help="track number for play / delete / list")
     ap.add_argument("text", nargs="?", default="", help="command text for raw")

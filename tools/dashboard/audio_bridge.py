@@ -68,11 +68,11 @@ class AudioBridge:
                 self.tracks_at = time.time()
                 if more and nums:
                     self._listing_from = nums[-1] + 1
-                    threading.Timer(0.3, lambda: self._send(f"FROST BLE AUDIO:LIST_TRACKS:{self._listing_from}")).start()
+                    threading.Timer(0.3, lambda: self._send(f"FROST BLE AUDIO:LIST_TRACKS_ALL:{self._listing_from}")).start()
                 else:
                     self._listing_from = None
             if status.startswith("TRACKS_READY"):
-                threading.Timer(0.3, lambda: self._send("FROST BLE AUDIO:LIST_TRACKS")).start()
+                threading.Timer(0.3, lambda: self._send("FROST BLE AUDIO:LIST_TRACKS_ALL")).start()
 
     _listing_from = None
 
@@ -114,7 +114,7 @@ class AudioBridge:
 
     def list_tracks(self):
         self._listing_from = 1
-        self._send("FROST BLE AUDIO:LIST_TRACKS")
+        self._send("FROST BLE AUDIO:LIST_TRACKS_ALL")
         return "Reading the track list from the SD card"
 
     def play(self, track):
@@ -132,7 +132,7 @@ class AudioBridge:
         self._need_session()
         self._send(f"FROST BLE AUDIO:DELETE:{n}")
         self._note(f"Delete /mp3/{n:04d}.mp3")
-        threading.Timer(1.0, lambda: self._send("FROST BLE AUDIO:LIST_TRACKS")).start()
+        threading.Timer(1.0, lambda: self._send("FROST BLE AUDIO:LIST_TRACKS_ALL")).start()
         return f"Deleting track {n}"
 
     # ---- uploads ----------------------------------------------------------

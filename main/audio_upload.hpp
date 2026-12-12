@@ -54,5 +54,9 @@ void audio_upload_get_status(char* out, size_t out_size);
  * 0 = deleted, 1 = not found, 2 = outside the user range, 3 = upload mode not active / busy. */
 int audio_upload_delete_track(int n);
 
-/* Comma-separated track numbers on the card (only while the upload mode is active). */
+/* AUDIO:LIST_TRACKS reply: "TRACKS_MAX:<highest user track 1000..9999, 0 = none> count=<n> next=<n>",
+ * or AUDIO_TRACKS_SCANNING while the card is being read. */
+void audio_upload_track_summary(char* out, size_t out_size);
+
+/* Comma-separated track numbers on the card (AUDIO:LIST_TRACKS_ALL, used by the PC Console). */
 void audio_upload_list_tracks(char* out, size_t out_size, int first = 1);

@@ -1016,6 +1016,41 @@ void audio_upload_get_status(char* out, size_t out_size)
     taskEXIT_CRITICAL(&status_lock);
 }
 
+void audio_upload_track_summary(char* out, size_t out_size)
+{
+    // TRACKS_MAX:<highest user track, 0 = none> count=<user tracks> next=<max + 1, 1000 if none, 0 if 9999 is used>.
+    // A fixed-size reply however many files the card holds (the full list no longer fits one BLE read).
+    if (!lock_cache(500))
+    {
+        std::snprintf(out, out_size, "AUDIO_TRACKS_SCANNING");
+        return;
+    }
+    if (track_cache_valid)
+    {
+        int max_track = 0;
+        unsigned count = 0;
+        for (const char* p = track_cache; *p;)
+        {
+            const int n = std::atoi(p);
+            if (n >= 1000 && n <= 9999)
+            {
+                ++count;
+                if (n > max_track) max_track = n;
+            }
+            const char* c = std::strchr(p, ',');
+            if (!c) break;
+            p = c + 1;
+        }
+        unlock_cache();
+        const int next = max_track == 0 ? 1000 : (max_track >= 9999 ? 0 : max_track + 1);
+        std::snprintf(out, out_size, "TRACKS_MAX:%d count=%u next=%d", max_track, count, next);
+        return;
+    }
+    unlock_cache();
+    if (request.load() == Request::NONE) post(Request::LIST);
+    std::snprintf(out, out_size, "AUDIO_TRACKS_SCANNING");
+}
+
 void audio_upload_list_tracks(char* out, size_t out_size, int first)
 {
     // The cache is refreshed on core 1 (after each upload, delete and scan); BLE only reads it.

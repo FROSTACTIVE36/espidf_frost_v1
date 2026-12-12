@@ -1114,11 +1114,21 @@ static bool process_ble_command(
         return true;
     }
 
-    if (strcmp(command, "AUDIO:LIST_TRACKS") == 0 || strncmp(command, "AUDIO:LIST_TRACKS:", 18) == 0)
+    if (strcmp(command, "AUDIO:LIST_TRACKS") == 0)
     {
-        // AUDIO:LIST_TRACKS[:<first>] -> TRACKS:1,2,7 (tracks >= first); a reply ending in ",+"
-        // was cut at 512 bytes: ask again from the last number + 1.
-        const int first = command[17] == ':' ? atoi(command + 18) : 1;
+        // AUDIO:LIST_TRACKS -> TRACKS_MAX:1042 count=12 next=1043 (user tracks only; fixed size
+        // however many files the card holds).
+        static char response[64];
+        audio_upload_track_summary(response, sizeof(response));
+        set_ble_status(response);
+        return true;
+    }
+
+    if (strcmp(command, "AUDIO:LIST_TRACKS_ALL") == 0 || strncmp(command, "AUDIO:LIST_TRACKS_ALL:", 22) == 0)
+    {
+        // AUDIO:LIST_TRACKS_ALL[:<first>] -> TRACKS:1,2,7 (tracks >= first); a reply ending in ",+"
+        // was cut at 512 bytes: ask again from the last number + 1. Used by the PC Console.
+        const int first = command[21] == ':' ? atoi(command + 22) : 1;
         static char response[500];
         audio_upload_list_tracks(response, sizeof(response), first);
         set_ble_status(response);

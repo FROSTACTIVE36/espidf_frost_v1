@@ -44,7 +44,8 @@ Status replies are read from the status characteristic (the app polls, as with O
 | `AUDIO:UPLOAD_START` | `AUDIO_UPLOAD_STARTED`. The device moves the card to the ESP32 (mux, power cycle, mount); if it mounts, it starts its access point `FROST_Audio_XXXX` and the web server. Poll `AUDIO:UPLOAD_STATUS` for `AUDIO_UPLOAD_READY …` (network name, password, IP, port, token) or `AUDIO_UPLOAD_ERROR:SD_MOUNT`. |
 | `AUDIO:UPLOAD_STATUS` | current state (below) |
 | `AUDIO:UPLOAD_STOP` | `AUDIO_UPLOAD_STOPPING`, then `AUDIO_UPLOAD_STOPPED` |
-| `AUDIO:LIST_TRACKS[:first]` | `TRACKS:1,2,7,1000` (numbers ≥ first; use `:1000` for user audio). Ends in `,+` when cut at 512 bytes: ask again from the last number + 1. When idle and not known yet: `AUDIO_TRACKS_SCANNING`, poll status for `TRACKS_READY count=N`, then ask again. |
+| `AUDIO:LIST_TRACKS` | `TRACKS_MAX:1042 count=12 next=1043`: the highest user track (1000 to 9999; 0 = none), how many user tracks the card holds, and the next number after the highest (1000 when there are none, 0 when 9999 is taken). The reply is the same size however many files the card holds. When idle and not known yet: `AUDIO_TRACKS_SCANNING`, poll status for `TRACKS_READY count=N`, then ask again. |
+| `AUDIO:LIST_TRACKS_ALL[:first]` | For the PC Console: `TRACKS:1,2,7,1000` (numbers ≥ first). Ends in `,+` when cut at 512 bytes: ask again from the last number + 1. |
 | `AUDIO:DELETE:<n>` | While upload mode runs: `OK:AUDIO_DELETED:<n>`, `ERROR:AUDIO_NOT_FOUND:<n>`, `ERROR:AUDIO_TRACK_RANGE:<n>` (below 1000) or `ERROR:AUDIO_UPLOAD_NOT_ACTIVE:<n>`. |
 | `AUDIO:PLAY:<n>` / `AUDIO:STOP` | Play `/mp3/NNNN.mp3` now, or stop. |
 
@@ -86,7 +87,7 @@ or as `?token=<token>`. A wrong or missing token gets `403 BAD_TOKEN`.
   (folder 1 … 99, track 1 … 255, as the DFPlayer folder play needs). Used by the
   Console's Voices tab to put a whole pack on the card.
 - `POST /delete?track=1042`: delete a user file (200, 404 `NOT_FOUND`, 400 `RANGE`).
-- `GET /tracks`: the same list as `AUDIO:LIST_TRACKS`.
+- `GET /tracks`: every track number on the card, comma separated (the full list, over Wi-Fi).
 - `GET /`: on the access point, a small upload page for testing from a phone browser.
 - CORS headers are sent; `OPTIONS` works on every path.
 - The mode ends on `AUDIO:UPLOAD_STOP` or 2 minutes after the last request. The home
