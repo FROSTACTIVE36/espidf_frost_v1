@@ -867,7 +867,25 @@ void audio_manager_suspend_for_sd()
     reset_announcement_detection();
     healing_paused_for_undock = false;
     prompt = {};
-    dfplayer_stop();
+    /* Check the DFPlayer BUSY pin (LOW = playing) before the card leaves it. Only a playing module
+     * gets STOP, and the card is switched only once BUSY reads HIGH (or after 1.2 s with a second STOP). */
+    if (dfplayer_is_playing())
+    {
+        ESP_LOGI(TAG, "DFPlayer is playing (BUSY low): sending STOP before the SD card switch");
+        dfplayer_stop();
+        int waited_ms = 0;
+        for (; dfplayer_is_playing() && waited_ms < 1200; waited_ms += 20)
+        {
+            if (waited_ms == 600) dfplayer_stop();   // one more STOP if the first was missed
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+        if (dfplayer_is_playing()) ESP_LOGW(TAG, "DFPlayer BUSY still low after %d ms; switching the card anyway", waited_ms);
+        else ESP_LOGI(TAG, "DFPlayer stopped (BUSY high after %d ms)", waited_ms);
+    }
+    else
+    {
+        ESP_LOGI(TAG, "DFPlayer idle (BUSY high): no STOP needed");
+    }
     vTaskDelay(pdMS_TO_TICKS(100));   // let the module release the card
     dfplayer_set_card_available(false);
     ESP_LOGI(TAG, "Audio suspended: SD card goes to the ESP32");

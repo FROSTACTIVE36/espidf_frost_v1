@@ -653,9 +653,28 @@ bool start_ap()
 
 void stop_ap()
 {
-    // Back to station mode, not connected: Wi-Fi is only up while needed (OTA joins the home network itself).
+    // Access point off, back to station mode, not connected: Wi-Fi is only up while needed (OTA joins the
+    // home network itself). The AP interface and its DHCP server are destroyed, not just left idle.
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_disconnect();
+    if (ap_netif)
+    {
+        esp_netif_destroy_default_wifi(ap_netif);
+        ap_netif = nullptr;
+    }
+}
+
+/* After the transfer: give back the upload buffers (4 KB internal DMA, 260 KB PSRAM). Only when no
+ * request handler can still be using them; otherwise they stay for the next session. */
+void release_upload_buffers()
+{
+    if (receiving.load()) return;
+    heap_caps_free(stage);
+    heap_caps_free(batch);
+    heap_caps_free(recv_buf);
+    stage = nullptr;
+    batch = nullptr;
+    recv_buf = nullptr;
 }
 
 /* SSID from the BLE MAC (the app already knows it from AUDIO:GET_DEVICE_ID); the fixed password. */
@@ -690,7 +709,7 @@ void new_token()
  *   LIST:  SCANNING: the same take, read /mp3, the same return.
  */
 constexpr uint32_t STEP_GAP_MS = 500;          // between mount and access point, and between AP off and card return
-constexpr uint32_t SUSPEND_TIMEOUT_MS = 1000;   // main loop answers within 20 ms normally
+constexpr uint32_t SUSPEND_TIMEOUT_MS = 2000;   // main loop answers within 0.2 s, up to 1.4 s while it stops a playing DFPlayer
 constexpr uint32_t STOP_WAIT_MS = 30000;        // a file being received may finish
 
 bool scan_only = false;          // this card visit is a track scan, not an upload session
@@ -858,7 +877,11 @@ void tick(uint64_t now)
                 server = nullptr;
                 token[0] = '\0';
                 stop_ap();   // Wi-Fi is only up while needed
+                release_upload_buffers();
                 ap_password[0] = '\0';
+                ESP_LOGI(TAG, "Access point off and upload buffers freed: internal free %u, PSRAM free %u",
+                         static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                         static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
                 if (sd_share_owner() == SdOwner::ESP32) refresh_cache();
                 step_due_ms = now_ms() + STEP_GAP_MS;
                 return;

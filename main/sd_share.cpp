@@ -183,6 +183,8 @@ void release_bus()
         card = nullptr;
         io_card = nullptr;
         io_dead = false;
+        heap_caps_free(io_dma_buf);   // the next mount allocates it again
+        io_dma_buf = nullptr;
         if (io_retries) ESP_LOGW(TAG, "SD commands retried %u time(s) this session", io_retries);
         io_retries = 0;
     }
