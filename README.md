@@ -4,6 +4,12 @@ This repository contains the firmware for the FROST ESP32-S3 reminder, hydration
 
 The code is implemented as an ESP-IDF project with a main firmware component in `main/`, a graphical display library in `components/LovyanGFX/`, and JSON support in `managed_components/espressif__cjson/`.
 
+## Branches
+
+- `Aura_Code` (this branch): FROST Aura firmware (ESP32-S3).
+- `Aqua_Code`: FROST Aqua firmware (ESP32-C3).
+- `Aura_Aqua_Console`: the FROST Console used by both products (build, flash, monitor, mirror, Aqua tab).
+
 ## Target hardware
 
 - MCU: ESP32-S3-N16R8
