@@ -52,7 +52,7 @@ except ImportError:  # board panel shows how to enable it
     serial = None
     list_ports = None
 
-ROOT = checkpoint.repo_root(HERE)
+ROOT = checkpoint.firmware_root(HERE)   # the Aura firmware checkout (see checkpoint.firmware_root)
 def _load_token():
     # Keep the page token across server restarts, so a Console tab that was
     # already open keeps working after a restart (otherwise every button

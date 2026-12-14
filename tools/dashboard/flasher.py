@@ -49,7 +49,7 @@ class Flasher:
             self.lines.append({"t": time.time(), "line": line})
 
     def _script(self, port=None):
-        cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", self.script]
+        cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", self.script, "-Repo", self.root]
         if port:
             cmd += ["-Port", port]
         p = subprocess.Popen(cmd, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

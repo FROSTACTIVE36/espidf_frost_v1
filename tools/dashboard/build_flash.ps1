@@ -6,10 +6,16 @@
 param(
     [string]$Port = "",
     [switch]$Clean,
-    [switch]$AudioBypass
+    [switch]$AudioBypass,
+    [string]$Repo = ""   # the Aura firmware folder; the Console passes it (checkpoint.firmware_root)
 )
 $ErrorActionPreference = "Continue"
-$repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+if (-not $Repo) {
+    # By hand: this checkout if it holds the firmware, else the sibling aura_code folder.
+    $Repo = Join-Path $PSScriptRoot "..\.."
+    if (-not (Test-Path (Join-Path $Repo "main\CMakeLists.txt"))) { $Repo = Join-Path $PSScriptRoot "..\..\..\aura_code" }
+}
+$repo = Resolve-Path $Repo
 Set-Location $repo
 Write-Output "FLASH: step=env repo=$repo"
 # idf.py refuses to run when started from Git Bash (MSYSTEM set); this script is plain PowerShell.

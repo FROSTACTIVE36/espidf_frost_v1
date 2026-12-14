@@ -173,7 +173,9 @@ ID_RE = re.compile(r"\b((?:FR|NFR)-[A-Z]{3}-\d{2}|BUG-\d{2})\b")
 
 def build(ref="HEAD"):
     """Return {dataset name: rows} plus the shared meta list for one git ref."""
-    root = git("rev-parse", "--show-toplevel", root=HERE).strip()
+    sys.path.insert(0, HERE)
+    import checkpoint  # noqa: E402
+    root = checkpoint.firmware_root(HERE)
     head = git("rev-parse", "--short", ref, root=root).strip()
     with open(os.path.join(HERE, "features.json"), encoding="utf-8") as fh:
         manifest = json.load(fh)

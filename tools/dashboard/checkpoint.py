@@ -41,6 +41,33 @@ def repo_root(start=HERE):
     return git("rev-parse", "--show-toplevel", root=start)
 
 
+def firmware_root(start=HERE):
+    """The Aura firmware checkout the Console builds, flashes and reports on.
+
+    The Console lives on its own branch (Aura_Aqua_Console), so the firmware is another folder. In order:
+    FROST_FIRMWARE_DIR, then tools/dashboard/out/firmware_dir.txt, then this checkout if it holds the
+    firmware (main/CMakeLists.txt), then a sibling folder aura_code or espidf_frost_v1."""
+    env = os.environ.get("FROST_FIRMWARE_DIR", "").strip()
+    if env and os.path.isdir(env):
+        return os.path.abspath(env)
+    try:
+        with open(os.path.join(HERE, "out", "firmware_dir.txt"), encoding="utf-8") as fh:
+            saved = fh.read().strip()
+        if saved and os.path.isdir(saved):
+            return os.path.abspath(saved)
+    except OSError:
+        pass
+    own = repo_root(start)
+    if os.path.exists(os.path.join(own, "main", "CMakeLists.txt")):
+        return own
+    parent = os.path.dirname(own)
+    for name in ("aura_code", "espidf_frost_v1"):
+        path = os.path.join(parent, name)
+        if os.path.exists(os.path.join(path, "main", "CMakeLists.txt")):
+            return path
+    return own
+
+
 def now():
     return dt.datetime.now(dt.timezone.utc)
 
