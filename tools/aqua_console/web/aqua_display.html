@@ -1,0 +1,554 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Aqua Display Simulator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+<style>
+/* Layout: device stage on the left (sticky on desktop), presets + per-LED controls on the right, firmware JSON below. */
+:root{
+  --blue:#3A9ED7; --blue-deep:#2A80B5; --blue-dark:#1E6FA0;
+  --bg:#F5FAFE; --panel:#FFFFFF; --tint:#EAF5FC;
+  --ink:#12222B; --char:#3A4750; --mut:#6C7A85; --line:#E8EEF2;
+  --stage:#041828; --stage-2:#0B2538; --stage-fg:#CFE3F0;
+  --warn:#B9770E; --err:#C0392B; --ok:#1D9E75;
+  --d:'Syne',system-ui,sans-serif; --b:'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#08151F; --panel:#0E2130; --tint:#12304A; --ink:#E8F2F9; --char:#C3D3DE; --mut:#8EA2B1; --line:#1C3447;
+  --blue-deep:#5DB4E6; --stage:#020D17; --stage-2:#071B2A; --warn:#E3A33B; --err:#EE6B5E; --ok:#5DCAA5; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#08151F; --panel:#0E2130; --tint:#12304A; --ink:#E8F2F9; --char:#C3D3DE; --mut:#8EA2B1; --line:#1C3447;
+  --blue-deep:#5DB4E6; --stage:#020D17; --stage-2:#071B2A; --warn:#E3A33B; --err:#EE6B5E; --ok:#5DCAA5; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--char);font-family:var(--b);font-size:15px;line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 48px}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:24px}
+h1,h2,h3{font-family:var(--d);color:var(--ink);margin:0;text-wrap:balance}
+h1{font-size:clamp(28px,4.2vw,44px);font-weight:800;line-height:1.04;letter-spacing:-.015em}
+h1 span{color:var(--blue)}
+h2{font-size:15px;font-weight:700;letter-spacing:.02em}
+.kicker{font-family:var(--d);font-weight:700;font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:var(--blue-deep)}
+.lede{color:var(--mut);max-width:620px;margin:6px 0 0;font-size:16px}
+header{display:flex;flex-direction:column;gap:6px}
+
+.grid{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:24px;align-items:start}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+
+/* stage */
+.stage{position:sticky;top:calc(env(safe-area-inset-top,0px) + 16px);background:radial-gradient(120% 90% at 50% 0%,var(--stage-2),var(--stage));
+  border-radius:28px;padding:20px;color:var(--stage-fg);display:flex;flex-direction:column;gap:14px}
+@media (max-width:900px){.stage{position:relative;top:auto}}
+.stage svg{width:100%;max-width:380px;aspect-ratio:1;margin:0 auto;display:block}
+.stage .meta{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#8FB0C6}
+.stage .meta b{color:#E6F3FB;font-weight:700}
+.readout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.led{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:8px 10px;display:flex;gap:10px;align-items:center;min-width:0}
+.led i{width:14px;height:14px;border-radius:4px;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.15)}
+.led div{min-width:0}
+.led small{display:block;font-size:11px;color:#8FB0C6;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.led code{font-family:var(--mono);font-size:12px;color:#E6F3FB;font-variant-numeric:tabular-nums;white-space:nowrap}
+.events{display:flex;gap:8px;flex-wrap:wrap}
+.events button{flex:1 1 auto}
+
+/* generic controls */
+button{font-family:var(--b);font-weight:700;font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;
+  padding:9px 16px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+button:hover{border-color:var(--blue);color:var(--blue-deep)}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+button.primary:hover{background:var(--blue-dark);border-color:var(--blue-dark);color:#fff}
+.stage button{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.16);color:#E6F3FB}
+.stage button:hover{border-color:var(--blue);color:#fff;background:rgba(58,158,215,.25)}
+select,input[type=number]{font-family:var(--b);font-size:14px;color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:6px 8px;width:100%}
+input[type=range]{width:100%;accent-color:var(--blue)}
+input[type=color]{width:34px;height:30px;border:1.5px solid var(--line);border-radius:8px;padding:2px;background:var(--panel);cursor:pointer;flex:none}
+label{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--char);cursor:pointer}
+.chk input{accent-color:var(--blue);width:16px;height:16px}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.right{display:flex;flex-direction:column;gap:20px;min-width:0}
+.panel-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.panel-head p{margin:0;color:var(--mut);font-size:13px}
+
+/* presets */
+.preset-rows{display:flex;flex-direction:column;gap:10px}
+.prow{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:start}
+@media (max-width:560px){.prow{grid-template-columns:minmax(0,1fr);gap:6px}}
+.prow > span{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink);padding-top:7px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:7px;text-transform:none;letter-spacing:0;font-weight:500;font-size:13px;padding:6px 12px;border-width:1px}
+.chip i{width:9px;height:9px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(18,34,43,.25)}
+.chip.on{background:var(--tint);border-color:var(--blue);color:var(--ink)}
+
+/* global rules */
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:560px){.rules{grid-template-columns:minmax(0,1fr)}}
+.rule{background:var(--tint);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.rule p{margin:0;font-size:13px;color:var(--mut)}
+.inline{display:flex;align-items:center;gap:10px}
+.inline output{font-variant-numeric:tabular-nums;font-size:13px;color:var(--ink);min-width:40px;text-align:right}
+
+/* symbol cards */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media (max-width:640px){.cards{grid-template-columns:minmax(0,1fr)}}
+.card{border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:11px;min-width:0;background:var(--panel)}
+.card-head{display:flex;align-items:center;gap:10px}
+.card-head svg{width:34px;height:34px;flex:none;background:#050B10;border-radius:9px}
+.card-head h3{font-size:15px;font-weight:700}
+.card-head small{display:block;color:var(--mut);font-size:12px}
+.row{display:grid;grid-template-columns:86px minmax(0,1fr);align-items:center;gap:10px}
+.swatches{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.sw{width:22px;height:22px;border-radius:50%;padding:0;border:2px solid var(--panel);box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.sw:hover{box-shadow:0 0 0 2px var(--blue)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.two > div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.status{font-size:12.5px;border-radius:10px;padding:6px 10px;background:var(--tint);color:var(--char);min-height:32px}
+.status.warn{color:var(--warn)}
+.status.off{color:var(--mut)}
+
+/* json */
+textarea{width:100%;min-height:280px;font-family:var(--mono);font-size:12.5px;line-height:1.5;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:14px;padding:12px;resize:vertical}
+textarea:focus{border-color:var(--blue);outline:none}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.note{font-size:13px;color:var(--mut);margin:0}
+.note.ok{color:var(--ok)} .note.err{color:var(--err)}
+footer{font-size:12px;color:var(--mut);text-align:center}
+@media (prefers-reduced-motion: reduce){button{transition:none}}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="kicker">FROST Aqua · Front display</div>
+    <h1>Light every symbol <span>right.</span></h1>
+    <p class="lede">A live model of the Ø34 mm window and its four 3535 RGB LEDs: drink water, reminder, bottle on dock and goal reached. Pick a state from the colour map, tune colour, brightness, pattern and speed per symbol, then copy the config for firmware.</p>
+  </header>
+
+  <div class="grid">
+    <!-- device -->
+    <aside class="stage" aria-label="Device preview">
+      <div class="meta"><span>Scene <b id="sceneName">Custom</b></span><span id="clock">Day</span></div>
+      <div class="meta"><span>Ø34 mm window</span><span id="sizeText">9 mm symbols</span></div>
+      <svg id="device" viewBox="-30 -30 60 60" role="img" aria-label="Simulated FROST Aqua front window">
+        <defs>
+          <radialGradient id="puck" cx="50%" cy="35%" r="70%">
+            <stop offset="0" stop-color="#2A3640"/><stop offset=".6" stop-color="#141B21"/><stop offset="1" stop-color="#07090B"/>
+          </radialGradient>
+          <radialGradient id="glass" cx="35%" cy="25%" r="80%">
+            <stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset=".45" stop-color="#fff" stop-opacity=".02"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+          </radialGradient>
+          <filter id="halo" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="1.6"/></filter>
+          <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".45"/></filter>
+          <filter id="edge" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation=".16"/></filter>
+          <clipPath id="win"><circle r="17"/></clipPath>
+          <mask id="bottleMask" maskUnits="userSpaceOnUse" x="-10" y="-10" width="20" height="20">
+            <rect x="-10" y="-10" width="20" height="20" fill="#fff"/>
+            <path id="bottleBand" fill="#000"/>
+          </mask>
+        </defs>
+        <circle r="29" fill="url(#puck)"/>
+        <circle r="29" fill="none" stroke="#3A4650" stroke-width=".4" opacity=".6"/>
+        <circle r="18.6" fill="#05080A"/>
+        <circle r="18.2" fill="none" stroke="#2B3640" stroke-width=".5"/>
+        <g clip-path="url(#win)">
+          <circle r="17" fill="#060809"/>
+          <g id="symbols" transform="scale(1,-1)"></g>
+          <circle r="17" fill="url(#glass)"/>
+        </g>
+        <path d="M -12 -9 A 15 15 0 0 1 2 -15.5" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="1.2" stroke-linecap="round"/>
+      </svg>
+      <div class="readout" id="readout" aria-live="off"></div>
+      <div class="events">
+        <button type="button" id="btnLift" title="Clears every symbol marked 'clears on tap or lift'">Tap / lift bottle</button>
+        <button type="button" id="btnRestart">Restart timers</button>
+        <button type="button" id="btnOff">All off</button>
+      </div>
+    </aside>
+
+    <div class="right">
+      <section class="panel" aria-labelledby="hPresets">
+        <div class="panel-head"><h2 id="hPresets">States from the colour map</h2><p>Symbol states stack, so you can combine them.</p></div>
+        <div class="preset-rows" id="presets"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="hRules">
+        <div class="panel-head"><h2 id="hRules">Display rules</h2></div>
+        <div class="rules">
+          <div class="rule">
+            <label class="chk"><input type="checkbox" id="prioOn" checked> Only the most urgent symbol blinks</label>
+            <p>Other blinking symbols fall back to steady. Ties go <span id="tieText">bell, drop, bottle, then goal</span>.</p>
+          </div>
+          <div class="rule">
+            <label class="chk"><input type="checkbox" id="nightOn"> Night dim</label>
+            <div class="inline"><input type="range" id="nightLvl" min="5" max="100" step="5" value="25" aria-label="Night brightness level"><output id="nightOut">25%</output></div>
+            <p>Scales every LED to this share of its day brightness.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="hLeds">
+        <div class="panel-head"><h2 id="hLeds">Per-symbol settings</h2><p>LED index follows the quadrant order in the insert .scad. The trophy takes the sparkle's place as LED 3.</p></div>
+        <div class="cards" id="cards"></div>
+      </section>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="hJson">
+    <div class="panel-head"><h2 id="hJson">Firmware config</h2><p>Edit the JSON and apply it, or copy it out.</p></div>
+    <textarea id="json" spellcheck="false" aria-label="Display config JSON"></textarea>
+    <div class="actions">
+      <button type="button" class="primary" id="btnCopy">Copy JSON</button>
+      <button type="button" id="btnApply">Apply edited JSON</button>
+      <p class="note" id="jsonNote" role="status"></p>
+    </div>
+  </section>
+  <footer>All four symbols are traced from aqua_aura_insert.scad (9 mm symbols at ±7 mm, trophy in place of the sparkle). Cleaning reminders show on the bell in green. Colours on screen approximate the LED and diffuser.</footer>
+</div>
+
+<script>
+(() => {
+'use strict';
+const S = 9, F = 0.65 / 9;
+const rad = d => d * Math.PI / 180;
+const pathOf = pts => 'M' + pts.map(p => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join('L') + 'Z';
+const circ = (cx, cy, r) => `M${cx - r},${cy}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0Z`;
+function rrect(cx, cy, w, h, r){ const x = cx - w/2, y = cy - h/2;
+  return `M${x+r},${y}H${x+w-r}A${r},${r} 0 0 1 ${x+w},${y+r}V${y+h-r}A${r},${r} 0 0 1 ${x+w-r},${y+h}H${x+r}A${r},${r} 0 0 1 ${x},${y+h-r}V${y+r}A${r},${r} 0 0 1 ${x+r},${y}Z`; }
+function arcAt(cx,cy,r,w,a0,a1){ const o=[],i=[]; for(let a=a0;a<=a1;a+=3){o.push([cx+(r+w)*Math.cos(rad(a)),cy+(r+w)*Math.sin(rad(a))]); i.unshift([cx+r*Math.cos(rad(a)),cy+r*Math.sin(rad(a))]);}
+  return pathOf(o.concat(i)); }
+
+// ---- symbol geometry (mm at 9 mm symbol size, y up). First four ported from aqua_display_insert.scad ----
+function dropPaths(){ const pts=[]; for(let t=0;t<=356;t+=4){ const a=rad(t);
+  pts.push([0.36*S*Math.sin(a)*Math.pow(Math.abs(Math.sin(a/2)),1.4), 0.50*S*Math.cos(a)-0.06*S]); } return [pathOf(pts)]; }
+function bellPaths(){
+  const half=[[0,.30],[.10,.29],[.18,.25],[.23,.17],[.25,.06],[.26,-.06],[.29,-.15],[.35,-.21],[.42,-.24],[.42,-.31],[0,-.31]];
+  const pts=half.concat(half.slice(1,-1).reverse().map(p=>[-p[0],p[1]])).map(p=>[p[0]*S,p[1]*S]);
+  return [pathOf(pts), circ(0,.34*S,.06*S), circ(0,(-.31-F-.075)*S,.075*S),
+    arcAt(0,.02*S,.46*S,F*S,15,50), arcAt(0,.02*S,.46*S,F*S,130,165)];
+}
+function bottlePaths(){
+  const body = rrect(0,-.12*S,.44*S,.56*S,.09*S);
+  const shoulder = pathOf([[-.22*S,.10*S],[.22*S,.10*S],[.22*S,.14*S],[.10*S,.25*S],[-.10*S,.25*S],[-.22*S,.14*S]]);
+  const neck = pathOf([[-.10*S,.24*S],[.10*S,.24*S],[.10*S,.32*S],[-.10*S,.32*S]]);
+  const cap = rrect(0,(.28+.04+F+.045)*S,.28*S,.09*S,.03*S);
+  const base = rrect(0,(-.40-F-.04)*S,.70*S,.08*S,.03*S);
+  const top=[],bot=[]; for(let x=-.30;x<=.3001;x+=.02){ const w=.03*Math.sin(rad(x*1500));
+    top.push([x*S,(w+F/2-.02)*S]); bot.unshift([x*S,(w-F/2-.02)*S]); }
+  return {masked:[body,shoulder,neck], plain:[cap,base], band:pathOf(top.concat(bot))};
+}
+// trophy ported from aqua_aura_insert_6.scad (same module used in the 4-symbol insert)
+function hull2(pts){ pts=pts.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]); const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const lo=[],up=[]; for(const p of pts){ while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0) lo.pop(); lo.push(p); }
+  for(const p of pts.slice().reverse()){ while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0) up.pop(); up.push(p); }
+  return lo.slice(0,-1).concat(up.slice(0,-1)); }
+function trophyPaths(){
+  const pts=[[-.28,.38],[.28,.38],[.28,.42],[-.28,.42]].map(p=>[p[0]*S,p[1]*S]);
+  for(let t=0;t<360;t+=6) pts.push([.22*S*Math.cos(rad(t)), .14*S+.22*S*Math.sin(rad(t))]);
+  const hx=(.28+F)*S;
+  return [pathOf(hull2(pts)), rrect(0,-.14*S,.10*S,.26*S,.001), rrect(0,-.30*S,.30*S,.10*S,.02*S), rrect(0,-.40*S,.46*S,.10*S,.03*S),
+    arcAt(hx,.24*S,.07*S,F*S,-100,100), arcAt(-hx,.24*S,.07*S,F*S,80,280)];
+}
+
+const bottle = bottlePaths();
+document.getElementById('bottleBand').setAttribute('d', bottle.band);
+// LED 0-3 keep the 4-symbol indices, so firmware for either layout shares them.
+const SYM = [
+  {id:'drop',    name:'Drink water',         paths:dropPaths()},
+  {id:'bell',    name:'Reminder and cleaning',            paths:bellPaths()},
+  {id:'bottle',  name:'Keep bottle on dock', paths:null},
+  {id:'goal',    name:'Goal reached',        paths:trophyPaths()},
+];
+const LAYOUT = {
+  4:{label:'2×2', size:9, pos:{drop:[-7,7,'top-left'], bell:[7,7,'top-right'], bottle:[-7,-7,'bottom-left'], goal:[7,-7,'bottom-right']},
+     chase:['drop','bell','goal','bottle'], tie:['bell','drop','bottle','goal']},
+};
+const PATTERNS = ['off','steady','pulse','blink','flash','chase'];
+const URGENCY = ['Info','Low','Medium','High','Critical'];
+const LED = {blue:'#2F8BFF', soft:'#5AA9FF', amber:'#FF9A1F', red:'#FF3B30', green:'#22D37A', white:'#FFFFFF', yellow:'#FFD60A', purple:'#A35CFF', gold:'#FFB81C'};
+
+function shapeMarkup(s, fill){
+  const m = s.id==='bottle' ? bottle : null;
+  if(m) return `<g mask="url(#${s.id}Mask)">${m.masked.map(d=>`<path d="${d}" fill="${fill}"/>`).join('')}</g>`+m.plain.map(d=>`<path d="${d}" fill="${fill}"/>`).join('');
+  return s.paths.map(d=>`<path d="${d}" fill="${fill}"/>`).join('');
+}
+
+// ---- state ----
+const blank = () => ({color:LED.white, brightness:60, pattern:'off', period:1600, urgency:0, timeout:0, dismiss:false, state:null});
+const st = { mode:4, leds: SYM.map(blank), prio:true, night:false, nightLvl:25, t0: SYM.map(()=>performance.now()), scene:'Custom' };
+const active = () => SYM.map((s,i)=>i).filter(i => LAYOUT[st.mode].pos[SYM[i].id]);
+const idxOf = id => SYM.findIndex(s=>s.id===id);
+
+// ---- presets from the colour map ----
+const P = (label,cfg,modes=[4]) => ({label,cfg,modes});
+const PRESETS = {
+  drop:[
+    P('On track',            {color:LED.soft,  brightness:35, pattern:'steady', period:1600, urgency:0}),
+    P('Drink soon',          {color:LED.blue,  brightness:45, pattern:'pulse',  period:3000, urgency:1}),
+    P('Drink overdue',       {color:LED.amber, brightness:70, pattern:'pulse',  period:1800, urgency:2}),
+    P('Well behind goal',    {color:LED.red,   brightness:85, pattern:'blink',  period:500,  urgency:3}),
+    P('Sip detected (2 s)',  {color:LED.green, brightness:90, pattern:'flash',  period:2000, urgency:1, timeout:2000}),
+  ],
+  bottle:[
+    P('Docked (off)',        {pattern:'off', urgency:0}),
+    P('Lifted, waiting',     {color:LED.white, brightness:40, pattern:'pulse', period:3200, urgency:1}),
+    P('Away over 30 min',    {color:LED.amber, brightness:70, pattern:'pulse', period:1800, urgency:2}),
+    P('Away too long',       {color:LED.red,   brightness:85, pattern:'blink', period:700,  urgency:3}),
+  ],
+  bell:[
+    P('Off',                 {pattern:'off', urgency:0}),
+    P('Custom reminder',     {color:LED.yellow, brightness:65, pattern:'pulse', period:2000, urgency:2, dismiss:true}),
+    P('Alarm firing (10 s)', {color:LED.yellow, brightness:100,pattern:'blink', period:300,  urgency:4, timeout:10000, dismiss:true}),
+    P('Cleaning due today',  {color:LED.green,  brightness:50, pattern:'pulse', period:3200, urgency:1}),
+    P('Clean overdue 1 day', {color:LED.green,  brightness:70, pattern:'pulse', period:1400, urgency:2}),
+    P('Clean overdue 2+ days',{color:LED.green, brightness:85, pattern:'blink', period:700,  urgency:2}),
+  ],
+  goal:[
+    P('Off',                 {pattern:'off', urgency:0}),
+    P('Goal reached (8 s)',  {color:LED.gold,  brightness:95, pattern:'pulse',  period:600,  urgency:1, timeout:8000, dismiss:true}),
+    P('Goal met today',      {color:LED.gold,  brightness:25, pattern:'steady', period:1600, urgency:0}),
+  ],
+};
+const pre = (k,j) => ({...PRESETS[k][j].cfg, state:k+'.'+j});
+const offAll = () => active().forEach(i=>setSym(i,{pattern:'off',urgency:0,state:null}));
+const SCENES = [
+  {label:'Pairing / boot', fn(){ active().forEach(i=>setSym(i,{color:LED.white,brightness:70,pattern:'chase',period:1200,urgency:0,state:'scene.boot'})); }},
+  {label:'All clear', fn(){ offAll(); setSym(0,pre('drop',0)); }},
+  {label:'Busy afternoon', fn(){ offAll(); setSym(0,pre('drop',3)); setSym(2,pre('bottle',3)); setSym(1,pre('bell',5)); }},
+  {label:'Alarm over everything', fn(){ offAll(); setSym(0,pre('drop',3)); setSym(1,pre('bell',2)); setSym(2,pre('bottle',3)); }},
+  {label:'Goal celebration', fn(){ offAll();
+    active().forEach(i=>{ if(SYM[i].id!=='goal') setSym(i,{color:LED.gold,brightness:70,pattern:'chase',period:900,urgency:0,timeout:3600,state:'scene.goal'}); });
+    setSym(idxOf('goal'),pre('goal',1)); }},
+];
+const ROWS = [['drop','Drink water'],['bottle','Bottle dock'],['bell','Reminder and cleaning'],['goal','Goal reached'],['scene','Whole display']];
+
+function setSym(i, cfg){ Object.assign(st.leds[i], {timeout:0, dismiss:false}, cfg); st.t0[i] = performance.now(); }
+
+// ---- device: rebuilt per layout ----
+const $ = id => document.getElementById(id);
+const symG = $('symbols');
+let halo=[],soft=[],core=[],ri=[],rc=[];
+function buildDevice(){
+  const L = LAYOUT[st.mode], k = L.size / S;
+  symG.innerHTML = active().map(i=>{ const s=SYM[i], p=L.pos[s.id]; return `<g transform="translate(${p[0]},${p[1]}) scale(${k})">
+    <g>${shapeMarkup(s,'#141A1F')}</g>
+    <g id="halo${i}" filter="url(#halo)" opacity="0">${shapeMarkup(s,'#fff')}</g>
+    <g id="soft${i}" filter="url(#soft)" opacity="0">${shapeMarkup(s,'#fff')}</g>
+    <g id="core${i}" filter="url(#edge)" opacity="0">${shapeMarkup(s,'#fff')}</g></g>`; }).join('');
+  $('readout').innerHTML = active().map(i=>`<div class="led"><i id="ri${i}"></i><div><small>LED ${i} · ${SYM[i].id}</small><code id="rc${i}">0 0 0</code></div></div>`).join('');
+  halo=[];soft=[];core=[];ri=[];rc=[];
+  active().forEach(i=>{ halo[i]=$('halo'+i); soft[i]=$('soft'+i); core[i]=$('core'+i); ri[i]=$('ri'+i); rc[i]=$('rc'+i); });
+  SYM.forEach((s,i)=>{ const card=$('card'+i); card.hidden = !L.pos[s.id]; if(L.pos[s.id]) $('pos'+i).textContent = L.pos[s.id][2]; });
+  $('tieText').textContent = L.tie.join(', ').replace(/, ([^,]*)$/,', then $1');
+  $('sizeText').textContent = `${L.size} mm symbols`;
+}
+
+// ---- presets UI ----
+const presetsEl = $('presets');
+function renderPresets(){
+  presetsEl.innerHTML = ROWS.map(([key,label])=>{
+    let items;
+    if(key==='scene') items = SCENES.map((s,j)=>(!s.modes||s.modes.includes(st.mode)) ? `<button type="button" class="chip${st.scene===s.label?' on':''}" data-scene="${j}">${s.label}</button>` : '').filter(Boolean);
+    else { if(!LAYOUT[st.mode].pos[key]) return ''; const i = idxOf(key);
+      items = PRESETS[key].map((p,j)=>{ if(!p.modes.includes(st.mode)) return '';
+        const on = st.leds[i].state===key+'.'+j;
+        const dot = p.cfg.pattern==='off' ? 'transparent;box-shadow:inset 0 0 0 1.5px var(--mut)' : p.cfg.color;
+        return `<button type="button" class="chip${on?' on':''}" data-sym="${key}" data-p="${j}"><i style="background:${dot}"></i>${p.label}</button>`; }).filter(Boolean); }
+    return `<div class="prow"><span>${label}</span><div class="chips">${items.join('')}</div></div>`;
+  }).join('');
+}
+presetsEl.addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  if(b.dataset.scene!==undefined){ const sc = SCENES[+b.dataset.scene]; sc.fn(); st.scene = sc.label; }
+  else { const key=b.dataset.sym, j=+b.dataset.p; setSym(idxOf(key), pre(key,j)); st.scene='Custom'; }
+  syncAll();
+});
+
+// ---- cards UI ----
+const cardsEl = $('cards');
+const SW = Object.entries(LED);
+cardsEl.innerHTML = SYM.map((s,i)=>`
+<article class="card" id="card${i}" aria-labelledby="ct${i}">
+  <div class="card-head">
+    <svg viewBox="-6 -6 12 12" aria-hidden="true"><g transform="scale(1,-1)">${shapeMarkup(s,'#fff')}</g></svg>
+    <div><h3 id="ct${i}">${s.name}</h3><small>LED ${i} · <span id="pos${i}"></span></small></div>
+  </div>
+  <div class="row"><label for="col${i}">Colour</label>
+    <div class="swatches"><input type="color" id="col${i}" data-i="${i}" data-k="color">${SW.map(([n,c])=>`<button type="button" class="sw" style="background:${c}" data-i="${i}" data-sw="${c}" aria-label="${n}" title="${n}"></button>`).join('')}</div></div>
+  <div class="row"><label for="pat${i}">Pattern</label>
+    <select id="pat${i}" data-i="${i}" data-k="pattern">${PATTERNS.map(p=>`<option value="${p}">${p[0].toUpperCase()+p.slice(1)}</option>`).join('')}</select></div>
+  <div class="row"><label for="bri${i}">Brightness</label>
+    <div class="inline"><input type="range" id="bri${i}" min="0" max="100" data-i="${i}" data-k="brightness"><output id="briOut${i}"></output></div></div>
+  <div class="row"><label for="per${i}">Speed</label>
+    <div class="inline"><input type="range" id="per${i}" min="200" max="5000" step="50" data-i="${i}" data-k="period"><output id="perOut${i}"></output></div></div>
+  <div class="two">
+    <div><label for="urg${i}">Urgency</label><select id="urg${i}" data-i="${i}" data-k="urgency">${URGENCY.map((u,k)=>`<option value="${k}">${k} · ${u}</option>`).join('')}</select></div>
+    <div><label for="tmo${i}">Auto-off</label><select id="tmo${i}" data-i="${i}" data-k="timeout">
+      ${[[0,'Never'],[2000,'After 2 s'],[3600,'After 3.6 s'],[5000,'After 5 s'],[8000,'After 8 s'],[10000,'After 10 s'],[30000,'After 30 s'],[60000,'After 1 min']].map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></div>
+  </div>
+  <label class="chk"><input type="checkbox" id="dis${i}" data-i="${i}" data-k="dismiss"> Clears on tap or lift</label>
+  <div class="status" id="status${i}"></div>
+</article>`).join('');
+
+cardsEl.addEventListener('input', e=>{
+  const el = e.target, i = +el.dataset.i, k = el.dataset.k; if(!k) return;
+  let v = el.type==='checkbox' ? el.checked : el.value;
+  if(['brightness','period','urgency','timeout'].includes(k)) v = +v;
+  st.leds[i][k] = v; st.leds[i].state = null; st.scene='Custom';
+  if(['pattern','timeout','period'].includes(k)) st.t0[i] = performance.now();
+  if(k==='color' && st.leds[i].pattern==='off') st.leds[i].pattern='steady';
+  syncAll(el.id);
+});
+cardsEl.addEventListener('click', e=>{
+  const b = e.target.closest('[data-sw]'); if(!b) return; const i=+b.dataset.i;
+  st.leds[i].color = b.dataset.sw; if(st.leds[i].pattern==='off') st.leds[i].pattern='steady';
+  st.leds[i].state=null; st.scene='Custom'; st.t0[i]=performance.now(); syncAll();
+});
+
+// ---- rules + events ----
+$('prioOn').addEventListener('change', e=>{ st.prio = e.target.checked; syncAll(); });
+$('nightOn').addEventListener('change', e=>{ st.night = e.target.checked; syncAll(); });
+$('nightLvl').addEventListener('input', e=>{ st.nightLvl = +e.target.value; syncAll('nightLvl'); });
+$('btnRestart').addEventListener('click', ()=>{ const n=performance.now(); st.t0 = st.t0.map(()=>n); });
+$('btnOff').addEventListener('click', ()=>{ offAll(); st.scene='Custom'; syncAll(); });
+$('btnLift').addEventListener('click', ()=>{ let n=0; active().forEach(i=>{ const l=st.leds[i]; if(l.dismiss && l.pattern!=='off'){ setSym(i,{pattern:'off',state:null}); n++; } });
+  if(n) st.scene='Custom'; syncAll(); });
+
+// ---- effective state: timeouts, priority rule ----
+function effective(now){
+  const tie = LAYOUT[st.mode].tie;
+  const eff = SYM.map((s,i)=>{ const l=st.leds[i]; const on = !!LAYOUT[st.mode].pos[s.id];
+    const expired = on && l.timeout>0 && now - st.t0[i] > l.timeout;
+    return {pattern: !on||expired ? 'off' : l.pattern, expired, suppressed:false}; });
+  if(st.prio){
+    const blinkers = active().filter(i=>eff[i].pattern==='blink');
+    if(blinkers.length>1){
+      blinkers.sort((a,b)=> (st.leds[b].urgency - st.leds[a].urgency) || (tie.indexOf(SYM[a].id) - tie.indexOf(SYM[b].id)));
+      blinkers.slice(1).forEach(i=>{ eff[i].pattern='steady'; eff[i].suppressed=SYM[blinkers[0]].name; });
+    }
+  }
+  return eff;
+}
+function level(pattern, i, now){
+  const T = Math.max(100, st.leds[i].period); const p = (((now - st.t0[i]) % T) + T) % T / T;
+  switch(pattern){
+    case 'off': return 0;
+    case 'steady': return 1;
+    case 'pulse': return 0.06 + 0.94 * (0.5 - 0.5*Math.cos(2*Math.PI*p));
+    case 'blink': return p < 0.5 ? 1 : 0;
+    case 'flash': return p < 0.06 ? p/0.06 : Math.exp(-(p-0.06)*4.5);
+    case 'chase': { const order = LAYOUT[st.mode].chase, n = order.length;
+      const g = ((now % T) / T) * n; const d = ((g - order.indexOf(SYM[i].id)) % n + n) % n; return Math.max(0, 1 - d/1.4); }
+  }
+  return 0;
+}
+const hex2rgb = h => [1,3,5].map(k=>parseInt(h.slice(k,k+2),16));
+const mixWhite = (rgb,a) => rgb.map(c=>Math.round(c+(255-c)*a));
+
+// ---- render loop ----
+let lastStatus = '';
+function frame(now){
+  const eff = effective(now);
+  const nf = st.night ? st.nightLvl/100 : 1;
+  active().forEach(i=>{
+    const l = st.leds[i], e = eff[i];
+    const v = level(e.pattern, i, now) * (l.brightness/100) * nf;      // 0..1 drive level
+    const rgb = hex2rgb(l.color);
+    const out = rgb.map(c=>Math.round(c*v));
+    const vis = Math.pow(v, 0.55);                                      // perceived brightness
+    const hot = `rgb(${mixWhite(rgb, 0.45*vis).join(',')})`, col = `rgb(${rgb.join(',')})`;
+    halo[i].setAttribute('opacity', (0.85*vis).toFixed(3)); halo[i].querySelectorAll('path').forEach(p=>p.setAttribute('fill',col));
+    soft[i].setAttribute('opacity', (0.9*vis).toFixed(3));  soft[i].querySelectorAll('path').forEach(p=>p.setAttribute('fill',col));
+    core[i].setAttribute('opacity', Math.min(1, vis*1.1).toFixed(3)); core[i].querySelectorAll('path').forEach(p=>p.setAttribute('fill',hot));
+    ri[i].style.background = v>0.004 ? `rgb(${rgb.map(c=>Math.round(c*Math.max(vis,.08))).join(',')})` : '#0A0F13';
+    rc[i].textContent = out.map(n=>String(n).padStart(3,' ')).join(' ');
+  });
+  const sig = JSON.stringify(eff);
+  if(sig!==lastStatus){ lastStatus = sig; renderStatus(eff); }
+  requestAnimationFrame(frame);
+}
+function renderStatus(eff){
+  active().forEach(i=>{ const e=eff[i], el=$('status'+i), l=st.leds[i]; el.className='status';
+    if(e.expired){ el.textContent='Auto-off reached. Restart timers to replay.'; el.classList.add('off'); }
+    else if(e.suppressed){ el.textContent=`Blink held to steady: ${e.suppressed} is more urgent.`; el.classList.add('warn'); }
+    else if(l.pattern==='off'){ el.textContent='LED off.'; el.classList.add('off'); }
+    else { const pr = l.state ? labelFor(l.state) : 'Custom'; el.textContent = `${pr} · ${l.pattern}${l.pattern==='steady'?'':' every '+(l.period/1000).toFixed(2)+' s'}`; }
+  });
+}
+function labelFor(state){ if(state==='scene.boot') return 'Pairing / boot'; if(state==='scene.goal') return 'Goal celebration';
+  const [k,j]=state.split('.'); return PRESETS[k]?.[+j]?.label || 'Custom'; }
+
+// ---- sync controls + JSON ----
+function syncAll(skipId){
+  st.leds.forEach((l,i)=>{
+    const set=(id,v)=>{ const el=$(id); if(el && el.id!==skipId){ if(el.type==='checkbox') el.checked=v; else el.value=v; } };
+    set('col'+i,l.color); set('pat'+i,l.pattern); set('bri'+i,l.brightness); set('per'+i,l.period);
+    set('urg'+i,l.urgency); set('tmo'+i,l.timeout); set('dis'+i,l.dismiss);
+    $('briOut'+i).textContent = l.brightness+'%';
+    $('perOut'+i).textContent = (l.period/1000).toFixed(2)+' s';
+  });
+  $('prioOn').checked = st.prio; $('nightOn').checked = st.night; $('nightLvl').value = st.nightLvl; $('nightOut').textContent = st.nightLvl+'%';
+  $('clock').innerHTML = st.night ? `Night dim <b>${st.nightLvl}%</b>` : 'Day brightness';
+  $('sceneName').textContent = st.scene;
+  renderPresets(); lastStatus='';
+  if(document.activeElement !== $('json')) $('json').value = JSON.stringify(toConfig(), null, 2);
+}
+function toConfig(){
+  const L = LAYOUT[st.mode];
+  return {
+    schema: 'frost-aqua-display/1',
+    layout: L.label, led_count: st.mode, symbol_mm: L.size, window_mm: 34,
+    led_type: 'RGB 3535, I2C addressable',
+    priority_rule: { enabled: st.prio, blinking_patterns: ['blink'], fallback: 'steady', tie_order: L.tie },
+    night_dim: { enabled: st.night, level_pct: st.nightLvl },
+    chase_order: L.chase,
+    leds: active().map(i=>{ const l=st.leds[i]; return {
+      index: i, symbol: SYM[i].id, position: L.pos[SYM[i].id][2],
+      state: l.state ? labelFor(l.state) : 'custom',
+      pattern: l.pattern, color: l.color.toUpperCase(), rgb: hex2rgb(l.color),
+      brightness: Math.round(l.brightness*2.55), brightness_pct: l.brightness,
+      period_ms: l.period, timeout_ms: l.timeout, urgency: l.urgency, dismiss_on_lift: l.dismiss }; })
+  };
+}
+function fromConfig(c){
+  if(!c || !Array.isArray(c.leds) || c.leds.length!==4) throw new Error('Expected a "leds" array with 4 entries.');
+  const mode = c.leds.length;
+  const hexOk = /^#[0-9a-fA-F]{6}$/;
+  const next = c.leds.map((l,i)=>{
+    const idx = typeof l.symbol==='string' ? idxOf(l.symbol) : (typeof l.index==='number' ? l.index : i);
+    if(idx<0 || !SYM[idx]) throw new Error(`Unknown symbol "${l.symbol}". Use drop, bell, bottle or goal.`);
+    if(!PATTERNS.includes(l.pattern)) throw new Error(`LED ${idx}: pattern must be one of ${PATTERNS.join(', ')}.`);
+    const color = hexOk.test(l.color||'') ? l.color : (Array.isArray(l.rgb) ? '#'+l.rgb.map(n=>Math.max(0,Math.min(255,n|0)).toString(16).padStart(2,'0')).join('') : null);
+    if(!color) throw new Error(`LED ${idx}: give "color" as #RRGGBB or "rgb" as [r,g,b].`);
+    const pct = l.brightness_pct ?? (l.brightness!=null ? Math.round(l.brightness/2.55) : 60);
+    return [idx,{color:color.toLowerCase(), brightness:clamp(pct,0,100), pattern:l.pattern, period:clamp(l.period_ms??1600,100,10000),
+      urgency:clamp(l.urgency??0,0,4), timeout:Math.max(0,l.timeout_ms|0), dismiss:!!l.dismiss_on_lift, state:null}];
+  });
+  st.mode = mode;
+  SYM.forEach((_,i)=>setSym(i,{pattern:'off',state:null}));
+  next.forEach(([idx,cfg])=>setSym(idx,cfg));
+  if(c.priority_rule) st.prio = !!c.priority_rule.enabled;
+  if(c.night_dim){ st.night = !!c.night_dim.enabled; if(c.night_dim.level_pct!=null) st.nightLvl = clamp(c.night_dim.level_pct,5,100); }
+  st.scene = 'Custom'; buildDevice();
+}
+const clamp = (v,a,b) => Math.min(b, Math.max(a, +v||0));
+
+const note = $('jsonNote');
+function say(msg, cls){ note.textContent = msg; note.className = 'note ' + (cls||''); }
+$('btnCopy').addEventListener('click', ()=>{
+  const ta = $('json'); ta.value = JSON.stringify(toConfig(), null, 2);
+  const fallback = ()=>{ ta.focus(); ta.select(); say('Copy is blocked here. The JSON is selected, so press Ctrl+C or ⌘C.', ''); };
+  try { navigator.clipboard.writeText(ta.value).then(()=>say('Copied to clipboard.','ok'), fallback); } catch(e){ fallback(); }
+});
+$('btnApply').addEventListener('click', ()=>{
+  try { fromConfig(JSON.parse($('json').value)); $('json').blur(); syncAll(); say('Applied. The display now runs this config.','ok'); }
+  catch(e){ say((e instanceof SyntaxError ? 'The JSON does not parse: ' : '') + e.message, 'err'); }
+});
+
+setSym(0,pre('drop',1));
+buildDevice(); syncAll(); requestAnimationFrame(frame);
+})();
+</script>
+
+</body></html>
