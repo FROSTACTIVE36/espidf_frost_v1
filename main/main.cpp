@@ -3061,6 +3061,8 @@ extern "C" void app_main()
                  * for 10 s, plus reactions after a reminder and the
                  * check-in face when the web app connects.
                  */
+                aura_ui_set_bottle_measuring(consumption_tracker_is_measuring());
+                if (consumption_tracker_take_refill()) aura_ui_bottle_refilled();
                 if (aura_ui_idle_update(now, reminder_engine_is_dnd_enabled(), action_log_visible))
                 {
                     ir_activity_pending = false;

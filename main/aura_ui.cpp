@@ -32,6 +32,7 @@ constexpr uint32_t IDLE_CYCLE_MS = 60000;      // clock 50 s + face 10 s
 constexpr uint32_t IDLE_FACE_MS = 10000;
 constexpr uint32_t FOCUS_CYCLE_MS = 60000;     // Pomodoro: focus face 6 s per minute
 constexpr uint32_t FOCUS_FACE_MS = 6000;
+constexpr int SLUSHY_FROM_MIN = 14 * 60;        // Slushy idle face possible from 2 PM
 
 uint64_t now_ms()
 {
@@ -283,6 +284,10 @@ bool idle_face_on = false;
 bool was_night = false;
 bool night_known = false;
 std::atomic<bool> checkin_pending{false};
+bool bottle_measuring = false;
+bool refill_pending = false;
+bool curious_on = false;
+Player curious;    // loops while the docked bottle is weighed
 
 uint64_t focus_anchor = 0;
 bool focus_face_on = false;
@@ -312,6 +317,13 @@ Face mood_face(std::time_t now, bool dnd)
     if (!valid) return face("settled", AuraExpr::SETTLED);
     if (!inside(m, wake_min, sleep_min)) return face("asleep", AuraExpr::ASLEEP);
     if (inside(m, (sleep_min + 1440 - 60) % 1440, sleep_min)) return face("sleepy", AuraExpr::SLEEPY);
+    // Behind on water: from 2 PM, under half the day's goal (calibrated bottle only). On track: Settled.
+    const uint32_t goal = consumption_tracker_daily_goal_ml();
+    if (m >= SLUSHY_FROM_MIN && goal > 0 && consumption_tracker_bottle_learned() &&
+        consumption_tracker_daily_consumed_ml() * 2 < goal)
+    {
+        return face("slushy", AuraExpr::SLUSHY);
+    }
     return face("settled", AuraExpr::SETTLED);
 }
 
@@ -443,6 +455,37 @@ bool aura_ui_idle_update(std::time_t now, bool dnd, bool action_log_visible)
         reaction.start(face("pa_checkin", AuraExpr::LOOKUP), false);
     }
 
+    // Bottle put back: Curious while it is weighed, then Re-frosted after a refill.
+    if (refill_pending)
+    {
+        refill_pending = false;
+        curious.stop();
+        curious_on = false;
+        mood.stop();
+        reaction.start(face("refrosted", AuraExpr::REFROSTED), false);
+    }
+    if (bottle_measuring && !reaction.active)
+    {
+        if (!curious_on)
+        {
+            curious_on = true;
+            mood.stop();
+            idle_face_on = false;
+            curious.start(face("curious", AuraExpr::CURIOUS), true);
+            return true;
+        }
+        curious.update();
+        return true;
+    }
+    if (curious_on)
+    {
+        // Weighing over (no drink, no refill): back to the clock.
+        curious_on = false;
+        curious.stop();
+        idle_anchor = now_ms();
+        return false;
+    }
+
     static bool reacting = false;
     if (reaction.update())
     {
@@ -551,6 +594,16 @@ void aura_ui_apply_json(const char* json_text)
     wake_min = wake;
     sleep_min = sleep;
     ESP_LOGI(TAG, "day %02d:%02d to %02d:%02d (asleep outside)", wake / 60, wake % 60, sleep / 60, sleep % 60);
+}
+
+void aura_ui_set_bottle_measuring(bool measuring)
+{
+    bottle_measuring = measuring;
+}
+
+void aura_ui_bottle_refilled()
+{
+    refill_pending = true;
 }
 
 void aura_ui_app_connected()

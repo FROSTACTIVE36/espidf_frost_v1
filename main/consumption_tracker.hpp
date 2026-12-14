@@ -22,6 +22,12 @@ void consumption_tracker_set_initial_remaining(float remaining_ml);
 void consumption_tracker_update();
 
 bool consumption_tracker_is_busy();
+/* The bottle is back on the dock and is being weighed (settling or measuring), and the bottle is calibrated. */
+bool consumption_tracker_is_measuring();
+/* True once after a refill was detected (the bottle came back heavier). */
+bool consumption_tracker_take_refill();
+/* The bottle is calibrated (capacity and empty weight learned). */
+bool consumption_tracker_bottle_learned();
 bool consumption_tracker_screen_active();
 void consumption_tracker_render_screen();
 

@@ -72,5 +72,10 @@ void aura_ui_apply_json(const char* json_text);
 /* Any task: the web app connected over BLE. */
 void aura_ui_app_connected();
 
+/* Bottle on the dock being weighed (calibrated bottles only): Curious loops until the weighing ends. */
+void aura_ui_set_bottle_measuring(bool measuring);
+/* A refill was detected: Re-frosted plays once. */
+void aura_ui_bottle_refilled();
+
 /* Forget the idle cycle so the clock shows now (e.g. after another screen). */
 void aura_ui_reset_idle();

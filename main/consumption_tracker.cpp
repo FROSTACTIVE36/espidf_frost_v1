@@ -70,6 +70,7 @@ enum class TrackerState : uint8_t
 };
 
 TrackerState state = TrackerState::IDLE;
+bool refill_pending = false;
 bool initialized = false;
 bool daily_loaded = false;
 bool tracking_enabled = true;
@@ -430,6 +431,7 @@ void process_weight(float total_grams)
             last_remaining_ml,
             water_ml
         );
+        refill_pending = true;
     }
     else if (consumed_ml > 0.0f && consumed_ml >= NOISE_ML)
     {
@@ -718,6 +720,26 @@ bool consumption_tracker_is_busy()
         state == TrackerState::MEASURING ||
         state == TrackerState::ZEROING ||
         autozero_due(now_ms());
+}
+
+bool consumption_tracker_bottle_learned()
+{
+    const ScaleCalibration calibration = scale_get_calibration();
+    return calibration.valid && calibration.capacity_ml > 0.0f && calibration.empty_bottle_g > 0.0f;
+}
+
+bool consumption_tracker_is_measuring()
+{
+    if (!initialized || !tracking_enabled) return false;
+    if (state != TrackerState::SETTLING && state != TrackerState::MEASURING) return false;
+    return consumption_tracker_bottle_learned();
+}
+
+bool consumption_tracker_take_refill()
+{
+    const bool was = refill_pending;
+    refill_pending = false;
+    return was;
 }
 
 bool consumption_tracker_screen_active()

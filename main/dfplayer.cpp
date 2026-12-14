@@ -13,9 +13,9 @@
 namespace
 {
 constexpr uart_port_t UART_PORT = UART_NUM_1;
-// Schematic: ESP32 IO18 -> DFPlayer RX, DFPlayer TX -> ESP32 IO17 (as in the hardware team's sketch).
-constexpr gpio_num_t TX_PIN = GPIO_NUM_18;
-constexpr gpio_num_t RX_PIN = GPIO_NUM_17;
+// Fixed, as on the main branch: ESP32 IO17 -> DFPlayer RX, DFPlayer TX -> ESP32 IO18.
+constexpr gpio_num_t TX_PIN = GPIO_NUM_17;
+constexpr gpio_num_t RX_PIN = GPIO_NUM_18;
 constexpr gpio_num_t BUSY_PIN = GPIO_NUM_14;
 constexpr int BAUD_RATE = 9600;
 constexpr int RX_BUFFER_SIZE = 512;
