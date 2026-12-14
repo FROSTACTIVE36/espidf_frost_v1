@@ -1950,7 +1950,7 @@ static int gap_event_handler(
                     "OK:CONNECTED"
                 );
 
-                aura_ui_app_connected();
+                // App connect is an island notification only (no full-screen Check-in face).
 
                 action_log_show_bluetooth(
                     true,

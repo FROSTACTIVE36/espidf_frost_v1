@@ -38,6 +38,86 @@ void copy_message(const char* text)
     std::strncpy(message, text, sizeof(message) - 1);
     message[sizeof(message) - 1] = '\0';
 }
+
+/*
+ * Short notifications wait their turn: a new one replaces the one on screen only after that one has shown
+ * for MIN_SHOW_MS; until then it queues. A notification from the source already on screen (volume 10, 11,
+ * 12...) updates the text in place, and one already queued from the same source is replaced.
+ */
+constexpr uint32_t MIN_SHOW_MS = 1500;
+constexpr size_t QUEUE_SIZE = 4;
+
+struct Pending
+{
+    ActionLogSource source;
+    uint32_t duration_ms;
+    char text[64];
+};
+
+Pending queue[QUEUE_SIZE] = {};
+size_t queued = 0;
+
+void show_now(ActionLogSource from, const char* text, uint32_t duration_ms, uint64_t current)
+{
+    visible = true;
+    source = from;
+    indeterminate = false;
+    progress_percentage = -1;
+    expires_at_ms = current + duration_ms;
+    visible_since_ms = current;
+    copy_message(text);
+}
+
+/* Called with the lock held. */
+void post_temporary(ActionLogSource from, const char* text, uint32_t duration_ms)
+{
+    if (ota_active) return;   // OTA and audio upload keep display priority, as before
+    const uint64_t current = now_ms();
+    if (visible && source == from && !indeterminate)
+    {
+        // Same source on screen: new text, new lifetime, no new entry animation.
+        expires_at_ms = current + duration_ms;
+        copy_message(text);
+        return;
+    }
+    if (visible && current - visible_since_ms < MIN_SHOW_MS)
+    {
+        size_t slot = queued;
+        for (size_t i = 0; i < queued; ++i)
+        {
+            if (queue[i].source == from) slot = i;
+        }
+        if (slot == queued)
+        {
+            if (queued == QUEUE_SIZE)
+            {
+                // Full: the oldest waiting notification gives way.
+                std::memmove(&queue[0], &queue[1], sizeof(Pending) * (QUEUE_SIZE - 1));
+                slot = QUEUE_SIZE - 1;
+            }
+            else
+            {
+                ++queued;
+            }
+        }
+        queue[slot].source = from;
+        queue[slot].duration_ms = duration_ms;
+        std::strncpy(queue[slot].text, text ? text : "", sizeof(queue[slot].text) - 1);
+        queue[slot].text[sizeof(queue[slot].text) - 1] = '\0';
+        return;
+    }
+    show_now(from, text, duration_ms, current);
+}
+
+/* Called with the lock held, when nothing is on screen. */
+void show_next_queued(uint64_t current)
+{
+    if (queued == 0 || ota_active) return;
+    const Pending next = queue[0];
+    std::memmove(&queue[0], &queue[1], sizeof(Pending) * (QUEUE_SIZE - 1));
+    --queued;
+    show_now(next.source, next.text, next.duration_ms, current);
+}
 }
 
 void action_log_init()
@@ -52,6 +132,7 @@ void action_log_init()
     expires_at_ms = 0;
     visible_since_ms = 0;
     message[0] = '\0';
+    queued = 0;
     taskEXIT_CRITICAL(&lock);
 }
 
@@ -74,142 +155,57 @@ void action_log_update()
         expires_at_ms = 0;
         visible_since_ms = 0;
         message[0] = '\0';
+        show_next_queued(current);
+    }
+    else if (!visible)
+    {
+        show_next_queued(current);
     }
     taskEXIT_CRITICAL(&lock);
 }
 
 void action_log_show_bottle(const char* text, uint32_t duration_ms)
 {
-    if (!initialized)
-    {
-        action_log_init();
-    }
-
+    if (!initialized) action_log_init();
     taskENTER_CRITICAL(&lock);
-
-    // OTA always has display priority over bottle events.
-    if (!ota_active)
-    {
-        visible = true;
-        source = ActionLogSource::BOTTLE;
-        indeterminate = false;
-        progress_percentage = -1;
-        const uint64_t current = now_ms();
-        expires_at_ms = current + duration_ms;
-        visible_since_ms = current;
-        copy_message(text);
-    }
-
+    post_temporary(ActionLogSource::BOTTLE, text, duration_ms);
     taskEXIT_CRITICAL(&lock);
 }
 
 void action_log_show_bluetooth(bool connected, uint32_t duration_ms)
 {
-    if (!initialized)
-    {
-        action_log_init();
-    }
-
+    if (!initialized) action_log_init();
     taskENTER_CRITICAL(&lock);
-
-    // OTA keeps priority over temporary Bluetooth messages.
-    if (!ota_active)
-    {
-        visible = true;
-        source = ActionLogSource::BLUETOOTH;
-        indeterminate = false;
-        progress_percentage = -1;
-
-        const uint64_t current = now_ms();
-        expires_at_ms = current + duration_ms;
-        visible_since_ms = current;
-
-        copy_message(
-            connected
-                ? "connected"
-                : "disconnected"
-        );
-    }
-
+    post_temporary(ActionLogSource::BLUETOOTH, connected ? "connected" : "disconnected", duration_ms);
     taskEXIT_CRITICAL(&lock);
 }
 
 void action_log_show_volume(uint8_t volume, uint32_t duration_ms)
 {
-    if (!initialized)
-    {
-        action_log_init();
-    }
-
+    if (!initialized) action_log_init();
+    char volume_message[64] = {};
+    if (volume == 0) std::snprintf(volume_message, sizeof(volume_message), "Muted");
+    else std::snprintf(volume_message, sizeof(volume_message), "Volume %u", static_cast<unsigned>(volume));
     taskENTER_CRITICAL(&lock);
-
-    // OTA always keeps display priority over temporary volume notifications.
-    if (!ota_active)
-    {
-        visible = true;
-
-        /*
-         * Reuse the existing Bluetooth Action Log presentation so no display
-         * changes are required. The message identifies this as a volume event.
-         */
-        source = ActionLogSource::VOLUME;
-        indeterminate = false;
-        progress_percentage = -1;
-
-        const uint64_t current = now_ms();
-        expires_at_ms = current + duration_ms;
-        visible_since_ms = current;
-
-        char volume_message[64] = {};
-
-        if (volume == 0)
-        {
-            std::snprintf(
-                volume_message,
-                sizeof(volume_message),
-                "Muted"
-            );
-        }
-        else
-        {
-            std::snprintf(
-                volume_message,
-                sizeof(volume_message),
-                "Volume %u",
-                static_cast<unsigned>(volume)
-            );
-        }
-
-        copy_message(volume_message);
-    }
-
+    post_temporary(ActionLogSource::VOLUME, volume_message, duration_ms);
     taskEXIT_CRITICAL(&lock);
 }
 
 void action_log_show_configuration_updated(uint32_t duration_ms)
 {
-    if (!initialized)
-    {
-        action_log_init();
-    }
-
+    if (!initialized) action_log_init();
     taskENTER_CRITICAL(&lock);
-
-    // OTA keeps priority over temporary configuration notifications.
-    if (!ota_active)
+    // Ends "Syncing" (same source) in place, or waits its turn behind another notification.
+    if (visible && source == ActionLogSource::CONFIGURATION && indeterminate)
     {
-        visible = true;
-        source = ActionLogSource::CONFIGURATION;
         indeterminate = false;
-        progress_percentage = -1;
-
-        const uint64_t current = now_ms();
-        expires_at_ms = current + duration_ms;
-        visible_since_ms = current;
-
+        expires_at_ms = now_ms() + duration_ms;
         copy_message("Habits loaded");
     }
-
+    else
+    {
+        post_temporary(ActionLogSource::CONFIGURATION, "Habits loaded", duration_ms);
+    }
     taskEXIT_CRITICAL(&lock);
 }
 

@@ -186,6 +186,11 @@ static constexpr size_t FRAME_BYTES =
 
 static uint16_t* last_frame_buffer = nullptr;
 static uint16_t* blend_frame_buffer = nullptr;
+// The screen without the island: the island is drawn on top for the push, then the screen is put back.
+static uint16_t* island_base_buffer = nullptr;
+static bool island_on_frame = false;      // the last pushed frame showed the island
+static uint64_t last_present_ms = 0;
+static void draw_action_log_overlay();
 static uint16_t* screen_frame_buffer = nullptr;
 
 static bool last_frame_valid = false;
@@ -257,12 +262,37 @@ static void remember_current_frame()
     last_frame_valid = true;
 }
 
+/* Draw the action log island over whatever screen is being pushed. Returns true when it was drawn. */
+static bool island_begin()
+{
+    ActionLogSnapshot snapshot;
+    if (!action_log_get_snapshot(snapshot)) return false;
+    if (island_base_buffer == nullptr)
+    {
+        draw_action_log_overlay();   // no spare buffer: drawn into the screen as before, not removed later
+        return false;
+    }
+    std::memcpy(island_base_buffer, screen_frame_buffer, FRAME_BYTES);
+    draw_action_log_overlay();
+    return true;
+}
+
+/* Put the screen back without the island, so screens that redraw only part of the frame keep working. */
+static void island_end(bool drawn)
+{
+    if (drawn) std::memcpy(screen_frame_buffer, island_base_buffer, FRAME_BYTES);
+    island_on_frame = drawn;
+    last_present_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
+}
+
 static void present_screen_frame(bool animate)
 {
     if (!display_ready || !sprite_ready || screen_frame_buffer == nullptr)
     {
         return;
     }
+
+    const bool island_drawn = island_begin();
 
     const bool can_crossfade =
         animate &&
@@ -320,6 +350,28 @@ static void present_screen_frame(bool animate)
 
     remember_current_frame();
     display_mirror_frame_presented();
+    island_end(island_drawn);
+}
+
+void display_island_tick(bool allowed)
+{
+    if (!display_ready || !sprite_ready || screen_frame_buffer == nullptr) return;
+    ActionLogSnapshot snapshot;
+    const bool visible = allowed && action_log_get_snapshot(snapshot);
+    if (!visible && !island_on_frame) return;
+    if (!allowed)
+    {
+        // Onboarding: no island; one push of the plain screen if one was showing.
+        display.startWrite();
+        screen.pushSprite(0, 0);
+        display.endWrite();
+        island_on_frame = false;
+        return;
+    }
+    // Re-push the current screen about 30 times a second while the island animates, and once after it closes.
+    const uint64_t now = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
+    if (now - last_present_ms < 33) return;
+    present_screen_frame(false);
 }
 
 
@@ -436,6 +488,10 @@ bool display_init()
     blend_frame_buffer = static_cast<uint16_t*>(
         heap_caps_malloc(FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
     );
+    island_base_buffer = static_cast<uint16_t*>(
+        heap_caps_malloc(FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+    );
+    if (island_base_buffer == nullptr) ESP_LOGW(TAG, "Island buffer unavailable; the island is drawn into the screen");
 
     if (last_frame_buffer == nullptr || blend_frame_buffer == nullptr)
     {
@@ -1492,6 +1548,68 @@ static void draw_action_log_volume_icon(
     screen.drawLine(center_x + 12, center_y + 4, center_x + 9, center_y + 7, color);
 }
 
+/*
+ * Word-wrap an island message to the text area width (font_small must be loaded).
+ * Returns the number of lines (1 to ACTION_LOG_MAX_LINES); a word longer than a line is cut.
+ */
+static constexpr int ACTION_LOG_MAX_LINES = 4;
+
+static int wrap_action_log_message(const char* text, int max_width, char lines[][64])
+{
+    int count = 0;
+    const char* p = text;
+    while (*p && count < ACTION_LOG_MAX_LINES)
+    {
+        while (*p == ' ') ++p;
+        if (!*p) break;
+        char line[64] = {};
+        size_t len = 0;
+        const char* best_end = nullptr;   // end of the last word that fits
+        const char* q = p;
+        while (*q)
+        {
+            const char* word_end = q;
+            while (*word_end && *word_end != ' ') ++word_end;
+            char trial[64] = {};
+            const size_t trial_len = std::min<size_t>(static_cast<size_t>(word_end - p), sizeof(trial) - 1);
+            std::memcpy(trial, p, trial_len);
+            if (screen.textWidth(trial) > max_width) break;
+            best_end = word_end;
+            len = trial_len;
+            std::memcpy(line, trial, len + 1);
+            q = word_end;
+            while (*q == ' ') ++q;
+        }
+        if (!best_end)
+        {
+            // One word wider than the line: cut it where it still fits.
+            while (*q && *q != ' ' && len < sizeof(line) - 1)
+            {
+                line[len] = *q;
+                line[len + 1] = '\0';
+                if (screen.textWidth(line) > max_width)
+                {
+                    line[len] = '\0';
+                    break;
+                }
+                ++len;
+                ++q;
+            }
+            if (len == 0) break;
+            best_end = p + len;
+        }
+        std::memcpy(lines[count], line, sizeof(line));
+        ++count;
+        p = best_end;
+    }
+    if (count == 0)
+    {
+        lines[0][0] = '\0';
+        count = 1;
+    }
+    return count;
+}
+
 static void draw_action_log_overlay()
 {
     ActionLogSnapshot snapshot;
@@ -1534,21 +1652,36 @@ static void draw_action_log_overlay()
     }
 
     static constexpr int COMPACT_WIDTH = 42;
-    static constexpr int EXPANDED_WIDTH = 170;
+    static constexpr int EXPANDED_WIDTH = 170;    // constant: long messages wrap and the island grows taller
     static constexpr int COMPACT_HEIGHT = 28;
-    static constexpr int EXPANDED_HEIGHT = 42;
+    static constexpr int EXPANDED_HEIGHT = 42;    // one line
+    static constexpr int MAX_CORNER_RADIUS = EXPANDED_HEIGHT / 2;
     static constexpr int ISLAND_CENTER_X = 120;
     static constexpr int ISLAND_BOTTOM_MARGIN = 30;
+
+    const bool has_icon = snapshot.source == ActionLogSource::BOTTLE ||
+                          snapshot.source == ActionLogSource::BLUETOOTH ||
+                          snapshot.source == ActionLogSource::VOLUME;
+    // Text area of the fully expanded island: right of the icon, or the whole width.
+    const int text_left_offset = has_icon ? 39 : 12;
+    const int text_width = EXPANDED_WIDTH - text_left_offset - (has_icon ? 10 : 12);
+
+    screen.loadFont(font_small);
+    screen.setTextSize(1);
+    char lines[ACTION_LOG_MAX_LINES][64] = {};
+    const int line_count = wrap_action_log_message(snapshot.message, text_width, lines);
+    const int line_height = screen.fontHeight() + 2;
+    const int target_height = line_count <= 1 ? EXPANDED_HEIGHT : EXPANDED_HEIGHT + (line_count - 1) * line_height;
 
     const int island_width = COMPACT_WIDTH + static_cast<int>(
         static_cast<float>(EXPANDED_WIDTH - COMPACT_WIDTH) * expansion
     );
     const int island_height = COMPACT_HEIGHT + static_cast<int>(
-        static_cast<float>(EXPANDED_HEIGHT - COMPACT_HEIGHT) * expansion
+        static_cast<float>(target_height - COMPACT_HEIGHT) * expansion
     );
     const int island_x = ISLAND_CENTER_X - (island_width / 2);
     const int island_y = DISPLAY_HEIGHT - ISLAND_BOTTOM_MARGIN - island_height;
-    const int corner_radius = island_height / 2;
+    const int corner_radius = std::min(island_height / 2, MAX_CORNER_RADIUS);
 
     // Soft shadow gives the island separation from the clock background.
     screen.fillRoundRect(
@@ -1602,7 +1735,8 @@ static void draw_action_log_overlay()
     {
         icon_x = island_x + 22;
     }
-    const int icon_y = island_y + (island_height / 2);
+    // One line: the icon sits in the middle. Several lines: beside the first line.
+    const int icon_y = line_count <= 1 ? island_y + (island_height / 2) : island_y + (EXPANDED_HEIGHT / 2);
 
     // Bottle, Bluetooth and Volume use symbols inside the Action Log.
     // OTA uses text only; its progress is shown by the full-screen arc.
@@ -1623,24 +1757,11 @@ static void draw_action_log_overlay()
     // Reveal text only after enough room exists, preventing overlap during entry.
     if (expansion > 0.55f)
     {
-        char display_message[30] = {};
-        std::snprintf(
-            display_message,
-            sizeof(display_message),
-            "%.27s",
-            snapshot.message
-        );
-
-        screen.loadFont(font_small);
         screen.setTextDatum(lgfx::textdatum_t::middle_center);
         screen.setTextColor(ACTION_LOG_TEXT_COLOR);
-        screen.setTextSize(1);
 
         int text_center_x = ISLAND_CENTER_X;
-
-        if (snapshot.source == ActionLogSource::BOTTLE ||
-            snapshot.source == ActionLogSource::BLUETOOTH ||
-            snapshot.source == ActionLogSource::VOLUME)
+        if (has_icon)
         {
             const int text_area_left = island_x + 39;
             const int text_area_right = island_x + island_width - 10;
@@ -1648,13 +1769,14 @@ static void draw_action_log_overlay()
                 ((text_area_right - text_area_left) / 2);
         }
 
-        screen.drawString(
-            display_message,
-            text_center_x,
-            icon_y
-        );
-        screen.unloadFont();
+        // Lines centred in the island; a one-line message lands exactly where it always did.
+        const int first_line_y = island_y + (island_height / 2) - ((line_count - 1) * line_height) / 2;
+        for (int i = 0; i < line_count; ++i)
+        {
+            screen.drawString(lines[i], text_center_x, first_line_y + i * line_height);
+        }
     }
+    screen.unloadFont();
 }
 
 static void draw_ota_full_screen_progress_arc()
@@ -2076,8 +2198,7 @@ void display_show_home(const HomeScreenState& s)
         screen.fillSmoothCircle(mx + 5, 27, 8, home_rgb(0x041828));
     }
 
-    draw_ota_full_screen_progress_arc();
-    draw_action_log_overlay();
+    draw_ota_full_screen_progress_arc();   // the island itself is drawn by present_screen_frame
 
     /*
      * Cross-fade Home when returning from a reminder, and also on the first
@@ -2264,8 +2385,7 @@ void display_show_morning_greeting(time_t now, uint32_t t_ms)
     // Round screen: black outside the circle (the panel hides it; keeps the mirror tidy).
     screen.fillArc(120, 120, 120, 170, 0.0f, 360.0f, TFT_BLACK);
 
-    draw_ota_full_screen_progress_arc();
-    draw_action_log_overlay();
+    draw_ota_full_screen_progress_arc();   // the island itself is drawn by present_screen_frame
     present_screen_frame(false);
     normal_reminder_visible = false;
     boot_transition_pending = false;
@@ -2535,10 +2655,12 @@ static void draw_calibration_screen(
         ACTION_LOG_MUTED_COLOR
     );
 
+    const bool island_drawn = island_begin();
     display.startWrite();
     screen.pushSprite(0, 0);
     display.endWrite();
     display_mirror_frame_presented();
+    island_end(island_drawn);
 }
 
 void display_show_calibration_remove_bottle()

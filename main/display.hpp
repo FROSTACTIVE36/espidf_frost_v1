@@ -7,6 +7,9 @@
 #include "reminder_types.hpp"
 
 bool display_init();
+/* Main loop, every pass: keeps the action log island animating over any screen, and removes it when it
+ * closes. allowed=false (onboarding) keeps it off. */
+void display_island_tick(bool allowed);
 
 void display_clear(
     uint16_t color

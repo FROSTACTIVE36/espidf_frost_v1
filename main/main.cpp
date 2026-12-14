@@ -2607,6 +2607,9 @@ extern "C" void app_main()
          */
         bool dock_state_changed = false;
 
+        // The action log island over any screen (none during onboarding, where it would cover the QR code).
+        display_island_tick(!onboarding_active);
+
         if (!onboarding_active)
         {
             action_log_update();
