@@ -184,8 +184,8 @@
     {
       "id": "FR-POM-03",
       "area": "Pomodoro",
-      "name": "Start and stop with an IR double-tap",
-      "status": "implemented",
+      "name": "Start and stop Pomodoro from the app only (instant or scheduled); no tapping on the device",
+      "status": "proposed",
       "modules": [
         "acknowledgement_input.cpp",
         "pomodoro.cpp"
