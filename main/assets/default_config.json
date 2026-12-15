@@ -1,0 +1,305 @@
+{
+  "_meta": {
+    "schema_ver": 6,
+    "device": "FROST"
+  },
+  "reminders": {
+    "hydration": {
+      "enabled": true,
+      "start_date": "2026-09-29",
+      "end_date": "2027-09-28",
+      "days": [],
+      "abs": {
+        "times": [
+          {
+            "h": 9,
+            "m": 0
+          },
+          {
+            "h": 11,
+            "m": 30
+          },
+          {
+            "h": 15,
+            "m": 0
+          }
+        ]
+      },
+      "display_ms": 10000,
+      "require_ack": true
+    },
+    "stretch": {
+      "enabled": true,
+      "start_date": "2026-09-29",
+      "end_date": "2027-09-28",
+      "days": [],
+      "abs": {
+        "times": [
+          {
+            "h": 12,
+            "m": 0
+          },
+          {
+            "h": 17,
+            "m": 0
+          }
+        ]
+      },
+      "display_ms": 10000,
+      "require_ack": true
+    },
+    "eye": {
+      "enabled": true,
+      "start_date": "2026-09-29",
+      "end_date": "2027-09-28",
+      "days": [],
+      "abs": {
+        "times": [
+          {
+            "h": 10,
+            "m": 0
+          },
+          {
+            "h": 16,
+            "m": 0
+          }
+        ]
+      },
+      "display_ms": 10000,
+      "require_ack": true
+    },
+    "walk": {
+      "enabled": true,
+      "start_date": "2026-09-29",
+      "end_date": "2027-09-28",
+      "days": [],
+      "abs": {
+        "times": [
+          {
+            "h": 8,
+            "m": 0
+          }
+        ]
+      },
+      "display_ms": 10000,
+      "require_ack": true
+    },
+    "bottle_clean": {
+      "enabled": true,
+      "start_date": "2026-09-29",
+      "end_date": "2027-09-28",
+      "interval_days": 7,
+      "time": {
+        "h": 17,
+        "m": 0
+      },
+      "display_ms": 15000,
+      "require_ack": true
+    },
+    "meditation": {
+      "enabled": false,
+      "start_date": "2026-09-29",
+      "end_date": "2027-09-28",
+      "days": [],
+      "times": [
+        {
+          "start": {
+            "h": 6,
+            "m": 0
+          },
+          "end": {
+            "h": 7,
+            "m": 0
+          }
+        }
+      ],
+      "display_ms": 600000,
+      "require_ack": true
+    },
+    "medication": {
+      "enabled": true,
+      "require_ack": true,
+      "snooze_min": 10,
+      "display_ms": 15000,
+      "medicines": [
+        {
+          "id": "med_001",
+          "label": "Vitamin D",
+          "enabled": true,
+          "start": "2026-01-01",
+          "end": "2026-12-31",
+          "days": null,
+          "text_x": 120,
+          "text_y": 160,
+          "text_size": 2,
+          "text_color": 65535,
+          "text_align": 1,
+          "text_width": 180,
+          "doses": [
+            {
+              "h": 8,
+              "m": 0
+            },
+            {
+              "h": 12,
+              "m": 0
+            },
+            {
+              "h": 18,
+              "m": 0
+            }
+          ]
+        },
+        {
+          "id": "med_002",
+          "label": "BP Tablet",
+          "enabled": true,
+          "start": "2026-01-01",
+          "end": "2026-12-31",
+          "days": [],
+          "text_x": 120,
+          "text_y": 160,
+          "text_size": 2,
+          "text_color": 65535,
+          "text_align": 1,
+          "text_width": 180,
+          "doses": [
+            {
+              "h": 9,
+              "m": 0
+            },
+            {
+              "h": 21,
+              "m": 0
+            }
+          ]
+        }
+      ]
+    },
+    "custom": {
+      "enabled": true,
+      "display_ms": 15000,
+      "require_ack": true,
+      "events": [
+        {
+          "id": "custom_001",
+          "label": "Water plants",
+          "days": [
+            "mon",
+            "wed"
+          ],
+          "text_x": 120,
+          "text_y": 100,
+          "text_size": 2,
+          "text_color": 65535,
+          "text_align": 1,
+          "text_width": 180,
+          "start_date": "2026-09-29",
+          "end_date": "2027-09-28",
+          "times": [
+            {
+              "h": 9,
+              "m": 0
+            },
+            {
+              "h": 16,
+              "m": 0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "audio": {
+    "volume": 20,
+    "pomodoro": {
+      "enabled": true,
+      "tracks": [
+        20,
+        21
+      ]
+    },
+    "meditation": {
+      "enabled": true,
+      "tracks": [
+        22
+      ]
+    },
+    "healing": {
+      "enabled": true,
+      "require_dock": true,
+      "tracks": [
+        60,
+        61,
+        62
+      ]
+    },
+    "healing_schedules": [
+      {
+        "enabled": true,
+        "start_time": "06:00",
+        "end_time": "07:00",
+        "days": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri"
+        ]
+      },
+      {
+        "enabled": true,
+        "start_time": "12:30",
+        "end_time": "13:00",
+        "days": [
+          "sat",
+          "sun"
+        ]
+      },
+      {
+        "enabled": true,
+        "start_time": "21:00",
+        "end_time": "21:30",
+        "days": []
+      }
+    ]
+  },
+  "pomodoro": {
+    "enabled": true,
+    "start_date": "2026-09-29",
+    "end_date": "2027-09-28",
+    "days": [],
+    "focus_min": 25,
+    "break_min": 5,
+    "laps": [
+      {
+        "start": {
+          "h": 9,
+          "m": 0
+        },
+        "cycles": 4
+      },
+      {
+        "start": {
+          "h": 14,
+          "m": 0
+        },
+        "cycles": 4
+      }
+    ],
+    "focus_counter": {
+      "x": 120,
+      "y": 150,
+      "text_size": 3,
+      "text_color": 65535,
+      "text_align": 1
+    },
+    "break_counter": {
+      "x": 120,
+      "y": 150,
+      "text_size": 3,
+      "text_color": 0,
+      "text_align": 1
+    }
+  }
+}

@@ -749,10 +749,32 @@ void display_show_walk_reminder()
     normal_reminder_visible = true;
 }
 
+static const char* face_caption = nullptr;
+
+void display_set_face_caption(const char* text)
+{
+    face_caption = (text && text[0]) ? text : nullptr;
+}
+
+/* Caption in the bottom band (baseline y 206, at most 160 px wide): the eyes sit around y 106,
+ * so the text never covers the eye animation. Shown from 0.6 s into the face. */
+static void draw_face_caption(uint32_t t_ms)
+{
+    if (!face_caption || t_ms < 600) return;
+    screen.setFont(&lgfx::fonts::FreeSansBold9pt7b);
+    screen.setTextSize(1.0f);
+    if (screen.textWidth(face_caption) > 160) screen.setTextSize(160.0f / static_cast<float>(screen.textWidth(face_caption)));
+    screen.setTextDatum(lgfx::textdatum_t::baseline_center);
+    screen.setTextColor(lgfx::color565(0xEA, 0xF5, 0xFC));
+    screen.drawString(face_caption, 120, 206);
+    screen.setTextSize(1.0f);
+}
+
 void display_show_aura_face(AuraExpr expr, uint32_t t_ms, bool first_frame, bool show_label)
 {
     if (!display_ready || !sprite_ready) return;
     aura_draw_face(screen, expr, t_ms, show_label);
+    draw_face_caption(t_ms);
     present_screen_frame(first_frame);
     normal_reminder_visible = true;
 }
@@ -761,6 +783,7 @@ bool display_show_aura_live(int index, uint32_t t_ms, bool first_frame, bool sho
 {
     if (!display_ready || !sprite_ready) return true;   // nothing to draw on; keep playing
     if (!aura_draw_live(screen, index, t_ms, show_label)) return false;
+    draw_face_caption(t_ms);
     present_screen_frame(first_frame);
     normal_reminder_visible = true;
     return true;

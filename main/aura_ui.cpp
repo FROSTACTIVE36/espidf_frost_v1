@@ -32,6 +32,7 @@ constexpr uint32_t IDLE_CYCLE_MS = 60000;      // clock 50 s + face 10 s
 constexpr uint32_t IDLE_FACE_MS = 10000;
 constexpr uint32_t FOCUS_CYCLE_MS = 60000;     // Pomodoro: focus face 6 s per minute
 constexpr uint32_t FOCUS_FACE_MS = 6000;
+constexpr bool FOCUS_FACE_ENABLED = false;      // FR-POM-04: timer shown continuously
 constexpr int SLUSHY_FROM_MIN = 14 * 60;        // Slushy idle face possible from 2 PM
 
 uint64_t now_ms()
@@ -46,11 +47,27 @@ struct Face
     int live;          // index in the live bundle, -1 if not loaded
     AuraExpr builtin;  // fallback
     const char* id;
+    const char* caption = nullptr;   // one line under the eyes, what the face means
 };
 
-Face face(const char* id, AuraExpr fallback)
+/* What each face means, in a few words (at most 14 characters). */
+const char* caption_for(const char* id)
 {
-    return Face{aura_live_find(id), fallback, id};
+    static const struct { const char* id; const char* text; } CAPTIONS[] = {
+        {"settled", "On track!"},     {"slushy", "Sip time?"},          {"sleepy", "Winding down"},
+        {"asleep", "Resting..."},     {"pa_rest", "Breathe easy"},      {"wake", "Good morning!"},
+        {"curious", "Weighing..."},   {"refrosted", "Fresh refill!"},   {"alert", "Habit time!"},
+        {"nudge", "Still waiting..."},{"gulp", "Sip logged!"},          {"pa_welldone", "Medicine taken"},
+        {"joy", "Habit done!"},       {"wink", "Snoozed"},              {"droop", "Missed one"},
+    };
+    for (const auto& c : CAPTIONS)
+        if (std::strcmp(c.id, id) == 0) return c.text;
+    return nullptr;
+}
+
+Face face(const char* id, AuraExpr fallback, const char* caption = nullptr)
+{
+    return Face{aura_live_find(id), fallback, id, caption ? caption : caption_for(id)};
 }
 
 uint32_t face_length_ms(const Face& f)
@@ -63,8 +80,9 @@ uint32_t face_length_ms(const Face& f)
 
 void draw_face(const Face& f, uint32_t t, bool first)
 {
-    if (f.live >= 0 && display_show_aura_live(f.live, t, first, false)) return;
-    display_show_aura_face(f.builtin, t, first, false);
+    display_set_face_caption(f.caption);
+    if (!(f.live >= 0 && display_show_aura_live(f.live, t, first, false))) display_show_aura_face(f.builtin, t, first, false);
+    display_set_face_caption(nullptr);   // other screens (demo, gallery) draw faces without one
 }
 
 /* Plays one face, either once (plus a hold) or looping until stopped. */
@@ -72,7 +90,7 @@ struct Player
 {
     bool active = false;
     bool loop = false;
-    Face f{-1, AuraExpr::SETTLED, ""};
+    Face f{-1, AuraExpr::SETTLED, "", nullptr};
     uint64_t started = 0;
     uint64_t last_frame = 0;
     uint32_t length = 0;
@@ -310,7 +328,7 @@ bool inside(int m, int from, int to)   // [from, to) on a 24 h clock
 
 Face mood_face(std::time_t now, bool dnd)
 {
-    if (dnd) return face("asleep", AuraExpr::ASLEEP);
+    if (dnd) return face("asleep", AuraExpr::ASLEEP, "Do not disturb");
     if (audio_manager_get_background_mode() == AudioBackgroundMode::HEALING) return face("pa_rest", AuraExpr::SLEEPY);
     bool valid = false;
     const int m = minute_of_day(now, &valid);
@@ -531,7 +549,8 @@ bool aura_ui_pomodoro_update(bool focus_stage, bool* needs_redraw)
         if (needs_redraw) *needs_redraw = true;
         return false;
     }
-    if (!focus_stage)
+    // FR-POM-04: the time remaining stays on screen for the whole Pomodoro; no Focus face slot.
+    if (!focus_stage || !FOCUS_FACE_ENABLED)
     {
         focus_anchor = 0;
         if (focus_face_on)

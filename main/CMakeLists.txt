@@ -48,6 +48,7 @@ idf_component_register(
 
     EMBED_TXTFILES
         "assets/aura_live.json"
+        "assets/default_config.json"
 
     EMBED_FILES
         "assets/cards/card_hydration_0.png"

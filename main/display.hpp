@@ -129,6 +129,10 @@ void display_set_dnd_indicator(bool enabled);
  * first_frame is true, otherwise pushes directly for smooth animation.
  */
 void display_show_aura_face(AuraExpr expr, uint32_t t_ms, bool first_frame, bool show_label);
+
+/* One-line caption drawn under the face (bottom band, clear of the eyes), or nullptr for none.
+ * Kept until changed; applies to display_show_aura_face and display_show_aura_live. */
+void display_set_face_caption(const char* text);
 /* Live expression from the console (aura_live.hpp); false if not loaded. */
 bool display_show_aura_live(int index, uint32_t t_ms, bool first_frame, bool show_label);
 /* message replaces the card's main line when not null (medicine / custom label). */
