@@ -142,8 +142,8 @@
     {
       "id": "FR-REM-05",
       "area": "Reminders",
-      "name": "Acknowledge a reminder with an IR gesture",
-      "status": "implemented",
+      "name": "Answer a reminder without a hand gesture (sip for hydration, Done in the app for others); IR no longer acknowledges",
+      "status": "proposed",
       "modules": [
         "acknowledgement_input.cpp"
       ],
