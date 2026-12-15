@@ -7,8 +7,10 @@
 Shows git versioning, features/bugs mapped to versions and code, prompt history
 and checkpoints, the latest JSON files, and the board's live status. Buttons
 commit, push to GitHub with your own git login, revert commits and restore
-checkpoints. It listens on 127.0.0.1 only, and every action needs a per-run
-token that only the page it serves knows.
+checkpoints. It listens on every address by default (--host), so other PCs on
+the same Wi-Fi can open http://<this PC's IP>:8765; --host 127.0.0.1 keeps it
+on this PC only. There is no login: anyone who can open the page can use it.
+Every action needs the token that only the page it serves knows.
 
 Board status needs pyserial (already in the ESP-IDF Python environment, or
 `pip install pyserial`). Without it the rest of the dashboard still works.
@@ -17,10 +19,12 @@ Board status needs pyserial (already in the ESP-IDF Python environment, or
 import argparse
 import collections
 import glob
+import ipaddress
 import json
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import threading
@@ -706,6 +710,11 @@ def make_handler(board):
                     return self.send(200, board.tune.status())
                 if u.path == "/api/sysmon":
                     return self.send(200, board.sysmon.status())
+                if u.path == "/journey":
+                    # User journey: the Aura user's stages from unboxing to every day (static).
+                    with open(os.path.join(HERE, "web", "journey.html"), encoding="utf-8") as fh:
+                        html = fh.read()
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
                 if u.path == "/requirements":
                     # Requirements: PRD, firmware and hardware requirement documents (static, diagram-first).
                     with open(os.path.join(HERE, "web", "requirements.html"), encoding="utf-8") as fh:
@@ -779,7 +788,7 @@ def make_handler(board):
 
         def do_POST(self):
             u = urlparse(self.path)
-            if self.headers.get("X-Frost-Token") != TOKEN or self.headers.get("Host", "").split(":")[0] not in ("127.0.0.1", "localhost"):
+            if self.headers.get("X-Frost-Token") != TOKEN or not _host_ok(self.headers.get("Host", "")):
                 return self.send(403, {"error": "Reload the dashboard page and try again"})
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -797,9 +806,46 @@ def make_handler(board):
     return Handler
 
 
+def _host_ok(host):
+    """Actions only for a page opened by IP address, localhost or this PC's name (blocks DNS rebinding)."""
+    name = host.rsplit(":", 1)[0].strip("[]") if host.count(":") <= 1 or host.startswith("[") else host
+    if name.lower() in ("localhost", socket.gethostname().lower()):
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+def lan_addresses():
+    """This PC's IPv4 addresses on the local network, for the 'open from another PC' link."""
+    out = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith("127.") and ip not in out:
+                out.append(ip)
+    except OSError:
+        pass
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))   # no packet is sent; picks the outgoing interface
+        ip = s.getsockname()[0]
+        s.close()
+        if ip in out:
+            out.remove(ip)
+        out.insert(0, ip)
+    except OSError:
+        pass
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description="Live FROST Aura firmware dashboard")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--host", default="0.0.0.0",
+                    help="address to listen on: 0.0.0.0 = this PC and the local network (default), 127.0.0.1 = this PC only")
     ap.add_argument("--board-port", help="serial port to watch, e.g. COM8 (default: first ESP32 USB port)")
     ap.add_argument("--monitor", action="store_true", help="attach to the board's serial log at start")
     ap.add_argument("--aqua-port", help="FROST Aqua serial port, e.g. COM12 (default: the one picked on the Aqua page)")
@@ -824,13 +870,16 @@ def main():
             super().handle_error(request, client_address)
 
     try:
-        srv = Server(("127.0.0.1", args.port), make_handler(board))
+        srv = Server((args.host, args.port), make_handler(board))
     except OSError as exc:
         print(f"Port {args.port} is already in use ({exc}). Is the FROST console already running? "
               f"Open http://127.0.0.1:{args.port} or stop the other copy first.")
         board.set_monitor(False)
         sys.exit(1)
     print(f"FROST firmware dashboard: http://127.0.0.1:{args.port}  (repo {ROOT}). Ctrl+C to stop.")
+    if args.host not in ("127.0.0.1", "localhost"):
+        for ip in lan_addresses():
+            print(f"  From another PC on this network: http://{ip}:{args.port}")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -205,6 +205,7 @@
     <button type="button" class="grp" data-grp="projectdata" aria-expanded="true"><span class="sw" style="background:var(--accent)"></span>Project data<span class="chev" aria-hidden="true">›</span></button>
     <div class="items" data-items="projectdata">
       <button role="tab" data-tab="requirements">Requirements</button>
+      <button role="tab" data-tab="journey">User journey</button>
       <button role="tab" data-tab="features">Features</button>
       <button role="tab" data-tab="bugs">Bugs &amp; tests</button>
       <button role="tab" data-tab="git">Changes &amp; GitHub</button>
@@ -350,6 +351,15 @@
       <a class="muted" style="font-size:13px" href="/sysmon" target="_blank" rel="noopener">Open in its own window ↗</a>
     </div>
     <iframe id="sysmon-frame" title="Memory and CPU" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
+  </section>
+
+  <!-- User journey: the Aura user's stages from unboxing to every day (web/journey.html) -->
+  <section class="panel" id="tab-journey" hidden>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+      <span class="muted" style="font-size:13px">What the user does, what Aura shows and what the app does, stage by stage.</span>
+      <a class="muted" style="font-size:13px" href="/journey" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="journey-frame" title="User journey" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
   </section>
 
   <!-- Requirements: PRD, firmware and hardware requirement documents (web/requirements.html) -->
@@ -604,6 +614,7 @@ function showTab(name) {
   if (name === 'audiolog' && !$('#audiolog-frame').src) $('#audiolog-frame').src = '/audiolog';
   if (name === 'eol' && !$('#eol-frame').src) $('#eol-frame').src = '/eol';
   if (name === 'requirements' && !$('#requirements-frame').src) $('#requirements-frame').src = '/requirements';
+  if (name === 'journey' && !$('#journey-frame').src) $('#journey-frame').src = '/journey';
   // Memory & CPU: load while shown, unload when leaving so the board stops reporting (its lease runs out after 30 s).
   if (name === 'macros' && !$('#macros-frame').getAttribute('src')) $('#macros-frame').src = '/macros';
   if (name === 'sysmon' && !$('#sysmon-frame').getAttribute('src')) $('#sysmon-frame').src = '/sysmon';
