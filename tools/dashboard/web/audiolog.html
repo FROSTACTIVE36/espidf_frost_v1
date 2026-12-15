@@ -98,7 +98,7 @@
     <div class="card">
       <h2>Board log <span class="badge" id="count">0 lines</span></h2>
       <div class="filters" id="filters"></div>
-      <div class="toolbar" style="margin:0 0 8px"><input type="search" id="q" placeholder="Filter text"><label class="muted"><input type="checkbox" id="follow" checked> Follow</label><label class="muted"><input type="checkbox" id="errs"> Warnings and errors only</label></div>
+      <div class="toolbar" style="margin:0 0 8px"><input type="search" id="q" placeholder="Filter text"><input type="checkbox" id="follow" checked hidden><button class="btn" id="btn-follow" type="button" title="Auto-scroll on: the log jumps to the newest line. Pause it to scroll back; new lines keep arriving below.">Auto-scroll: on</button><label class="muted"><input type="checkbox" id="errs"> Warnings and errors only</label></div>
       <div class="log" id="log" aria-live="off"></div>
     </div>
   </div>
@@ -249,6 +249,14 @@ $("mark").onclick = () => {
 };
 setInterval(() => data && render(data), 1000);   // keep "ready for N s" hints current
 poll();
+
+(function () {
+  const cb = $("follow"), btn = $("btn-follow"), log = $("log");
+  const show = () => { btn.textContent = cb.checked ? "Auto-scroll: on" : "Auto-scroll: paused"; btn.style.background = cb.checked ? "" : "var(--warn, #A86400)"; btn.style.color = cb.checked ? "" : "#fff"; };
+  btn.addEventListener("click", () => { cb.checked = !cb.checked; show(); if (cb.checked) log.scrollTop = log.scrollHeight; });
+  log.addEventListener("wheel", (e) => { if (e.deltaY < 0 && cb.checked) { cb.checked = false; show(); } }, { passive: true });
+  show();
+})();
 </script>
 </body>
 </html>

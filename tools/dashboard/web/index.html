@@ -267,7 +267,7 @@
       </div>
       <div class="card" style="grid-column: span 2; min-width: 0;">
         <div class="row" style="justify-content: space-between"><h2>Serial log</h2>
-          <label class="muted" style="font-size:12px"><input type="checkbox" id="log-follow" checked> Follow</label></div>
+          <span class="row" style="gap:8px"><span class="muted" id="log-paused-note" style="font-size:12px"></span><input type="checkbox" id="log-follow" checked hidden><button class="btn" id="btn-log-follow" type="button" title="Auto-scroll on: the log jumps to the newest line. Pause it to scroll back; new lines are kept and shown when you resume.">Auto-scroll: on</button></span></div>
         <pre class="log" id="serial-log" aria-live="off"></pre>
       </div>
     </div>
@@ -679,6 +679,8 @@ function renderBoard(b) {
   else if (b.attached && b.demo_supported === null) ds.textContent = 'Attached. If nothing happens when you press Play, the board needs the firmware with the demo console (reset the board to check its boot log).';
   $('#mirror-demo').textContent = d && d.running ? `Showing ${d.step} of ${d.of}: ${d.screen}` : (d && d.note) || '';
   const log = $('#serial-log');
+  if (!$('#log-follow').checked && b.lines.length) { $('#log-paused-note').textContent = 'Paused: scroll freely, new lines wait'; return; }
+  $('#log-paused-note').textContent = '';
   log.replaceChildren(...b.lines.map((l) => { const c = /^E \(|Guru|abort|panic/.test(l.line) ? 'e' : /^W \(/.test(l.line) ? 'w' : /STATE:/.test(l.line) ? 's' : ''; return el('div', { class: c }, l.line); }));
   if (!b.lines.length) log.textContent = b.monitor ? 'Waiting for output…' : 'Attach the serial monitor to stream the board log here.';
   if ($('#log-follow').checked) log.scrollTop = log.scrollHeight;
@@ -1027,6 +1029,16 @@ $('#btn-mirror-save').addEventListener('click', () => { if (!MIR.seq) return toa
 tickLive(); setInterval(tickLive, 2000);
 setInterval(() => { const tab = $('nav.tabs button[aria-selected="true"]').dataset.tab; if (tab === 'prompts') loadPrompts(); if (tab === 'json') loadJsonList(); }, 5000);
 window.addEventListener('resize', () => DATA && drawLoc(DATA.commits));
+
+(function () {
+  const cb = $('#log-follow'), btn = $('#btn-log-follow'), log = $('#serial-log');
+  if (!cb || !btn || !log) return;
+  const show = () => { btn.textContent = cb.checked ? 'Auto-scroll: on' : 'Auto-scroll: paused'; btn.classList.toggle('primary', !cb.checked); };
+  btn.addEventListener('click', () => { cb.checked = !cb.checked; show(); if (cb.checked) { $('#log-paused-note').textContent = ''; log.scrollTop = log.scrollHeight; } });
+  // Scrolling up with the wheel pauses auto-scroll, so the log stays where you are reading.
+  log.addEventListener('wheel', (e) => { if (e.deltaY < 0 && cb.checked) { cb.checked = false; show(); } }, { passive: true });
+  show();
+})();
 </script>
 </body>
 </html>
