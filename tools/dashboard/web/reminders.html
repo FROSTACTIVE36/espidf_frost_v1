@@ -34,6 +34,10 @@
   .btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   .btn.blue:hover{background:var(--blue-deep);border-color:var(--blue-deep);color:#fff}
   .btn.sm{padding:5px 11px;font-size:11px;border-width:1px}
+  .modes{display:inline-flex;border:1.5px solid var(--blue);border-radius:999px;overflow:hidden;margin:14px 0 4px}
+  .modes button{font:700 12px var(--b);letter-spacing:.04em;padding:8px 16px;border:0;background:transparent;color:var(--blue-deep);cursor:pointer}
+  .modes button[aria-pressed="true"]{background:var(--blue);color:#fff}
+  .modenote{margin:6px 0 0;font-size:13px;color:var(--blue-dark);background:var(--blue-tint);border-radius:10px;padding:8px 12px}
   .btn.x{border:0;padding:2px 6px;color:var(--mut)}
   .btn:disabled{opacity:.45;cursor:default}
   :focus-visible{outline:2px solid var(--blue);outline-offset:3px}
@@ -111,6 +115,8 @@
       <p class="kicker">FROST Aura · Reminders</p>
       <h1>Your rhythm, <span>in focus.</span></h1>
       <p class="lede">Set every habit the way habit.frostactive.com does. This page writes the same frost-config.json (schema 6) and sends it to the board over USB, so no Bluetooth is needed.</p>
+      <div class="modes" role="group" aria-label="Which configuration"><button type="button" id="mUser" aria-pressed="true">User configuration</button><button type="button" id="mDefault" aria-pressed="false">Default configuration</button></div>
+      <p class="modenote" id="modeNote" hidden></p>
     </div>
     <div class="toolbar">
       <button class="btn sm" id="bOpen" type="button">Open file…</button>
@@ -133,6 +139,7 @@
         <div class="state" id="boardState">Checking the board…</div>
         <label class="in"><input type="checkbox" id="setClock" checked> Also set the board clock to this PC's time</label>
         <div class="toolbar">
+          <button class="btn" id="bSaveDefault" type="button" hidden title="Writes this configuration into the firmware as the factory default (main/assets/default_config.json)">Save as default</button>
           <button class="btn blue" id="bSend" type="button">Sync to device</button>
           <button class="btn sm" id="bAttach" type="button" hidden>Attach serial monitor</button>
         </div>
@@ -561,6 +568,46 @@ $("#bDownload").onclick = () => {
   const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(C, null, 2)], { type: "application/json" })), download: "frost-config.json" });
   document.body.append(a); a.click(); a.remove();
 };
+
+
+// ---------------------------------------------------------------- default configuration mode
+// "Default configuration" edits the factory default the firmware applies on the first power-on
+// (no saved settings). Save writes main/assets/default_config.json in the firmware checkout.
+const MODE = { name: "user", user: null, def: null, defSaved: "", path: "" };
+function setModeButtons() {
+  $("#mUser").setAttribute("aria-pressed", String(MODE.name === "user"));
+  $("#mDefault").setAttribute("aria-pressed", String(MODE.name === "default"));
+  $("#bSaveDefault").hidden = MODE.name !== "default";
+  updModeNote();
+}
+function updModeNote() {
+  const n = $("#modeNote");
+  if (MODE.name !== "default") { n.hidden = true; return; }
+  const dirty = JSON.stringify(C) !== MODE.defSaved;
+  n.hidden = false;
+  n.textContent = "Editing the factory default: what Aura uses on its first power-on, before the app sends settings. " +
+    (dirty ? "Unsaved changes: press Save as default to write them into the firmware (" + MODE.path + ")." : "Saved in the firmware (" + MODE.path + "). It goes into the next build.");
+  $("#bSaveDefault").className = "btn" + (dirty ? " blue" : "");
+}
+async function loadDefault() {
+  const j = await fetch("/api/default_config", { cache: "no-store" }).then((r) => r.json());
+  if (!j.config) throw new Error("Could not read the firmware default: " + (j.error || "no file"));
+  MODE.def = normalize(j.config); MODE.defSaved = JSON.stringify(MODE.def); MODE.path = j.path || "main/assets/default_config.json";
+}
+$("#mDefault").onclick = async () => {
+  if (MODE.name === "default") return;
+  try { MODE.user = C; if (!MODE.def) await loadDefault(); MODE.name = "default"; C = MODE.def; render(); setModeButtons(); toast("Factory default loaded from the firmware"); }
+  catch (e) { toast(e.message, true); }
+};
+$("#mUser").onclick = () => {
+  if (MODE.name === "user") return;
+  MODE.def = C; MODE.name = "user"; C = MODE.user || defaults(); render(); setModeButtons();
+};
+$("#bSaveDefault").onclick = async () => {
+  try { const j = await post("default_config_save", { config: C }); MODE.defSaved = JSON.stringify(C); updModeNote(); toast(j.output); }
+  catch (e) { toast(e.message, true); }
+};
+{ const _refresh = refresh; refresh = function () { _refresh(); updModeNote(); }; }
 
 (async () => {
   try { const j = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json()); if (j.config) C = normalize(j.config); } catch {}

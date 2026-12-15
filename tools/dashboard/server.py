@@ -57,6 +57,36 @@ except ImportError:  # board panel shows how to enable it
     list_ports = None
 
 ROOT = checkpoint.firmware_root(HERE)   # the Aura firmware checkout (see checkpoint.firmware_root)
+
+
+# ---- Factory default configuration (Reminders > Default configuration) ----
+# The firmware embeds main/assets/default_config.json and applies it when no saved
+# configuration exists (first power-on). Saving here rewrites that file; the next build carries it.
+DEFAULT_CFG = os.path.join(ROOT, "main", "assets", "default_config.json")
+
+
+def default_config_read():
+    try:
+        with open(DEFAULT_CFG, encoding="utf-8") as fh:
+            return {"config": json.load(fh), "path": os.path.relpath(DEFAULT_CFG, ROOT).replace(os.sep, "/"),
+                    "saved_at": os.path.getmtime(DEFAULT_CFG)}
+    except (OSError, ValueError) as e:
+        return {"config": None, "path": DEFAULT_CFG, "error": str(e)}
+
+
+def default_config_save(config):
+    if not isinstance(config, dict) or "reminders" not in config:
+        raise ValueError("Not a frost-config: no reminders section")
+    text = json.dumps(config, indent=2, ensure_ascii=False) + "\n"
+    if os.path.exists(DEFAULT_CFG):   # keep the previous default
+        bdir = os.path.join(HERE, "out", "default_config_backups")
+        os.makedirs(bdir, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        with open(DEFAULT_CFG, encoding="utf-8") as src, open(os.path.join(bdir, f"default_config_{stamp}.json"), "w", encoding="utf-8") as dst:
+            dst.write(src.read())
+    with open(DEFAULT_CFG, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    return len(text)
 def _load_token():
     # Keep the page token across server restarts, so a Console tab that was
     # already open keeps working after a restart (otherwise every button
@@ -545,6 +575,9 @@ def act(name, body, board):
         return {"ok": True, "output": board.sysmon.stop()}
     elif name == "config_send":
         return {"ok": True, "output": board.config.start(body.get("config"), body.get("clock"))}
+    elif name == "default_config_save":
+        n = default_config_save(body.get("config"))
+        return {"ok": True, "output": f"Saved as the factory default ({n} bytes) in the firmware: main/assets/default_config.json. It goes into the next build."}
     elif name == "config_save":
         n = board.config.save(body.get("config"))
         return {"ok": True, "output": f"Saved ({n} bytes as sent) to tools/dashboard/out/frost-config.json"}
@@ -758,6 +791,8 @@ def make_handler(board):
                     self.end_headers()
                     self.wfile.write(data)
                     return
+                if u.path == "/api/default_config":
+                    return self.send(200, default_config_read())
                 if u.path == "/api/config":
                     return self.send(200, {**board.config.saved(), "push": dict(board.config.state),
                                            "attached": board.ser is not None, "port": board.port})
