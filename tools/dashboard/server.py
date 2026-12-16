@@ -48,6 +48,7 @@ import sysmon  # noqa: E402
 import tune  # noqa: E402
 import flasher  # noqa: E402
 import aqua  # noqa: E402
+import locations  # noqa: E402
 
 try:
     import serial
@@ -158,6 +159,7 @@ class Board:
         self.sysmon = sysmon.SysMon(self)
         self.tune = tune.Tune(self)
         self.flasher = flasher.Flasher(self, ROOT, HERE)
+        self.locations = locations.Locations(os.path.dirname(ROOT), HERE)
         threading.Thread(target=self._loop, daemon=True).start()
 
     def ports(self):
@@ -553,6 +555,9 @@ def act(name, body, board):
         return {"ok": True, "output": AQUA.reset()}
     elif name == "aqua_flash":
         return {"ok": True, "output": AQUA.flash_start(body.get("dir"), bool(body.get("flash", True)))}
+    elif name == "locations_refresh":
+        board.locations.refresh()
+        return {"ok": True, "output": "Reading every folder's git state (takes a minute on this PC)"}
     elif name == "flash_start":
         return {"ok": True, "output": board.flasher.start(flash=body.get("flash", True), head=body.get("head"))}
     elif name == "tune_list":
@@ -791,6 +796,8 @@ def make_handler(board):
                     self.end_headers()
                     self.wfile.write(data)
                     return
+                if u.path == "/api/locations":
+                    return self.send(200, board.locations.status())
                 if u.path == "/api/default_config":
                     return self.send(200, default_config_read())
                 if u.path == "/api/config":

@@ -490,6 +490,16 @@
       </div>
     </div>
     <div class="tablewrap"><table id="change-table"><thead><tr><th>State</th><th>File</th></tr></thead><tbody></tbody></table></div>
+    <div class="card" id="where-card" style="margin-top:16px">
+      <h2>Where everything lives</h2>
+      <p class="muted" style="margin:0 0 8px">Every code folder on this PC with its GitHub branch, last commit, push state and recent history, read live from git. Other PCs and documents come from tools/dashboard/locations_extra.json.</p>
+      <div class="row"><button class="btn" id="btn-where">Refresh</button><span class="muted" id="where-when" style="font-size:12px"></span></div>
+      <div class="tablewrap"><table id="where-table"><thead><tr><th>Folder (this PC)</th><th>What it is</th><th>Branch → GitHub</th><th>Latest commit</th><th>State</th><th>Update history</th></tr></thead><tbody></tbody></table></div>
+      <h3 style="margin:18px 0 6px">GitHub branches</h3>
+      <div class="tablewrap"><table id="where-branches"><thead><tr><th>Repository</th><th>Branch</th><th>Latest commit</th><th>Date</th></tr></thead><tbody></tbody></table></div>
+      <h3 style="margin:18px 0 6px">Other places and documents</h3>
+      <div class="tablewrap"><table id="where-places"><thead><tr><th>What</th><th>Where</th><th>Notes</th></tr></thead><tbody></tbody></table></div>
+    </div>
   </section>
 
   <!-- Prompts -->
@@ -1039,6 +1049,53 @@ window.addEventListener('resize', () => DATA && drawLoc(DATA.commits));
   log.addEventListener('wheel', (e) => { if (e.deltaY < 0 && cb.checked) { cb.checked = false; show(); } }, { passive: true });
   show();
 })();
+
+// ---------------------------------------------------------------- where everything lives
+function whereLink(u) { return /^https?:/.test(u) ? el('a', { href: u, target: '_blank', rel: 'noopener' }, u) : el('span', { class: 'mono' }, u); }
+async function loadWhere() {
+  let d;
+  try { d = await fetch('/api/locations', { cache: 'no-store' }).then((r) => r.json()); } catch (e) { return; }
+  $('#where-when').textContent = d.scanning ? 'Reading git state of every folder…' : (d.scanned_at ? 'Read ' + new Date(d.scanned_at * 1000).toLocaleString() : '');
+  const tb = $('#where-table tbody'), rows = [];
+  (d.folders || []).forEach((f) => {
+    if (f.git) {
+      const head = f.history[0] || {}, cur = (f.refs || []).find((r) => r.local && r.ref === f.branch) || {};
+      const gh = f.github && f.branch ? f.github + '/tree/' + f.branch : f.github;
+      const state = [];
+      if (!cur.upstream) state.push('not on GitHub yet');
+      else if (!cur.track) state.push('pushed, up to date');
+      else state.push(cur.track.replace('ahead', 'not pushed:').replace('behind', 'newer on GitHub:'));
+      if (f.uncommitted) state.push(f.uncommitted + ' uncommitted file' + (f.uncommitted > 1 ? 's' : ''));
+      rows.push(el('tr', {},
+        el('td', {}, el('b', {}, f.name), el('br'), el('span', { class: 'mono muted', style: 'font-size:11px' }, f.path)),
+        el('td', {}, f.note || ''),
+        el('td', {}, el('span', { class: 'mono' }, f.branch || '(detached)'), el('br'), gh ? whereLink(gh) : 'no remote'),
+        el('td', {}, el('span', { class: 'mono' }, head.sha || ''), ' ', head.date || '', el('br'), head.subject || ''),
+        el('td', { title: (f.uncommitted_files || []).join('\n') }, state.join('; ')),
+        el('td', { style: 'font-size:12px' }, (f.history || []).slice(0, 5).map((c) => el('div', {}, el('span', { class: 'mono' }, c.sha), ' ', c.date.slice(0, 10), ' ', c.subject))),
+      ));
+    } else {
+      rows.push(el('tr', {}, el('td', {}, el('b', {}, f.name), el('br'), el('span', { class: 'mono muted', style: 'font-size:11px' }, f.path)),
+        el('td', {}, f.note || ''), el('td', { class: 'muted' }, 'no git'), el('td', {}, 'files changed ' + (f.updated || '?')), el('td', {}, ''), el('td', {}, '')));
+    }
+  });
+  tb.replaceChildren(...rows);
+  const seen = {}, br = [];
+  (d.folders || []).filter((f) => f.git && f.github).forEach((f) => {
+    if (seen[f.github]) return; seen[f.github] = 1;
+    (f.refs || []).filter((r) => !r.local).sort((a, b) => b.date.localeCompare(a.date)).forEach((r) => {
+      const b = r.ref.replace(/^origin\//, '');
+      br.push(el('tr', {}, el('td', {}, whereLink(f.github)), el('td', {}, el('a', { href: f.github + '/tree/' + b, target: '_blank', rel: 'noopener' }, b)),
+        el('td', {}, el('span', { class: 'mono' }, r.sha), ' ', r.subject), el('td', {}, r.date)));
+    });
+  });
+  $('#where-branches tbody').replaceChildren(...br);
+  const ex = d.extra || {}, pl = [...(ex.places || []), ...(ex.docs || [])];
+  $('#where-places tbody').replaceChildren(...pl.map((p) => el('tr', {}, el('td', {}, p.what), el('td', {}, whereLink(p.where)), el('td', {}, p.note || ''))));
+  if (d.scanning) setTimeout(loadWhere, 5000);
+}
+$('#btn-where').onclick = async () => { await act('locations_refresh', {}, $('#btn-where')); setTimeout(loadWhere, 800); };
+document.querySelector('[data-tab="git"]').addEventListener('click', () => loadWhere());
 </script>
 </body>
 </html>
