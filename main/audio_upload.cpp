@@ -17,6 +17,8 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "esp_coexist.h"
+#include "esp_event.h"
 #include "esp_mac.h"
 #include "lwip/sockets.h"
 #include "freertos/FreeRTOS.h"
@@ -24,6 +26,7 @@
 #include "freertos/semphr.h"
 
 #include "action_log.hpp"
+#include "bluetooth.hpp"
 #include "audio_manager.hpp"
 #include "dfplayer.hpp"
 #include "ota_manager.hpp"
@@ -632,36 +635,86 @@ bool start_server()
 
 /* ------------------------------------------------------------------ Wi-Fi AP */
 
+/* One log line per phone join / leave / address, for the Console's Audio upload log. */
+void ap_event_handler(void*, esp_event_base_t base, int32_t id, void* data)
+{
+    if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED)
+    {
+        const auto* e = static_cast<const wifi_event_ap_staconnected_t*>(data);
+        ESP_LOGI(TAG, "AP: device joined %02x:%02x:%02x:%02x:%02x:%02x aid=%d",
+                 e->mac[0], e->mac[1], e->mac[2], e->mac[3], e->mac[4], e->mac[5], e->aid);
+    }
+    else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STADISCONNECTED)
+    {
+        const auto* e = static_cast<const wifi_event_ap_stadisconnected_t*>(data);
+        ESP_LOGW(TAG, "AP: device left %02x:%02x:%02x:%02x:%02x:%02x aid=%d reason=%d",
+                 e->mac[0], e->mac[1], e->mac[2], e->mac[3], e->mac[4], e->mac[5], e->aid, e->reason);
+    }
+    else if (base == IP_EVENT && id == IP_EVENT_ASSIGNED_IP_TO_CLIENT)
+    {
+        const auto* e = static_cast<const ip_event_assigned_ip_to_client_t*>(data);
+        ESP_LOGI(TAG, "AP: IP " IPSTR " given to %02x:%02x:%02x:%02x:%02x:%02x", IP2STR(&e->ip),
+                 e->mac[0], e->mac[1], e->mac[2], e->mac[3], e->mac[4], e->mac[5]);
+    }
+}
+
+/*
+ * Start the access point the way a plain Wi-Fi sketch does: driver stopped first, AP mode and config
+ * set while it is stopped, then started fresh (not a live STA -> AP mode switch). WPA2 with AES only,
+ * PMF capable, room for 4 devices. While it is up Wi-Fi has priority on the shared radio and BLE is
+ * slowed down (bluetooth_set_upload_mode).
+ */
 bool start_ap()
 {
-    if (!ap_netif) ap_netif = esp_netif_create_default_wifi_ap();
+    if (!ap_netif) ap_netif = esp_netif_create_default_wifi_ap();   // once per boot, then reused
     if (!ap_netif) return false;
+
     esp_wifi_disconnect();
+    esp_wifi_stop();   // ESP_ERR_WIFI_NOT_INIT / NOT_STARTED are fine here
     if (esp_wifi_set_mode(WIFI_MODE_AP) != ESP_OK) return false;
+
     wifi_config_t cfg = {};
     std::snprintf(reinterpret_cast<char*>(cfg.ap.ssid), sizeof(cfg.ap.ssid), "%s", ap_ssid);
     std::snprintf(reinterpret_cast<char*>(cfg.ap.password), sizeof(cfg.ap.password), "%s", ap_password);
     cfg.ap.ssid_len = static_cast<uint8_t>(std::strlen(ap_ssid));
     cfg.ap.channel = AP_CHANNEL;
-    cfg.ap.max_connection = 2;
+    cfg.ap.max_connection = 4;                        // phone + laptop + stale slots from random MACs
     cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    cfg.ap.pairwise_cipher = WIFI_CIPHER_TYPE_CCMP;   // WPA2-AES only, no TKIP
+    cfg.ap.pmf_cfg.capable = true;
+    cfg.ap.pmf_cfg.required = false;
+    cfg.ap.beacon_interval = 100;
     if (esp_wifi_set_config(WIFI_IF_AP, &cfg) != ESP_OK) return false;
-    // The driver is already running (Wi-Fi manager, STA): the mode switch starts the AP.
+
+    esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED, ap_event_handler, nullptr);
+    esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_AP_STADISCONNECTED, ap_event_handler, nullptr);
+    esp_event_handler_register(IP_EVENT, IP_EVENT_ASSIGNED_IP_TO_CLIENT, ap_event_handler, nullptr);
+
+    esp_coex_preference_set(ESP_COEX_PREFER_WIFI);
+    bluetooth_set_upload_mode(true);
+
     const esp_err_t err = esp_wifi_start();
-    return err == ESP_OK || err == ESP_ERR_WIFI_CONN;
+    ESP_LOGI(TAG, "AP start %s: %s ch %u, max 4, WPA2-AES", esp_err_to_name(err), ap_ssid,
+             static_cast<unsigned>(AP_CHANNEL));
+    return err == ESP_OK;
 }
 
 void stop_ap()
 {
-    // Access point off, back to station mode, not connected: Wi-Fi is only up while needed (OTA joins the
-    // home network itself). The AP interface and its DHCP server are destroyed, not just left idle.
+    // Access point off, back to station mode but not connected: Wi-Fi is only up while needed (OTA joins
+    // the home network itself).
+    esp_wifi_stop();
+    esp_event_handler_unregister(WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED, ap_event_handler);
+    esp_event_handler_unregister(WIFI_EVENT, WIFI_EVENT_AP_STADISCONNECTED, ap_event_handler);
+    esp_event_handler_unregister(IP_EVENT, IP_EVENT_ASSIGNED_IP_TO_CLIENT, ap_event_handler);
+    // The AP interface is kept for the next session: destroying it and creating a new one left the
+    // DHCP server of the second hotspot since boot silent (phones joined but got no address).
+    esp_coex_preference_set(ESP_COEX_PREFER_BALANCE);
+    bluetooth_set_upload_mode(false);
+
     esp_wifi_set_mode(WIFI_MODE_STA);
-    esp_wifi_disconnect();
-    if (ap_netif)
-    {
-        esp_netif_destroy_default_wifi(ap_netif);
-        ap_netif = nullptr;
-    }
+    wifi_manager_skip_next_autoconnect();   // don't rejoin the home network on the station start
+    esp_wifi_start();
 }
 
 /* After the transfer: give back the upload buffers (4 KB internal DMA, 260 KB PSRAM). Only when no

@@ -27,6 +27,7 @@ EventGroupHandle_t event_group = nullptr;
 bool initialized = false;
 bool wifi_driver_init_failed = false;
 bool credentials_available = false;
+volatile bool skip_autoconnect = false;   // see wifi_manager_skip_next_autoconnect()
 char ssid[33] = {};
 char password[65] = {};
 
@@ -54,7 +55,14 @@ void event_handler(void*, esp_event_base_t base, int32_t id, void* data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START)
     {
-        esp_wifi_connect();
+        if (skip_autoconnect)
+        {
+            skip_autoconnect = false;   // back in station mode after the audio AP: stay off the home network
+        }
+        else
+        {
+            esp_wifi_connect();
+        }
     }
     else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED)
     {
@@ -317,4 +325,9 @@ void wifi_manager_get_status(char* output, std::size_t output_size)
 bool wifi_manager_driver_init_failed()
 {
     return wifi_driver_init_failed;
+}
+
+void wifi_manager_skip_next_autoconnect()
+{
+    skip_autoconnect = true;
 }

@@ -1927,6 +1927,12 @@ static void initialize_gatt_definitions(void)
 static void start_advertising(void);
 
 
+/* Handle of the connected phone, for bluetooth_set_upload_mode(). */
+static uint16_t current_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+
+/* True during an audio upload: advertise about once a second instead of every 30-60 ms. */
+static volatile bool slow_advertising = false;
+
 static int gap_event_handler(
     struct ble_gap_event *event,
     void *argument
@@ -1945,6 +1951,8 @@ static int gap_event_handler(
                     "BLE connected, handle=%u",
                     event->connect.conn_handle
                 );
+
+                current_conn_handle = event->connect.conn_handle;
 
                 set_ble_status(
                     "OK:CONNECTED"
@@ -1977,6 +1985,8 @@ static int gap_event_handler(
                 "BLE disconnected, reason=%d",
                 event->disconnect.reason
             );
+
+            current_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 
             reset_json_reception();
 
@@ -2111,6 +2121,13 @@ static void start_advertising(void)
 
     parameters.disc_mode =
         BLE_GAP_DISC_MODE_GEN;
+
+    if (slow_advertising)
+    {
+        // Units of 0.625 ms: 1.0 to 1.1 s, so the Wi-Fi access point keeps the radio.
+        parameters.itvl_min = 1600;
+        parameters.itvl_max = 1760;
+    }
 
     result = ble_gap_adv_start(
         own_address_type,
@@ -2418,4 +2435,41 @@ bool bluetooth_take_service_bypass_off_request(void)
 bool bluetooth_controller_init_failed(void)
 {
     return ble_controller_init_failed;
+}
+
+/*
+ * Wi-Fi and BLE share one 2.4 GHz radio. During an audio upload the soft AP
+ * needs the airtime for a phone's WPA2 handshake and DHCP, so:
+ *  - a connected phone is asked for a slow interval with a little slave
+ *    latency (it may refuse; that is harmless), and a normal one afterwards;
+ *  - advertising (when no phone is connected) runs about once a second
+ *    instead of every 30-60 ms, and back to the default afterwards.
+ */
+void bluetooth_set_upload_mode(bool on)
+{
+    slow_advertising = on;
+
+    const uint16_t handle = current_conn_handle;
+    if (handle == BLE_HS_CONN_HANDLE_NONE)
+    {
+        if (ble_gap_adv_active())
+        {
+            start_advertising();   // restarts with the new interval
+        }
+        ESP_LOGI(TAG, "BLE advertising %s", on ? "slow (upload)" : "normal");
+        return;
+    }
+
+    struct ble_gap_upd_params params;
+    memset(&params, 0, sizeof(params));
+    // Units: interval 1.25 ms, supervision timeout 10 ms.
+    params.itvl_min = on ? 80 : 24;    // 100 ms : 30 ms
+    params.itvl_max = on ? 120 : 40;   // 150 ms : 50 ms
+    params.latency = on ? 4 : 0;
+    params.supervision_timeout = 600;  // 6 s
+    params.min_ce_len = 0;
+    params.max_ce_len = 0;
+
+    const int rc = ble_gap_update_params(handle, &params);
+    ESP_LOGI(TAG, "BLE link %s requested, rc=%d", on ? "slow (upload)" : "normal", rc);
 }

@@ -74,5 +74,8 @@ bool bluetooth_take_dnd_off_request(void);
 bool bluetooth_take_service_bypass_on_request(void);
 bool bluetooth_take_service_bypass_off_request(void);
 
+/** Audio upload on: slow BLE link and slow advertising, so the Wi-Fi access point gets airtime. Off: normal. */
+void bluetooth_set_upload_mode(bool on);
+
 /** True only if NimBLE/controller initialization failed at boot. */
 bool bluetooth_controller_init_failed(void);
