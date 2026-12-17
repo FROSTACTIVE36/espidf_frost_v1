@@ -166,6 +166,7 @@ static std::atomic_bool bottle_calibration_cancel_requested{false};
 static std::atomic_bool bind_ok_requested{false};
 static std::atomic_bool reminder_ack_requested{false};
 static std::atomic_bool reminder_snooze_requested{false};
+static std::atomic_bool chakra_start_requested{false};
 static std::atomic_bool bind_reset_requested{false};
 static std::atomic_bool dnd_on_requested{false};
 static std::atomic_bool dnd_off_requested{false};
@@ -846,6 +847,14 @@ static bool process_ble_command(
     {
         reminder_ack_requested.store(true);
         set_ble_status("OK:REMINDER_ACK");
+        return true;
+    }
+
+    /* Temporary Chakra habit: start a session now (stop = REMINDER:ACK). */
+    if (strcmp(command, "CHAKRA:START") == 0)
+    {
+        chakra_start_requested.store(true);
+        set_ble_status("OK:CHAKRA_START");
         return true;
     }
 
@@ -2399,6 +2408,11 @@ bool bluetooth_take_reminder_ack_request(void)
 bool bluetooth_take_reminder_snooze_request(void)
 {
     return reminder_snooze_requested.exchange(false);
+}
+
+bool bluetooth_take_chakra_start_request(void)
+{
+    return chakra_start_requested.exchange(false);
 }
 
 void bluetooth_console_command(const char *command)

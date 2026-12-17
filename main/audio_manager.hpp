@@ -88,6 +88,12 @@ void audio_manager_play_welcome();
 void audio_manager_request_test_tone();
 void audio_manager_play_low_water_announcement();
 void audio_manager_play_reminder(ReminderType type);
+/*
+ * Chakra habit mantra, said at the start of each exhale: /mp3/0081.mp3 LAM, 0082 VAM, 0083 RAM,
+ * 0084 YAM, 0085 HAM, 0086 OM (Ajna and Sahasrara). chakra = 0 Muladhara .. 6 Sahasrara.
+ * Silent while the SD card is with the ESP32, and when the file is not on the card.
+ */
+void audio_manager_play_chakra_mantra(int chakra);
 /* The reminder's user sound (1000..9999, from the config "sound" field), or the built-in tone when 0. */
 void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound);
 

@@ -1,6 +1,7 @@
 #include "config_parser.hpp"
 
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include "pomodoro.hpp"
 #include "audio_manager.hpp"
@@ -458,6 +459,14 @@ static MeditationConfig parse_meditation_config(const cJSON* meditation_json)
     config.display_ms = static_cast<uint32_t>(
         get_int(meditation_json, "display_ms", 600000));
     config.require_ack = get_bool(meditation_json, "require_ack", true);
+    {
+        const cJSON* style = cJSON_GetObjectItemCaseSensitive(meditation_json, "style");
+        config.chakra = cJSON_IsString(style) && std::strcmp(style->valuestring, "chakra") == 0;
+        config.inhale_s = static_cast<uint8_t>(std::max(2, std::min(15, get_int(meditation_json, "inhale_s", 4))));
+        config.exhale_s = static_cast<uint8_t>(std::max(2, std::min(15, get_int(meditation_json, "exhale_s", 4))));
+        if (config.chakra)   // the session sets the length; a few seconds over so it ends on its own
+            config.display_ms = chakra_session_ms(config.inhale_s, config.exhale_s) + 5000U;
+    }
     config.day_mask = parse_day_mask(meditation_json, "days");
     const bool valid_range = parse_date_range(
         meditation_json, config.start_date, config.end_date);

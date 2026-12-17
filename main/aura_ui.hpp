@@ -79,3 +79,6 @@ void aura_ui_bottle_refilled();
 
 /* Forget the idle cycle so the clock shows now (e.g. after another screen). */
 void aura_ui_reset_idle();
+
+/* Temporary Chakra habit: true once, when every breath of the session is done. */
+bool aura_ui_take_chakra_done();

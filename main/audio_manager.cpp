@@ -1304,6 +1304,14 @@ void audio_manager_play_reminder(ReminderType type)
     play_announcement(track, true);
 }
 
+void audio_manager_play_chakra_mantra(int chakra)
+{
+    static constexpr uint16_t TRACKS[7] = {81, 82, 83, 84, 85, 86, 86};   // LAM VAM RAM YAM HAM OM OM
+    if (chakra < 0 || chakra > 6 || !dfplayer_card_available()) return;
+    if (prompt.active) return;   // a voice prompt owns the player
+    dfplayer_play_track(TRACKS[chakra]);   // a missing file just stays silent (DFPlayer error frame)
+}
+
 void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound)
 {
     if (sound >= 1000 && sound <= 9999)

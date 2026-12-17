@@ -824,7 +824,11 @@ static void on_reminder_triggered(
      * complete meditation reminder duration. Other reminder types
      * use their normal announcement tone.
      */
-    if (type == ReminderType::MEDITATION)
+    if (type == ReminderType::MEDITATION && reminder_engine_meditation_is_chakra())
+    {
+        /* Chakra session: no background music; the mantra plays on each exhale (aura_ui). */
+    }
+    else if (type == ReminderType::MEDITATION)
     {
         audio_manager_start_meditation();
     }
@@ -2280,6 +2284,15 @@ extern "C" void app_main()
         if (bluetooth_take_reminder_snooze_request())
         {
             snooze_current_reminder();
+        }
+        if (bluetooth_take_chakra_start_request())
+        {
+            ESP_LOGI(TAG, "Chakra session requested: %s",
+                     reminder_engine_start_chakra_now() ? "queued" : "queue full");
+        }
+        if (aura_ui_take_chakra_done())
+        {
+            acknowledge_current_reminder();   // all breaths done: the habit counts as done
         }
         if (bluetooth_take_dnd_on_request())
         {

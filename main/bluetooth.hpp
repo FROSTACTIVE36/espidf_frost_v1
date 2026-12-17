@@ -62,6 +62,7 @@ bool bluetooth_take_bind_reset_request(void);
 /** REMINDER:ACK / REMINDER:SNOOZE, queued like a tap; consumed by app_main. */
 bool bluetooth_take_reminder_ack_request(void);
 bool bluetooth_take_reminder_snooze_request(void);
+bool bluetooth_take_chakra_start_request(void);
 
 /** Serial console bench path into the BLE command handler (logs "FROST_BLE: <status>"). */
 void bluetooth_console_command(const char *command);

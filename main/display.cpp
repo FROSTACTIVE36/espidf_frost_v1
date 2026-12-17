@@ -1978,7 +1978,7 @@ void display_set_dnd_indicator(bool enabled)
 namespace
 {
 constexpr int HOME_TIME_BASELINE = 102;   // digits (home_font_clock) span y 58-103
-constexpr int HOME_PILL_X = 35, HOME_PILL_Y = 120, HOME_PILL_W = 170, HOME_PILL_H = 44;   // 17 px below the digits
+constexpr int HOME_PILL_X = 35, HOME_PILL_Y = 125, HOME_PILL_W = 170, HOME_PILL_H = 44;   // 22 px below the digits
 constexpr int HOME_TEXT_X = HOME_PILL_X + 50;
 constexpr int HOME_TEXT_W = HOME_PILL_X + HOME_PILL_W - 12 - HOME_TEXT_X;
 constexpr int HOME_LINE1_BASELINE = HOME_PILL_Y + 12 + 6;   // canvas "middle" + 6
@@ -2857,4 +2857,174 @@ void display_show_consumption_screen(
 
     present_screen_frame(false);
     normal_reminder_visible = false;
+}
+
+/* =========================================================
+ * Temporary Chakra habit (Frost_Spiritual)
+ *
+ * Raj's chakra artwork full screen, a breathing ring at the edge (fills clockwise in green
+ * on the inhale, empties in blue on the exhale, white knob at its end) and 7 progress dots at
+ * the top (on Sahasrara each dot is 3 breaths). Preview: /mnt/project-files/chakra/.
+ * ========================================================= */
+
+namespace
+{
+constexpr DisplayAsset CHAKRA_ASSETS[CHAKRA_COUNT] = {
+    DisplayAsset::CHAKRA_MULADHARA, DisplayAsset::CHAKRA_SVADHISTHANA, DisplayAsset::CHAKRA_MANIPURA,
+    DisplayAsset::CHAKRA_ANAHATA,   DisplayAsset::CHAKRA_VISHUDDHA,    DisplayAsset::CHAKRA_AJNA,
+    DisplayAsset::CHAKRA_SAHASRARA,
+};
+int chakra_shown = -1;
+
+/* Arc clockwise from 12 o'clock over `sweep` degrees (LovyanGFX: 0 deg = 3 o'clock, clockwise). */
+void chakra_arc(float r0, float r1, float sweep, uint16_t colour)
+{
+    if (sweep <= 0.5f) return;
+    if (sweep >= 359.5f)
+    {
+        screen.fillArc(120, 120, r0, r1, 0.0f, 360.0f, colour);
+        return;
+    }
+    const float a0 = 270.0f, a1 = 270.0f + sweep;
+    if (a1 <= 360.0f)
+    {
+        screen.fillArc(120, 120, r0, r1, a0, a1, colour);
+    }
+    else
+    {
+        screen.fillArc(120, 120, r0, r1, a0, 360.0f, colour);
+        if (a1 - 360.0f > 0.5f) screen.fillArc(120, 120, r0, r1, 0.0f, a1 - 360.0f, colour);
+    }
+}
+}  // namespace
+
+namespace
+{
+const char* const CHAKRA_NAMES[CHAKRA_COUNT] = {"MULADHARA", "SVADHISTHANA", "MANIPURA", "ANAHATA",
+                                                "VISHUDDHA", "AJNA",          "SAHASRARA"};
+const char* const CHAKRA_MANTRAS[CHAKRA_COUNT] = {"LAM", "VAM", "RAM", "YAM", "HAM", "OM", "OM"};
+constexpr float CHAKRA_RING_R = 114.0f, CHAKRA_DOT_R = 103.0f;
+constexpr int CHAKRA_NAME_BASE = 42, CHAKRA_MANTRA_BASE = 216;
+
+/* Spaced capitals, centred; the spacing shrinks (2 -> 0 px) until the word fits max_w. Font loaded. */
+void chakra_spaced(const char* s, int cx, int baseline, uint16_t colour, int max_w = 128)
+{
+    const int n = static_cast<int>(std::strlen(s));
+    int sp = 2;
+    while (sp > 0 && screen.textWidth(s) + sp * (n - 1) > max_w) --sp;
+    int x = cx - (screen.textWidth(s) + sp * (n - 1)) / 2;
+    screen.setTextColor(colour);
+    char one[2] = {0, 0};
+    for (int i = 0; i < n; ++i)
+    {
+        one[0] = s[i];
+        screen.drawString(one, x, baseline);
+        x += screen.textWidth(one) + sp;
+    }
+}
+
+void chakra_ring_track()
+{
+    screen.fillArc(120, 120, CHAKRA_RING_R - 1.5f, CHAKRA_RING_R + 1.5f, 0.0f, 360.0f, home_rgb(0x1E3E54));
+}
+}  // namespace
+
+void display_show_chakra(int chakra, int breath, int total, bool inhale, float p)
+{
+    if (!display_ready || !sprite_ready) return;
+    chakra = std::max(0, std::min(CHAKRA_COUNT - 1, chakra));
+    p = std::max(0.0f, std::min(1.0f, p));
+
+    if (chakra_shown >= 0 && chakra_shown != chakra) display_asset_release(CHAKRA_ASSETS[chakra_shown]);
+    if (chakra_shown != chakra) ESP_LOGI(TAG, "Chakra %d of %d", chakra + 1, CHAKRA_COUNT);
+    chakra_shown = chakra;
+
+    // The picture is the symbol only (80 %), so the name, mantra, dots and ring have clear space round it.
+    screen.setSwapBytes(true);
+    push_asset(screen, 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, CHAKRA_ASSETS[chakra]);
+
+    // Breathing ring: track, then the breath arc and its knob.
+    chakra_ring_track();
+    const float sweep = inhale ? 360.0f * p : 360.0f * (1.0f - p);
+    chakra_arc(CHAKRA_RING_R - 2.5f, CHAKRA_RING_R + 2.5f, sweep, home_rgb(inhale ? 0x5DCAA5 : 0x29ABE2));
+    const float a = static_cast<float>(M_PI) * (-0.5f + sweep / 180.0f);
+    screen.fillSmoothCircle(std::lround(120.0f + CHAKRA_RING_R * std::cos(a)),
+                            std::lround(120.0f + CHAKRA_RING_R * std::sin(a)), 4, TFT_WHITE);
+
+    // Progress: 7 dots at the top, above the name; green = done, white = now (Sahasrara: 3 breaths a dot).
+    const int per = std::max(1, total / 7);
+    const int done = breath / per;
+    constexpr float STEP = 8.5f / CHAKRA_DOT_R;
+    for (int k = 0; k < 7; ++k)
+    {
+        const float d = static_cast<float>(-M_PI / 2) + (k - 3) * STEP;
+        const uint16_t c = k < done ? home_rgb(0x5DCAA5) : k == done ? TFT_WHITE : home_rgb(0x1E3E54);
+        screen.fillSmoothCircle(std::lround(120.0f + CHAKRA_DOT_R * std::cos(d)),
+                                std::lround(120.0f + CHAKRA_DOT_R * std::sin(d)), 2, c);
+    }
+
+    // Name above the symbol, mantra and count below it.
+    screen.setTextSize(1);
+    screen.setTextDatum(lgfx::textdatum_t::baseline_left);
+    screen.loadFont(font_small);
+    chakra_spaced(CHAKRA_NAMES[chakra], 120, CHAKRA_NAME_BASE, home_rgb(0x5DCAA5));
+    char count[16];
+    std::snprintf(count, sizeof(count), "\xC3\x97%d", total);   // "x7" with the multiplication sign
+    const int wc = screen.textWidth(count);
+    screen.unloadFont();
+    screen.loadFont(home_font_pill);
+    const int wm = screen.textWidth(CHAKRA_MANTRAS[chakra]);
+    const int x = 120 - (wm + 4 + wc) / 2;
+    screen.setTextColor(TFT_WHITE);
+    screen.drawString(CHAKRA_MANTRAS[chakra], x, CHAKRA_MANTRA_BASE);
+    screen.unloadFont();
+    screen.loadFont(font_small);
+    screen.setTextColor(home_rgb(0x5DCAA5));
+    screen.drawString(count, x + wm + 4, CHAKRA_MANTRA_BASE);
+    screen.unloadFont();
+
+    present_screen_frame(false);
+    normal_reminder_visible = true;   // Home cross-fades in after the session
+}
+
+void display_show_chakra_rest(int next_chakra, uint32_t left_ms, uint32_t rest_ms)
+{
+    if (!display_ready || !sprite_ready) return;
+    next_chakra = std::max(0, std::min(CHAKRA_COUNT - 1, next_chakra));
+    if (chakra_shown >= 0) display_asset_release(CHAKRA_ASSETS[chakra_shown]);   // the next one loads after
+    if (chakra_shown != -2) ESP_LOGI(TAG, "Chakra rest, next %d of %d", next_chakra + 1, CHAKRA_COUNT);
+    chakra_shown = -2;   // rest
+
+    screen.fillScreen(TFT_BLACK);
+    screen.fillSmoothCircle(120, 120, 120, home_rgb(0x07192A));
+    chakra_ring_track();
+    const float left = rest_ms ? std::min(1.0f, static_cast<float>(left_ms) / static_cast<float>(rest_ms)) : 0.0f;
+    chakra_arc(CHAKRA_RING_R - 2.0f, CHAKRA_RING_R + 2.0f, 360.0f * left, home_rgb(0x8FB0B8));   // empties slowly
+
+    screen.setTextSize(1);
+    screen.setTextDatum(lgfx::textdatum_t::baseline_center);
+    screen.loadFont(font_regular);
+    screen.setTextColor(TFT_WHITE);
+    screen.drawString("Rest", 120, 78);
+    screen.unloadFont();
+    const uint32_t s = std::min<uint32_t>((left_ms + 999) / 1000, 5999);
+    char t[16];
+    std::snprintf(t, sizeof(t), "%u:%02u", static_cast<unsigned>(s / 60), static_cast<unsigned>(s % 60));
+    screen.loadFont(home_font_clock);
+    screen.drawString(t, 120, 150);
+    screen.unloadFont();
+    screen.setTextDatum(lgfx::textdatum_t::baseline_left);
+    screen.loadFont(font_small);
+    chakra_spaced("NEXT", 120, 180, home_rgb(0x8FB0B8));
+    chakra_spaced(CHAKRA_NAMES[next_chakra], 120, 198, home_rgb(0x5DCAA5), 150);
+    screen.unloadFont();
+
+    present_screen_frame(false);
+    normal_reminder_visible = true;
+}
+
+void display_chakra_end()
+{
+    for (const DisplayAsset a : CHAKRA_ASSETS) display_asset_release(a);
+    chakra_shown = -1;
 }

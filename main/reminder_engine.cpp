@@ -1297,6 +1297,35 @@ reminder_engine_get_meditation_config()
     return &meditation_config;
 }
 
+/* Chakra session started by hand (CHAKRA:START), whatever the meditation style is. */
+static bool chakra_once = false;
+
+bool reminder_engine_start_chakra_now()
+{
+    QueuedReminder reminder;
+    reminder.type = ReminderType::MEDITATION;
+    reminder.schedule_index = 0;
+    reminder.display_ms = chakra_session_ms(meditation_config.inhale_s, meditation_config.exhale_s) + 5000U;
+    reminder.require_ack = true;
+    chakra_once = true;
+    if (!enqueue_reminder(reminder))
+    {
+        chakra_once = false;
+        return false;
+    }
+    return true;
+}
+
+bool reminder_engine_meditation_is_chakra()
+{
+    return meditation_config.chakra || chakra_once;
+}
+
+void reminder_engine_chakra_finished()
+{
+    chakra_once = false;
+}
+
 void reminder_engine_set_medication_config(
     const MedicationConfig& config
 )

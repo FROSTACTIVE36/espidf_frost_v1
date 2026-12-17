@@ -79,3 +79,9 @@ std::time_t reminder_engine_last_drink_today(std::time_t now);
 unsigned reminder_engine_hydration_missed_today(std::time_t now);
 /* Reminders of this type that timed out since its last acknowledge, today (card status ring). */
 unsigned reminder_engine_missed_since_ack(ReminderType type, std::time_t now);
+
+/* Temporary Chakra habit: start a session now (queued like a meditation reminder), whether the
+ * meditation reminder on screen runs as a Chakra session, and end of a hand-started session. */
+bool reminder_engine_start_chakra_now();
+bool reminder_engine_meditation_is_chakra();
+void reminder_engine_chakra_finished();

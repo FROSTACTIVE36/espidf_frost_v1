@@ -29,6 +29,14 @@ void display_show_bottle_clean_reminder();
 
 void display_show_meditation_reminder();
 
+/* Temporary Chakra habit: chakra screen (0 Muladhara .. 6 Sahasrara) with the breathing ring.
+ * breath = breaths done on this chakra, total = 7 or 21, p = 0..1 through the inhale / exhale. */
+void display_show_chakra(int chakra, int breath, int total, bool inhale, float p);
+/* 30 s rest between two chakras: "Rest", a countdown and the next chakra's name; the ring empties. */
+void display_show_chakra_rest(int next_chakra, uint32_t left_ms, uint32_t rest_ms);
+/* Free the chakra pictures after a session. */
+void display_chakra_end();
+
 void display_show_medication_reminder(
     const char* label,
     int16_t text_x,
