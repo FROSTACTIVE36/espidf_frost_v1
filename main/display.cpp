@@ -2118,17 +2118,23 @@ void display_show_home(const HomeScreenState& s)
         }
     }
 
-    // Time, the colon blinks to a dot every other second.
+    // Time. The colon (both dots) blinks once a second; hours and minutes stay put because the
+    // colon's place is kept when it is off.
     {
         std::tm t = {};
         localtime_r(&s.now, &t);
-        char text[8];
-        std::snprintf(text, sizeof(text), (t.tm_sec % 2) ? "%02d.%02d" : "%02d:%02d", t.tm_hour, t.tm_min);
+        char hh[4], mm[4];
+        std::snprintf(hh, sizeof(hh), "%02d", t.tm_hour);
+        std::snprintf(mm, sizeof(mm), "%02d", t.tm_min);
         screen.loadFont(home_font_clock);
         screen.setTextSize(1);
-        screen.setTextDatum(lgfx::textdatum_t::baseline_center);
+        screen.setTextDatum(lgfx::textdatum_t::baseline_left);
         screen.setTextColor(TFT_WHITE);
-        screen.drawString(text, 120, HOME_TIME_BASELINE);
+        const int wh = screen.textWidth(hh), wc = screen.textWidth(":"), wm = screen.textWidth(mm);
+        const int x = 120 - (wh + wc + wm) / 2;
+        screen.drawString(hh, x, HOME_TIME_BASELINE);
+        if ((t.tm_sec % 2) == 0) screen.drawString(":", x + wh, HOME_TIME_BASELINE);
+        screen.drawString(mm, x + wh + wc, HOME_TIME_BASELINE);
         screen.unloadFont();
     }
 
