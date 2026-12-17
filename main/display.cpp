@@ -18,6 +18,7 @@
 
 #include "display_assets.hpp"   // home_bg, home icons, clock_bg, frost_logo, hydration_consumption (zlib, PSRAM)
 #include "images/home_font_time.h"
+#include "images/home_font_clock.h"
 #include "images/home_font_pill.h"
 #include "images/home_font_title.h"
 #include "reminder_engine.hpp"
@@ -1976,8 +1977,8 @@ void display_set_dnd_indicator(bool enabled)
  * ========================================================= */
 namespace
 {
-constexpr int HOME_TIME_BASELINE = 92 + 3 + 23;   // canvas "middle" at 95, font (ascent - descent) / 2 = 23
-constexpr int HOME_PILL_X = 35, HOME_PILL_Y = 116, HOME_PILL_W = 170, HOME_PILL_H = 44;
+constexpr int HOME_TIME_BASELINE = 102;   // digits (home_font_clock) span y 58-103
+constexpr int HOME_PILL_X = 35, HOME_PILL_Y = 120, HOME_PILL_W = 170, HOME_PILL_H = 44;   // 17 px below the digits
 constexpr int HOME_TEXT_X = HOME_PILL_X + 50;
 constexpr int HOME_TEXT_W = HOME_PILL_X + HOME_PILL_W - 12 - HOME_TEXT_X;
 constexpr int HOME_LINE1_BASELINE = HOME_PILL_Y + 12 + 6;   // canvas "middle" + 6
@@ -2123,7 +2124,7 @@ void display_show_home(const HomeScreenState& s)
         localtime_r(&s.now, &t);
         char text[8];
         std::snprintf(text, sizeof(text), (t.tm_sec % 2) ? "%02d.%02d" : "%02d:%02d", t.tm_hour, t.tm_min);
-        screen.loadFont(home_font_time);
+        screen.loadFont(home_font_clock);
         screen.setTextSize(1);
         screen.setTextDatum(lgfx::textdatum_t::baseline_center);
         screen.setTextColor(TFT_WHITE);
