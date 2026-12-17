@@ -77,7 +77,20 @@ struct MeditationConfig
     MeditationWindow times[MAX_ABSOLUTE_TIMES] = {};
     std::size_t time_count = 0;
     // Meditation music (e.g. an uploaded OM mantra) is set with audio.meditation.tracks.
+    // Temporary Chakra habit ("style": "chakra"): 7 chakra screens with a breathing ring,
+    // 7 breaths each and 21 on the last; display_ms is then set from the breaths.
+    bool chakra = false;
+    uint8_t inhale_s = 4;
+    uint8_t exhale_s = 4;
 };
+
+/* Chakra habit: 6 x 7 breaths + 21 on Sahasrara. */
+constexpr int CHAKRA_COUNT = 7;
+constexpr int CHAKRA_BREATHS_TOTAL = 6 * 7 + 21;
+inline uint32_t chakra_session_ms(uint8_t inhale_s, uint8_t exhale_s)
+{
+    return static_cast<uint32_t>(CHAKRA_BREATHS_TOTAL) * (inhale_s + exhale_s) * 1000U;
+}
 
 struct MedicationItem
 {

@@ -23,6 +23,13 @@ ASSETS = [
     ("CLOCK_BG", "clock_bg.h", "clock_bg_data", 240 * 240),
     ("FROST_LOGO", "frost_logo.h", "frost_logo_data", 240 * 240),
     ("HYDRATION_CONSUMPTION", "hydration_consumption.h", "hydration_consumption_data", 240 * 240),
+    ("CHAKRA_MULADHARA", "chakra_muladhara.h", "chakra_muladhara_data", 240 * 240),
+    ("CHAKRA_SVADHISTHANA", "chakra_svadhisthana.h", "chakra_svadhisthana_data", 240 * 240),
+    ("CHAKRA_MANIPURA", "chakra_manipura.h", "chakra_manipura_data", 240 * 240),
+    ("CHAKRA_ANAHATA", "chakra_anahata.h", "chakra_anahata_data", 240 * 240),
+    ("CHAKRA_VISHUDDHA", "chakra_vishuddha.h", "chakra_vishuddha_data", 240 * 240),
+    ("CHAKRA_AJNA", "chakra_ajna.h", "chakra_ajna_data", 240 * 240),
+    ("CHAKRA_SAHASRARA", "chakra_sahasrara.h", "chakra_sahasrara_data", 240 * 240),
 ]
 
 

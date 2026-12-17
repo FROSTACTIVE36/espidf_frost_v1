@@ -2858,3 +2858,86 @@ void display_show_consumption_screen(
     present_screen_frame(false);
     normal_reminder_visible = false;
 }
+
+/* =========================================================
+ * Temporary Chakra habit (Frost_Spiritual)
+ *
+ * Raj's chakra artwork full screen, a breathing ring at the edge (fills clockwise in green
+ * on the inhale, empties in blue on the exhale, white knob at its end) and 7 progress dots at
+ * the top (on Sahasrara each dot is 3 breaths). Preview: /mnt/project-files/chakra/.
+ * ========================================================= */
+
+namespace
+{
+constexpr DisplayAsset CHAKRA_ASSETS[CHAKRA_COUNT] = {
+    DisplayAsset::CHAKRA_MULADHARA, DisplayAsset::CHAKRA_SVADHISTHANA, DisplayAsset::CHAKRA_MANIPURA,
+    DisplayAsset::CHAKRA_ANAHATA,   DisplayAsset::CHAKRA_VISHUDDHA,    DisplayAsset::CHAKRA_AJNA,
+    DisplayAsset::CHAKRA_SAHASRARA,
+};
+int chakra_shown = -1;
+
+/* Arc clockwise from 12 o'clock over `sweep` degrees (LovyanGFX: 0 deg = 3 o'clock, clockwise). */
+void chakra_arc(float r0, float r1, float sweep, uint16_t colour)
+{
+    if (sweep <= 0.5f) return;
+    if (sweep >= 359.5f)
+    {
+        screen.fillArc(120, 120, r0, r1, 0.0f, 360.0f, colour);
+        return;
+    }
+    const float a0 = 270.0f, a1 = 270.0f + sweep;
+    if (a1 <= 360.0f)
+    {
+        screen.fillArc(120, 120, r0, r1, a0, a1, colour);
+    }
+    else
+    {
+        screen.fillArc(120, 120, r0, r1, a0, 360.0f, colour);
+        if (a1 - 360.0f > 0.5f) screen.fillArc(120, 120, r0, r1, 0.0f, a1 - 360.0f, colour);
+    }
+}
+}  // namespace
+
+void display_show_chakra(int chakra, int breath, int total, bool inhale, float p)
+{
+    if (!display_ready || !sprite_ready) return;
+    chakra = std::max(0, std::min(CHAKRA_COUNT - 1, chakra));
+    p = std::max(0.0f, std::min(1.0f, p));
+
+    if (chakra_shown >= 0 && chakra_shown != chakra) display_asset_release(CHAKRA_ASSETS[chakra_shown]);
+    if (chakra_shown != chakra) ESP_LOGI(TAG, "Chakra %d of %d", chakra + 1, CHAKRA_COUNT);
+    chakra_shown = chakra;
+
+    screen.setSwapBytes(true);
+    push_asset(screen, 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, CHAKRA_ASSETS[chakra]);
+
+    // Breathing ring: track, then the breath arc and its knob.
+    constexpr float RING_R = 114.0f;
+    screen.fillArc(120, 120, RING_R - 1.5f, RING_R + 1.5f, 0.0f, 360.0f, home_rgb(0x1E3E54));
+    const float sweep = inhale ? 360.0f * p : 360.0f * (1.0f - p);
+    chakra_arc(RING_R - 2.5f, RING_R + 2.5f, sweep, home_rgb(inhale ? 0x5DCAA5 : 0x29ABE2));
+    const float a = static_cast<float>(M_PI) * (-0.5f + sweep / 180.0f);
+    screen.fillSmoothCircle(std::lround(120.0f + RING_R * std::cos(a)), std::lround(120.0f + RING_R * std::sin(a)), 4,
+                            TFT_WHITE);
+
+    // Progress: 7 dots above the chakra name; green = done, white = now.
+    const int per = std::max(1, total / 7);
+    const int done = breath / per;
+    constexpr float DOT_R = 105.0f, STEP = 8.5f / 105.0f;
+    for (int k = 0; k < 7; ++k)
+    {
+        const float d = static_cast<float>(-M_PI / 2) + (k - 3) * STEP;
+        const uint16_t c = k < done ? home_rgb(0x5DCAA5) : k == done ? TFT_WHITE : home_rgb(0x1E3E54);
+        screen.fillSmoothCircle(std::lround(120.0f + DOT_R * std::cos(d)), std::lround(120.0f + DOT_R * std::sin(d)), 2,
+                                c);
+    }
+
+    present_screen_frame(false);
+    normal_reminder_visible = true;   // Home cross-fades in after the session
+}
+
+void display_chakra_end()
+{
+    for (const DisplayAsset a : CHAKRA_ASSETS) display_asset_release(a);
+    chakra_shown = -1;
+}

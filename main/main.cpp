@@ -2281,6 +2281,15 @@ extern "C" void app_main()
         {
             snooze_current_reminder();
         }
+        if (bluetooth_take_chakra_start_request())
+        {
+            ESP_LOGI(TAG, "Chakra session requested: %s",
+                     reminder_engine_start_chakra_now() ? "queued" : "queue full");
+        }
+        if (aura_ui_take_chakra_done())
+        {
+            acknowledge_current_reminder();   // all breaths done: the habit counts as done
+        }
         if (bluetooth_take_dnd_on_request())
         {
             if (save_dnd_state(true))

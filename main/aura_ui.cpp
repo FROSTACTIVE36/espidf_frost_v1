@@ -139,7 +139,8 @@ enum class Phase : uint8_t
     WAIT_REACTION,  // a reaction to the previous reminder plays first
     ALERT,
     CARD,
-    NUDGE
+    NUDGE,
+    CHAKRA          // temporary Chakra habit: chakra screens with the breathing ring
 };
 
 struct Reminder
@@ -158,9 +159,12 @@ struct Reminder
     AuraCardStats stats{};
     char time_text[8] = "";
     char message[REMINDER_LABEL_LENGTH] = "";
+    bool chakra = false;
+    uint64_t last_frame = 0;
 };
 
 Reminder rem;
+bool chakra_done = false;   // all breaths done; main acknowledges the reminder
 AuraOutcome pending_outcome = AuraOutcome::NONE;
 
 AuraCard card_for(ReminderType type)
@@ -281,6 +285,15 @@ void begin_reminder_screens(Reminder& r)
         show_card(r);
         return;
     }
+    if (r.chakra)
+    {
+        r.face.stop();
+        r.phase = Phase::CHAKRA;
+        r.phase_started = now_ms();
+        r.last_frame = 0;
+        ESP_LOGI(TAG, "chakra session: %d breaths", CHAKRA_BREATHS_TOTAL);
+        return;
+    }
     r.phase = Phase::ALERT;
     r.phase_started = now_ms();
     r.face.start(face("alert", AuraExpr::ALERT), false, ALERT_HOLD_MS);
@@ -387,6 +400,8 @@ void aura_ui_reminder_started(ReminderType type, int item_index, int schedule_in
         rem.preview = reminder_engine_is_ack_preview_active() && !a->require_ack;
     }
     fill_card(rem);
+    rem.chakra = type == ReminderType::MEDITATION && reminder_engine_meditation_is_chakra();
+    chakra_done = false;
     ESP_LOGI(TAG, "reminder start %s item=%d dose=%d ack=%d preview=%d", aura_card_name(rem.card), item_index,
              schedule_index, rem.require_ack, rem.preview);
 
@@ -407,6 +422,13 @@ void aura_ui_reminder_finished(ReminderType type, int, int)
     rem.active = false;
     rem.face.stop();
     idle_anchor = now_ms();   // home starts with the clock
+    if (rem.chakra)
+    {
+        rem.chakra = false;
+        chakra_done = false;
+        display_chakra_end();
+        reminder_engine_chakra_finished();
+    }
 
     if (outcome == AuraOutcome::CANCEL) return;
     const bool missed = outcome == AuraOutcome::NONE && needed_ack && !was_preview;
@@ -450,6 +472,32 @@ void aura_ui_reminder_update()
             if (n - rem.phase_started >= NUDGE_SHOW_MS) show_card(rem);
             else rem.face.update();
             break;
+        case Phase::CHAKRA:
+        {
+            if (n - rem.last_frame < FRAME_MS) break;
+            rem.last_frame = n;
+            const MeditationConfig* c = reminder_engine_get_meditation_config();
+            const uint32_t in_ms = (c ? c->inhale_s : 4) * 1000U;
+            const uint32_t out_ms = (c ? c->exhale_s : 4) * 1000U;
+            const uint32_t breath_ms = in_ms + out_ms;
+            const uint64_t t = n - rem.phase_started;
+            if (t >= static_cast<uint64_t>(breath_ms) * CHAKRA_BREATHS_TOTAL)
+            {
+                if (!chakra_done) ESP_LOGI(TAG, "chakra session complete");
+                chakra_done = true;
+                break;
+            }
+            int breath = static_cast<int>(t / breath_ms);   // 0 .. 62
+            const uint32_t in_breath = static_cast<uint32_t>(t % breath_ms);
+            int chakra = std::min(breath / 7, CHAKRA_COUNT - 1);
+            const int in_chakra = breath - chakra * 7;
+            const int total = chakra == CHAKRA_COUNT - 1 ? 21 : 7;
+            const bool inhale = in_breath < in_ms;
+            const float p = inhale ? static_cast<float>(in_breath) / in_ms
+                                   : static_cast<float>(in_breath - in_ms) / out_ms;
+            display_show_chakra(chakra, in_chakra, total, inhale, p);
+            break;
+        }
         default:
             break;
     }
@@ -628,6 +676,13 @@ void aura_ui_bottle_refilled()
 void aura_ui_app_connected()
 {
     checkin_pending.store(true);
+}
+
+bool aura_ui_take_chakra_done()
+{
+    const bool d = chakra_done && rem.active && rem.chakra;
+    if (d) chakra_done = false;
+    return d;
 }
 
 void aura_ui_reset_idle()
