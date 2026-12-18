@@ -329,7 +329,7 @@
   <!-- The Animation building portal, served by this console -->
   <section class="panel" id="tab-portal" hidden>
     <div class="row" style="justify-content: space-between; margin-bottom: 8px">
-      <span class="muted" style="font-size:13px">Design expressions here. The bar at the top of the portal sends them straight to the board (attach the serial monitor on the Board tab first).</span>
+      <span class="muted" style="font-size:13px">Preview the reminder cards, faces and chakra screens as the firmware draws them, and put new pictures and faces into the firmware (attach the serial monitor on the Board tab to play faces or mirror the screen).</span>
       <a class="muted" style="font-size:13px" href="/portal" target="_blank" rel="noopener">Open in its own window ↗</a>
     </div>
     <iframe id="portal-frame" title="Animation building portal" style="width:100%;height:calc(100vh - 190px);min-height:520px;border:1px solid var(--line);border-radius:8px;background:#041828"></iframe>
@@ -410,7 +410,7 @@
     <div class="grid">
       <div class="card">
         <h2>Load from the portal</h2>
-        <p class="muted" style="font-size:13px;margin:0">In the <a href="https://claude.ai/artifact/8Ct589N3cKVVBGG2BA6jKC" target="_blank" rel="noopener">Animation building portal</a>, open Display schema editor → JSON and press <b>Download for console</b>. Then load the frost-anim.json here.</p>
+        <p class="muted" style="font-size:13px;margin:0">Load a frost-anim.json (schema frost.aura.anim) here, or in the <a href="#portal">Animation portal</a>, which also previews every face as the firmware draws it.</p>
         <div class="drop" id="anim-drop">Drop frost-anim.json here<br><input type="file" id="anim-file" accept=".json,application/json" hidden><button class="btn" id="btn-anim-pick" style="margin-top:8px">Choose file</button>
           <button class="btn primary" id="btn-anim-find" style="margin-top:8px">Find in Downloads</button></div>
         <div id="anim-summary" class="muted" style="font-size:13px">Nothing loaded yet.</div>

@@ -40,6 +40,7 @@ import config_sync  # noqa: E402
 import eol  # noqa: E402
 import generate  # noqa: E402
 import mirror  # noqa: E402
+import portal  # noqa: E402
 import ota  # noqa: E402
 import voices  # noqa: E402
 import audio_bridge  # noqa: E402
@@ -474,6 +475,9 @@ def act(name, body, board):
     if name == "anim_find":
         path = anim.find_download()
         return _load_anim(anim.read_bundle(path), os.path.basename(path))
+    if name == "portal_card_save":
+        return {"ok": True, "output": portal.save_card(ROOT, body.get("root"), body.get("name"), body.get("png"),
+                                                     os.path.join(HERE, "out", "portal_backups"))}
     if name == "anim_save":
         written = anim.save_to_repo(ROOT, _need_anim())
         _live.update(repo=repo_state(), at=time.time())
@@ -694,6 +698,14 @@ def make_handler(board):
                     return self.send(200, {"repo": _live["repo"], "board": board.status(), "aqua": AQUA.status() if AQUA else None,
                                            "checkpoints": _live["checkpoints"],
                                            "repo_checked": _live["at"], "time": time.time()})
+                if u.path == "/api/portal/info":
+                    return self.send(200, portal.info(ROOT, os.path.join(HERE, "features.json")))
+                if u.path == "/api/portal/card":
+                    q = parse_qs(u.query)
+                    return self.send(200, portal.card_png(ROOT, q.get("root", ["aura"])[0], q.get("name", [""])[0]), "image/png")
+                if u.path == "/api/portal/rgb565":
+                    q = parse_qs(u.query)
+                    return self.send(200, portal.rgb565(ROOT, q.get("root", ["aura"])[0], q.get("name", [""])[0]), "application/octet-stream")
                 if u.path == "/portal":
                     # The Animation building portal (a copy of the claude.ai artifact), wired to this console.
                     with open(os.path.join(HERE, "web", "portal.html"), encoding="utf-8") as fh:

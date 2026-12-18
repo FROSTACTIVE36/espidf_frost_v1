@@ -72,4 +72,4 @@ so coverage shows up on the dashboard as tags are added.
 
 ## Animation portal (master copy)
 
-`web/portal.html` is the master copy of the FROST Aura animation portal (eyes, reminder cards, home screen, Good morning). Edit it here; it is served at `/portal` (Automate > Animation portal) and talks to the board through this console. The old claude.ai artifact is no longer the source and is not copied back.
+`web/portal.html` is the master copy of the FROST Aura animation portal, served at `/portal` (Automate > Animation portal) with its data from `portal.py`. It previews the reminder cards, faces and chakra screens from the firmware's own files, as the firmware draws them, and writes new card pictures and faces back into the firmware. See `docs/ANIMATION_PORTAL.md`. The old claude.ai artifact is no longer the source and is not copied back.
