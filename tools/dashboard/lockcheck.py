@@ -267,8 +267,24 @@ class LockCheck:
             for n in names:
                 self.state["results"][n]["detail"] = "Connecting over Bluetooth…"
             try:
+                name, address = self.ble_name, None
+                if not name:
+                    # Connect to the board on this USB cable, not just any FROST device in range.
+                    self.transport = "usb"
+                    try:
+                        r, _ = self._ask("DEVICE:GET", lambda x: x.startswith("DEVICE:") or x.startswith("ERROR"))
+                    finally:
+                        self.transport = "ble"
+                    m = re.match(r"DEVICE:name=(.*),mac=([0-9A-Fa-f:]{17})$", r or "")
+                    if not m:
+                        raise RuntimeError("Could not read the board's Bluetooth name over USB (DEVICE:GET answered "
+                                           + str(r) + "); type its BLE name")
+                    name, address = m.group(1), m.group(2)
+                if self.ble.connected() and self.ble.state.get("name") != name and \
+                        (self.ble.state.get("address") or "").lower() != (address or "").lower():
+                    self.ble.disconnect()
                 if not self.ble.connected():
-                    self.ble.connect(name=self.ble_name)
+                    self.ble.connect(name=name, address=address)
                 self.state["ble"] = dict(self.ble.state)
             except Exception as exc:  # noqa: BLE001
                 self.state["ble"] = dict(self.ble.state)

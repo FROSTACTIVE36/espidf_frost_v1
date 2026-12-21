@@ -154,7 +154,7 @@
           <label class="note" style="display:flex;gap:6px;align-items:center">Send over
             <select id="lockTransport"><option value="usb">USB serial (FROST BLE bridge)</option><option value="ble">Bluetooth (like the web app)</option></select>
           </label>
-          <input id="lockBleName" placeholder="BLE name (blank = first FROST board)" style="min-width:220px" hidden>
+          <input id="lockBleName" placeholder="BLE name (blank = the board on USB)" style="min-width:220px" hidden>
         </div>
         <p class="note" id="lockBleNote" hidden>Bluetooth: this PC connects to the board's FROST service, writes each command and reads the reply, exactly like the web app. Disconnect the phone app first (the board takes one connection). The USB log stays attached to catch reboots and the "applied" line; the PC disconnects when the checks finish.</p>
         <div class="toolbar">
