@@ -91,6 +91,7 @@ struct LogEntry
     uint32_t unix_s;
     uint32_t uptime_s;
     uint8_t code;
+    // cppcheck-suppress unusedStructMember ; keeps the NVS blob layout explicit (12 bytes per entry)
     uint8_t pad[3];
 };
 
@@ -379,7 +380,7 @@ bool errors_handle_ble(const char* cmd, char* reply, std::size_t reply_size)
         {
             const bool on = std::strncmp(a, "ON:", 3) == 0;
             const bool off = std::strncmp(a, "OFF:", 4) == 0;
-            const int i = (on || off) ? module_index(a + (on ? 3 : 4)) : -1;
+            const int i = on ? module_index(a + 3) : off ? module_index(a + 4) : -1;
             if (i < 0)
             {
                 std::snprintf(reply, reply_size, "ERROR:MODULES_UNKNOWN");

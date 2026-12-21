@@ -274,31 +274,31 @@ std::size_t statistics_history_line_count()
     return total;
 }
 
-bool statistics_history_get_line(std::size_t index, char* out, std::size_t size)
+bool statistics_history_get_line(std::size_t index, char* output, std::size_t output_size)
 {
-    if (!initialized || !out || size == 0) return false;
-    if (index == 0) return std::snprintf(out, size, "HISTORY_BEGIN:v1,COUNT=%lu", static_cast<unsigned long>(history.count)) < static_cast<int>(size);
+    if (!initialized || !output || output_size == 0) return false;
+    if (index == 0) return std::snprintf(output, output_size, "HISTORY_BEGIN:v1,COUNT=%lu", static_cast<unsigned long>(history.count)) < static_cast<int>(output_size);
     std::size_t cursor = 1;
     for (std::size_t i = 0; i < history.count; ++i)
     {
         const int p = newest_physical_index(i);
         if (p < 0 || !valid_record(history.records[p])) continue;
         const std::size_t lines = record_line_count(history.records[p]);
-        if (index < cursor + lines) return record_line(history.records[p], index - cursor, out, size);
+        if (index < cursor + lines) return record_line(history.records[p], index - cursor, output, output_size);
         cursor += lines;
     }
-    if (index == cursor) return std::snprintf(out, size, "HISTORY_END") < static_cast<int>(size);
+    if (index == cursor) return std::snprintf(output, output_size, "HISTORY_END") < static_cast<int>(output_size);
     return false;
 }
 
-bool statistics_history_select_day(uint32_t day)
+bool statistics_history_select_day(uint32_t yyyymmdd)
 {
     selected_physical_index = -1;
     if (!initialized) return false;
     for (std::size_t i = 0; i < history.count; ++i)
     {
         const int p = newest_physical_index(i);
-        if (p >= 0 && valid_record(history.records[p]) && history.records[p].yyyymmdd == day)
+        if (p >= 0 && valid_record(history.records[p]) && history.records[p].yyyymmdd == yyyymmdd)
         {
             selected_physical_index = p;
             return true;
@@ -312,13 +312,13 @@ std::size_t statistics_history_selected_day_line_count()
     return selected_physical_index >= 0 ? record_line_count(history.records[selected_physical_index]) + 2 : 0;
 }
 
-bool statistics_history_get_selected_day_line(std::size_t index, char* out, std::size_t size)
+bool statistics_history_get_selected_day_line(std::size_t index, char* output, std::size_t output_size)
 {
-    if (selected_physical_index < 0 || !out || size == 0) return false;
+    if (selected_physical_index < 0 || !output || output_size == 0) return false;
     const auto& r = history.records[selected_physical_index];
-    if (index == 0) return std::snprintf(out, size, "HISTORY_DAY_BEGIN:v1") < static_cast<int>(size);
+    if (index == 0) return std::snprintf(output, output_size, "HISTORY_DAY_BEGIN:v1") < static_cast<int>(output_size);
     const std::size_t lines = record_line_count(r);
-    if (index <= lines) return record_line(r, index - 1, out, size);
-    if (index == lines + 1) return std::snprintf(out, size, "HISTORY_DAY_END") < static_cast<int>(size);
+    if (index <= lines) return record_line(r, index - 1, output, output_size);
+    if (index == lines + 1) return std::snprintf(output, output_size, "HISTORY_DAY_END") < static_cast<int>(output_size);
     return false;
 }

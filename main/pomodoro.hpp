@@ -62,7 +62,7 @@ enum class PomodoroState : uint8_t
 void pomodoro_init();
 
 void pomodoro_set_config(
-    const PomodoroConfig& config
+    const PomodoroConfig& new_config
 );
 
 const PomodoroConfig& pomodoro_get_config();

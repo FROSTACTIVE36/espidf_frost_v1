@@ -27,7 +27,7 @@ bool scale_is_initialized();
  * grams_per_raw_unit, and bottle weights saved with another factor are
  * rescaled by new/old so they stay true to the same raw counts.
  */
-void scale_set_calibration(const ScaleCalibration& calibration);
+void scale_set_calibration(const ScaleCalibration& new_calibration);
 /* A copy, taken under a lock (safe from the BLE and serial tasks). */
 ScaleCalibration scale_get_calibration();
 /* Factor in use: factory when set, else the default. */

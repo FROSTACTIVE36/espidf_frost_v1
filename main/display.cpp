@@ -872,7 +872,7 @@ static void draw_wrapped_reminder_text(
 
     char* save_pointer = nullptr;
 
-    char* word =
+    const char* word =
         strtok_r(
             source,
             " ",
@@ -917,6 +917,7 @@ static void draw_wrapped_reminder_text(
                 sizeof(test_line) -
                 strlen(test_line) - 1;
 
+            // cppcheck-suppress knownConditionTrueFalse ; false positive: the line above can leave room
             if (remaining > 0)
             {
                 strncat(
@@ -1756,11 +1757,7 @@ static void draw_ota_full_screen_progress_arc()
 
     int percentage = snapshot.progress_percentage;
 
-    if (percentage < 0)
-    {
-        percentage = 0;
-    }
-    else if (percentage > 100)
+    if (percentage > 100)
     {
         percentage = 100;
     }
@@ -2189,7 +2186,7 @@ void m_cloud(float x, float y, float s)
     const uint16_t cols[2] = {home_rgb(0xCFE3F8), TFT_WHITE};
     const float dys[2] = {3.0f, 0.0f};
     for (int layer = 0; layer < 2; ++layer)
-        for (const auto& b : BLOBS)
+        for (const float* b : BLOBS)
             screen.fillSmoothCircle(static_cast<int32_t>(std::lround(x + b[0] * s)),
                                     static_cast<int32_t>(std::lround(y + b[1] * s + dys[layer])),
                                     static_cast<int32_t>(std::lround(b[2] * s)), cols[layer]);
@@ -2328,7 +2325,7 @@ static void draw_calibration_text_block(
 
     int line_count = 0;
     char* save_pointer = nullptr;
-    char* word = strtok_r(source, " ", &save_pointer);
+    const char* word = strtok_r(source, " ", &save_pointer);
 
     while (word != nullptr && line_count < MAX_LINES)
     {

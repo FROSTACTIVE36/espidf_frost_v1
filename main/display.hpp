@@ -70,7 +70,7 @@ struct HomeScreenState
     time_t next_due = 0;
     char next_label[REMINDER_LABEL_LENGTH] = {};
 };
-void display_show_home(const HomeScreenState& state);
+void display_show_home(const HomeScreenState& s);
 
 /*
  * Good morning greeting (portal "Home screen" -> Good morning): sunrise,

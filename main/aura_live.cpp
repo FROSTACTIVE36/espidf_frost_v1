@@ -194,15 +194,11 @@ float ease(uint8_t e, float u)
 float eval_keys(const std::vector<AuraLiveKey>& k, float t)
 {
     if (t <= k[0].t) return k[0].v;
-    for (size_t i = 1; i < k.size(); ++i)
-    {
-        if (t <= k[i].t)
-        {
-            const float u = (t - k[i - 1].t) / static_cast<float>(k[i].t - k[i - 1].t);
-            return k[i - 1].v + (k[i].v - k[i - 1].v) * ease(k[i].e, u);
-        }
-    }
-    return k.back().v;
+    const auto next = std::find_if(k.begin() + 1, k.end(), [t](const AuraLiveKey& key) { return t <= key.t; });
+    if (next == k.end()) return k.back().v;
+    const AuraLiveKey& prev = *(next - 1);
+    const float u = (t - prev.t) / static_cast<float>(next->t - prev.t);
+    return prev.v + (next->v - prev.v) * ease(next->e, u);
 }
 
 /* ---- transfer state (only touched from the console task) ---- */
@@ -242,10 +238,15 @@ bool b64_append(const char* s, std::vector<uint8_t>& out)
     return n > 0;
 }
 
-void reply(AuraLiveLog log, const char* fmt, const char* a = "", const char* b = "")
+void reply(AuraLiveLog log, const char* text)
+{
+    if (log) log(text);
+}
+
+void reply(AuraLiveLog log, const char* fmt, const char* arg)
 {
     char msg[200];
-    snprintf(msg, sizeof(msg), fmt, a, b);
+    snprintf(msg, sizeof(msg), fmt, arg);
     if (log) log(msg);
 }
 
@@ -298,11 +299,9 @@ bool aura_live_load_json(const char* text, size_t len, char* err, size_t err_len
             AuraLiveExpr e{};
             e.pose = AuraLivePose{};
             if (!parse_expression(x, e, err, err_len)) { ok = false; break; }
-            for (const auto& o : next)
-            {
-                if (strcmp(o.id, e.id) == 0) { ok = fail(err, err_len, "id %s is used twice", e.id); break; }
-            }
-            if (!ok) break;
+            const bool duplicate = std::any_of(next.begin(), next.end(),
+                                               [&e](const AuraLiveExpr& o) { return strcmp(o.id, e.id) == 0; });
+            if (duplicate) { ok = fail(err, err_len, "id %s is used twice", e.id); break; }
             next.push_back(std::move(e));
         }
     }
@@ -330,11 +329,8 @@ size_t aura_live_count()
 int aura_live_find(const char* id)
 {
     std::lock_guard<std::mutex> lock(live_mutex);
-    for (size_t i = 0; i < live.size(); ++i)
-    {
-        if (strcmp(live[i].id, id) == 0) return static_cast<int>(i);
-    }
-    return -1;
+    const auto it = std::find_if(live.begin(), live.end(), [id](const AuraLiveExpr& e) { return strcmp(e.id, id) == 0; });
+    return it == live.end() ? -1 : static_cast<int>(it - live.begin());
 }
 
 void aura_live_with(int index, void (*fn)(const AuraLiveExpr* e, void* ctx), void* ctx)

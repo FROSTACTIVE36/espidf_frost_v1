@@ -5,7 +5,7 @@
 
 esp_err_t wifi_manager_init();
 
-bool wifi_manager_set_credentials(const char* ssid, const char* password);
+bool wifi_manager_set_credentials(const char* new_ssid, const char* new_password);
 bool wifi_manager_has_credentials();
 bool wifi_manager_connect(unsigned timeout_ms = 45000);
 /** How many join attempts the last wifi_manager_connect() made (up to 3). */

@@ -25,7 +25,7 @@ esp_err_t bottle_calibration_init();
 bool bottle_calibration_start();
 void bottle_calibration_cancel();
 
-void bottle_calibration_set_docked(bool docked);
+void bottle_calibration_set_docked(bool is_docked);
 void bottle_calibration_update();
 
 bool bottle_calibration_is_active();

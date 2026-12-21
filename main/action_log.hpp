@@ -30,7 +30,7 @@ void action_log_init();
 void action_log_update();
 
 void action_log_show_bottle(
-    const char* message,
+    const char* text,
     uint32_t duration_ms = 2500
 );
 
@@ -49,12 +49,12 @@ void action_log_show_configuration_syncing();
 void action_log_show_configuration_failed(const char* reason = "Sync failed", uint32_t duration_ms = 3000);
 
 void action_log_show_ota(
-    const char* message,
-    bool indeterminate = true
+    const char* text,
+    bool show_indeterminate = true
 );
 
 void action_log_show_ota_progress(int percentage);
-void action_log_show_ota_result(const char* message, uint32_t duration_ms);
+void action_log_show_ota_result(const char* text, uint32_t duration_ms);
 void action_log_clear_ota();
 
 bool action_log_is_visible();

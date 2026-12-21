@@ -31,8 +31,8 @@ static TaskStatus_t status_buf[MAX_TASKS];
 
 struct PrevRun
 {
-    TaskHandle_t handle;
-    uint32_t runtime;
+    TaskHandle_t handle = nullptr;
+    uint32_t runtime = 0;
 };
 static PrevRun prev_run[MAX_TASKS];
 static int prev_count = 0;
@@ -54,6 +54,7 @@ static void report_mem(const char* name, uint32_t caps)
 
 static uint32_t find_prev(TaskHandle_t h, bool* found)
 {
+    // cppcheck-suppress knownConditionTrueFalse ; prev_count is filled at the end of the previous report_tasks() call
     for (int i = 0; i < prev_count; ++i)
     {
         if (prev_run[i].handle == h)

@@ -105,6 +105,7 @@ static uint8_t audio_failures = 0;
 
 static constexpr uint32_t MAIN_LOOP_PERIOD_MS = 20;
 static constexpr uint32_t SYSTEM_DIAGNOSTIC_INTERVAL_MS = 5000;
+static_assert(SYSTEM_DIAGNOSTIC_INTERVAL_MS > 0, "the busy-percent math divides by the window length");
 
 static uint64_t state_entered_ms = 0;
 static uint64_t diagnostic_window_started_us = 0;
@@ -500,14 +501,10 @@ static void log_system_diagnostics()
      * It measures how much wall-clock time app_main spent doing work
      * versus sleeping/yielding during the diagnostic window.
      */
-    double main_busy_percent = 0.0;
-
-    if (elapsed_us > 0)
-    {
-        main_busy_percent =
-            (static_cast<double>(diagnostic_busy_us) * 100.0) /
-            static_cast<double>(elapsed_us);
-    }
+    /* elapsed_us >= SYSTEM_DIAGNOSTIC_INTERVAL_MS * 1000 > 0 here (see the return above). */
+    const double main_busy_percent =
+        (static_cast<double>(diagnostic_busy_us) * 100.0) /
+        static_cast<double>(elapsed_us);
 
     const UBaseType_t stack_high_water =
         uxTaskGetStackHighWaterMark(nullptr);

@@ -573,7 +573,7 @@ void consumption_tracker_set_docked(bool new_docked)
         return;
     }
 
-    if (!was_docked && docked)
+    if (!was_docked)
     {
         announce_low_water_on_measurement = true;
         /* Removed -> docked edge: mandatory five-second settle delay. */

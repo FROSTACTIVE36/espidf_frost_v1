@@ -1,6 +1,7 @@
 #include "frost_tune.hpp"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -22,7 +23,7 @@ struct TuneDef
 };
 
 /* Defaults are the values the firmware used as constants before 2026-12-08. */
-static const TuneDef DEFS[] = {
+static constexpr TuneDef DEFS[] = {
     {TuneId::RTC_I2C_TIMEOUT_MS, "rtc.i2c_ms", "RTC", 1000, 50, 5000, "ms", "I2C wait for each DS3231 read or write"},
     {TuneId::RTC_FAIL_LIMIT, "rtc.fail_n", "RTC", 3, 1, 20, "checks", "Failed health checks in a row before E02"},
     {TuneId::HEALTH_CHECK_MS, "sys.check_ms", "RTC", 5000, 1000, 60000, "ms", "Health check period for RTC, scale and audio (E01-E03)"},
@@ -72,6 +73,16 @@ static const TuneDef DEFS[] = {
 };
 static constexpr int N = sizeof(DEFS) / sizeof(DEFS[0]);
 static_assert(N == static_cast<int>(TuneId::COUNT), "DEFS must list every TuneId in order");
+
+static constexpr bool defs_in_id_order()
+{
+    for (int i = 0; i < N; ++i)
+    {
+        if (static_cast<int>(DEFS[i].id) != i) return false;
+    }
+    return true;
+}
+static_assert(defs_in_id_order(), "DEFS rows must be in TuneId order: values[] is indexed by TuneId");
 
 static constexpr char NVS_NS[] = "frost_tune";
 static float values[N];
