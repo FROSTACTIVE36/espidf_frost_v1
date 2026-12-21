@@ -63,6 +63,9 @@ bool bluetooth_take_bind_reset_request(void);
 bool bluetooth_take_reminder_ack_request(void);
 bool bluetooth_take_reminder_snooze_request(void);
 bool bluetooth_take_chakra_start_request(void);
+/* Sadhana: SADHANA:START[:n] (*index = n, or -1 for the first enabled) and SADHANA:RESET. */
+bool bluetooth_take_sadhana_start_request(int* index);
+bool bluetooth_take_sadhana_reset_request(void);
 
 /** Serial console bench path into the BLE command handler (logs "FROST_BLE: <status>"). */
 void bluetooth_console_command(const char *command);

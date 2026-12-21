@@ -82,3 +82,8 @@ void aura_ui_reset_idle();
 
 /* Temporary Chakra habit: true once, when every breath of the session is done. */
 bool aura_ui_take_chakra_done();
+
+/* Sadhana: true once, when the session has run to the end (*item = its config index). */
+bool aura_ui_take_sadhana_done(int* item);
+/* Caption of the Joy face after the session ("Day 3 done", "Sadhana done!"). */
+void aura_ui_set_sadhana_caption(const char* text);

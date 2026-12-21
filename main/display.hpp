@@ -32,8 +32,13 @@ void display_show_meditation_reminder();
 /* Temporary Chakra habit: chakra screen (0 Muladhara .. 6 Sahasrara) with the breathing ring.
  * breath = breaths done on this chakra, total = 7 or 21, p = 0..1 through the inhale / exhale. */
 void display_show_chakra(int chakra, int breath, int total, bool inhale, float p);
+/* Chakra session intro picture, full screen; fade 0..1 cross-fades into the Muladhara picture. */
+void display_show_chakra_intro(float fade);
 /* 30 s rest between two chakras: "Rest", a countdown and the next chakra's name; the ring empties. */
 void display_show_chakra_rest(int next_chakra, uint32_t left_ms, uint32_t rest_ms);
+/* Sadhana session: picture 0..6 (the chakra pictures), label, "DAY day / streak_days" (streak_days 0:
+ * "DAY day"), "count / total" repetitions, p = 0..1 through the session (ring). */
+void display_show_sadhana(int picture, const char* label, int day, int streak_days, int count, int total, float p);
 /* Free the chakra pictures after a session. */
 void display_chakra_end();
 

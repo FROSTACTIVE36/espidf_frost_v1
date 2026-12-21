@@ -2003,6 +2003,7 @@ const char* home_type_name(ReminderType t)
     case ReminderType::MEDICATION: return "Medicine";
     case ReminderType::CUSTOM: return "Reminder";
     case ReminderType::BOTTLE_CLEAN: return "Rinse bottle";
+    case ReminderType::SADHANA: return "Sadhana";
     default: return "Reminder";
     }
 }
@@ -2013,7 +2014,8 @@ uint32_t home_accent(ReminderType t)
     {
     case ReminderType::HYDRATION:
     case ReminderType::BOTTLE_CLEAN: return 0x29ABE2;
-    case ReminderType::MEDITATION: return 0xB49CF2;
+    case ReminderType::MEDITATION:
+    case ReminderType::SADHANA: return 0xB49CF2;
     case ReminderType::MEDICATION: return 0xF2A65A;
     default: return 0x5DCAA5;
     }
@@ -2157,14 +2159,15 @@ void display_show_home(const HomeScreenState& s)
     }
     else
     {
-        const int icon = static_cast<int>(s.next_type);
+        const int icon = static_cast<int>(s.next_type == ReminderType::SADHANA ? ReminderType::MEDITATION : s.next_type);
         if (icon >= 0 && icon < HOME_ICON_COUNT)
         {
             push_asset(screen, HOME_PILL_X + 10, HOME_PILL_Y + (HOME_PILL_H - HOME_ICON_SIZE) / 2,
                        HOME_ICON_SIZE, HOME_ICON_SIZE, DisplayAsset::HOME_ICONS,
                        static_cast<size_t>(icon) * HOME_ICON_SIZE * HOME_ICON_SIZE);
         }
-        const bool use_label = (s.next_type == ReminderType::MEDICATION || s.next_type == ReminderType::CUSTOM) &&
+        const bool use_label = (s.next_type == ReminderType::MEDICATION || s.next_type == ReminderType::CUSTOM ||
+                                s.next_type == ReminderType::SADHANA) &&
                                s.next_label[0];
         home_fit_text(use_label ? s.next_label : home_type_name(s.next_type), HOME_TEXT_X, HOME_LINE1_BASELINE,
                       HOME_TEXT_W, TFT_WHITE);
@@ -2875,6 +2878,16 @@ constexpr DisplayAsset CHAKRA_ASSETS[CHAKRA_COUNT] = {
     DisplayAsset::CHAKRA_SAHASRARA,
 };
 int chakra_shown = -1;
+bool chakra_intro_loaded = false;
+
+/* a and b blended, k of 32 parts b (RGB565, any byte order as long as both match). */
+inline uint16_t blend565(uint16_t a, uint16_t b, uint32_t k)
+{
+    const uint32_t fa = (a | (static_cast<uint32_t>(a) << 16)) & 0x07E0F81FU;
+    const uint32_t fb = (b | (static_cast<uint32_t>(b) << 16)) & 0x07E0F81FU;
+    const uint32_t r = ((fa * (32U - k) + fb * k) >> 5) & 0x07E0F81FU;
+    return static_cast<uint16_t>(r | (r >> 16));
+}
 
 /* Arc clockwise from 12 o'clock over `sweep` degrees (LovyanGFX: 0 deg = 3 o'clock, clockwise). */
 void chakra_arc(float r0, float r1, float sweep, uint16_t colour)
@@ -2905,6 +2918,7 @@ const char* const CHAKRA_NAMES[CHAKRA_COUNT] = {"MULADHARA", "SVADHISTHANA", "MA
 const char* const CHAKRA_MANTRAS[CHAKRA_COUNT] = {"LAM", "VAM", "RAM", "YAM", "HAM", "OM", "OM"};
 constexpr float CHAKRA_RING_R = 114.0f, CHAKRA_DOT_R = 103.0f;
 constexpr int CHAKRA_NAME_BASE = 42, CHAKRA_MANTRA_BASE = 216;
+constexpr int SADHANA_DAY_BASE = 27;   // "DAY 3 / 40" where the Chakra screen has its dots
 
 /* Spaced capitals, centred; the spacing shrinks (2 -> 0 px) until the word fits max_w. Font loaded. */
 void chakra_spaced(const char* s, int cx, int baseline, uint16_t colour, int max_w = 128)
@@ -2929,9 +2943,51 @@ void chakra_ring_track()
 }
 }  // namespace
 
+void display_show_chakra_intro(float fade)
+{
+    if (!display_ready || !sprite_ready) return;
+    fade = std::max(0.0f, std::min(1.0f, fade));
+    if (!chakra_intro_loaded) ESP_LOGI(TAG, "Chakra intro");
+    chakra_intro_loaded = true;
+
+    screen.setSwapBytes(true);
+    const uint16_t* intro = display_asset(DisplayAsset::CHAKRA_INTRO);
+    const uint32_t k = static_cast<uint32_t>(std::lround(fade * 32.0f));
+    const uint16_t* first = k ? display_asset(CHAKRA_ASSETS[0]) : nullptr;
+    if (first) chakra_shown = 0;   // Muladhara stays loaded for its breaths
+    if (!intro)
+    {
+        if (first) screen.pushImage(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, first);
+        else screen.fillScreen(TFT_BLACK);
+    }
+    else if (!first)
+    {
+        screen.pushImage(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, intro);
+    }
+    else
+    {
+        // Cross-fade into Muladhara, a row at a time.
+        uint16_t row[DISPLAY_WIDTH];
+        for (int y = 0; y < DISPLAY_HEIGHT; ++y)
+        {
+            const uint16_t* a = intro + y * DISPLAY_WIDTH;
+            const uint16_t* b = first + y * DISPLAY_WIDTH;
+            for (int x = 0; x < DISPLAY_WIDTH; ++x) row[x] = blend565(a[x], b[x], k);
+            screen.pushImage(0, y, DISPLAY_WIDTH, 1, row);
+        }
+    }
+    present_screen_frame(false);
+    normal_reminder_visible = true;
+}
+
 void display_show_chakra(int chakra, int breath, int total, bool inhale, float p)
 {
     if (!display_ready || !sprite_ready) return;
+    if (chakra_intro_loaded)
+    {
+        display_asset_release(DisplayAsset::CHAKRA_INTRO);
+        chakra_intro_loaded = false;
+    }
     chakra = std::max(0, std::min(CHAKRA_COUNT - 1, chakra));
     p = std::max(0.0f, std::min(1.0f, p));
 
@@ -2951,7 +3007,7 @@ void display_show_chakra(int chakra, int breath, int total, bool inhale, float p
     screen.fillSmoothCircle(std::lround(120.0f + CHAKRA_RING_R * std::cos(a)),
                             std::lround(120.0f + CHAKRA_RING_R * std::sin(a)), 4, TFT_WHITE);
 
-    // Progress: 7 dots at the top, above the name; green = done, white = now (Sahasrara: 3 breaths a dot).
+    // Progress: 7 dots at the top, above the name; green = done, white = now (the chakra, of 7).
     const int per = std::max(1, total / 7);
     const int done = breath / per;
     constexpr float STEP = 8.5f / CHAKRA_DOT_R;
@@ -2963,24 +3019,16 @@ void display_show_chakra(int chakra, int breath, int total, bool inhale, float p
                                 std::lround(120.0f + CHAKRA_DOT_R * std::sin(d)), 2, c);
     }
 
-    // Name above the symbol, mantra and count below it.
+    // Name above the symbol, mantra below it.
     screen.setTextSize(1);
     screen.setTextDatum(lgfx::textdatum_t::baseline_left);
     screen.loadFont(font_small);
     chakra_spaced(CHAKRA_NAMES[chakra], 120, CHAKRA_NAME_BASE, home_rgb(0x5DCAA5));
-    char count[16];
-    std::snprintf(count, sizeof(count), "\xC3\x97%d", total);   // "x7" with the multiplication sign
-    const int wc = screen.textWidth(count);
     screen.unloadFont();
     screen.loadFont(home_font_pill);
     const int wm = screen.textWidth(CHAKRA_MANTRAS[chakra]);
-    const int x = 120 - (wm + 4 + wc) / 2;
     screen.setTextColor(TFT_WHITE);
-    screen.drawString(CHAKRA_MANTRAS[chakra], x, CHAKRA_MANTRA_BASE);
-    screen.unloadFont();
-    screen.loadFont(font_small);
-    screen.setTextColor(home_rgb(0x5DCAA5));
-    screen.drawString(count, x + wm + 4, CHAKRA_MANTRA_BASE);
+    screen.drawString(CHAKRA_MANTRAS[chakra], 120 - wm / 2, CHAKRA_MANTRA_BASE);
     screen.unloadFont();
 
     present_screen_frame(false);
@@ -3023,8 +3071,74 @@ void display_show_chakra_rest(int next_chakra, uint32_t left_ms, uint32_t rest_m
     normal_reminder_visible = true;
 }
 
+/*
+ * Sadhana session (docs/SADHANA.md): the chosen chakra picture, a lavender ring that fills over
+ * the session, "DAY 3 / 40" at the top, the label above the symbol and the repetition count
+ * below it. Same clear-space layout as the Chakra screen.
+ */
+void display_show_sadhana(int picture, const char* label, int day, int streak_days, int count, int total, float p)
+{
+    if (!display_ready || !sprite_ready) return;
+    picture = std::max(0, std::min(CHAKRA_COUNT - 1, picture));
+    p = std::max(0.0f, std::min(1.0f, p));
+    if (chakra_shown >= 0 && chakra_shown != picture) display_asset_release(CHAKRA_ASSETS[chakra_shown]);
+    if (chakra_shown != picture) ESP_LOGI(TAG, "Sadhana screen: picture %d", picture);
+    chakra_shown = picture;
+
+    screen.setSwapBytes(true);
+    push_asset(screen, 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, CHAKRA_ASSETS[picture]);
+
+    // Session ring: fills clockwise from 12 o'clock, knob at its end.
+    chakra_ring_track();
+    const float sweep = 360.0f * p;
+    chakra_arc(CHAKRA_RING_R - 2.5f, CHAKRA_RING_R + 2.5f, sweep, home_rgb(0xB49CF2));
+    const float a = static_cast<float>(M_PI) * (-0.5f + sweep / 180.0f);
+    screen.fillSmoothCircle(std::lround(120.0f + CHAKRA_RING_R * std::cos(a)),
+                            std::lround(120.0f + CHAKRA_RING_R * std::sin(a)), 4, TFT_WHITE);
+
+    screen.setTextSize(1);
+    screen.setTextDatum(lgfx::textdatum_t::baseline_left);
+    screen.loadFont(font_small);
+    char text[REMINDER_LABEL_LENGTH];
+    if (streak_days > 0) std::snprintf(text, sizeof(text), "DAY %d / %d", std::max(1, day), streak_days);
+    else std::snprintf(text, sizeof(text), "DAY %d", std::max(1, day));
+    chakra_spaced(text, 120, SADHANA_DAY_BASE, home_rgb(0x8FB0B8), 110);
+    // Label in spaced capitals, like the chakra names.
+    std::size_t n = 0;
+    for (const char* c = label ? label : ""; *c && n + 1 < sizeof(text); ++c)
+        text[n++] = static_cast<char>((*c >= 'a' && *c <= 'z') ? *c - 32 : *c);
+    text[n] = '\0';
+    // Too wide for the circle at this height: shorten it with "...".
+    constexpr int LABEL_MAX_W = 150;
+    if (screen.textWidth(text) > LABEL_MAX_W)
+    {
+        while (n > 1 && screen.textWidth(text) + screen.textWidth("...") > LABEL_MAX_W)
+        {
+            text[--n] = '\0';
+        }
+        while (n > 0 && text[n - 1] == ' ') text[--n] = '\0';
+        std::snprintf(text + n, sizeof(text) - n, "...");
+    }
+    chakra_spaced(text, 120, CHAKRA_NAME_BASE + 4, home_rgb(0xB49CF2), LABEL_MAX_W);
+    screen.unloadFont();
+
+    // Count: "27 / 108".
+    std::snprintf(text, sizeof(text), "%d / %d", std::max(0, count), std::max(1, total));
+    screen.loadFont(home_font_pill);
+    screen.setTextDatum(lgfx::textdatum_t::baseline_center);
+    screen.setTextColor(TFT_WHITE);
+    screen.drawString(text, 120, CHAKRA_MANTRA_BASE);
+    screen.unloadFont();
+    screen.setTextDatum(lgfx::textdatum_t::baseline_left);
+
+    present_screen_frame(false);
+    normal_reminder_visible = true;
+}
+
 void display_chakra_end()
 {
     for (const DisplayAsset a : CHAKRA_ASSETS) display_asset_release(a);
+    display_asset_release(DisplayAsset::CHAKRA_INTRO);
+    chakra_intro_loaded = false;
     chakra_shown = -1;
 }

@@ -16,6 +16,7 @@
 #include "consumption_tracker.hpp"
 #include "display.hpp"
 #include "reminder_engine.hpp"
+#include "sadhana.hpp"
 #include "user_statistics.hpp"
 
 namespace
@@ -140,7 +141,8 @@ enum class Phase : uint8_t
     ALERT,
     CARD,
     NUDGE,
-    CHAKRA          // temporary Chakra habit: chakra screens with the breathing ring
+    CHAKRA,         // temporary Chakra habit: chakra screens with the breathing ring
+    SADHANA         // sadhana session: picture, repetitions, session ring
 };
 
 struct Reminder
@@ -160,12 +162,18 @@ struct Reminder
     char time_text[8] = "";
     char message[REMINDER_LABEL_LENGTH] = "";
     bool chakra = false;
+    bool sadhana = false;
     uint64_t last_frame = 0;
 };
 
 Reminder rem;
 bool chakra_done = false;   // all breaths done; main acknowledges the reminder
 int chakra_mantra_key = -1;  // chakra * 32 + breath whose exhale mantra has played
+bool sadhana_done = false;   // the session ran to the end; main counts the day and acknowledges
+int sadhana_rep = -1;        // repetition whose mantra has played
+int sadhana_day = 1;         // "DAY n" for this session (streak so far + 1)
+char sadhana_caption[24] = "";   // reaction caption after a session (the face keeps a pointer to it)
+bool sadhana_counted = false;    // the session that just ended counted its day
 AuraOutcome pending_outcome = AuraOutcome::NONE;
 
 AuraCard card_for(ReminderType type)
@@ -176,7 +184,8 @@ AuraCard card_for(ReminderType type)
         case ReminderType::STRETCH: return AuraCard::STRETCH;
         case ReminderType::EYE: return AuraCard::EYE;
         case ReminderType::WALK: return AuraCard::WALK;
-        case ReminderType::MEDITATION: return AuraCard::MEDITATION;
+        case ReminderType::MEDITATION:
+        case ReminderType::SADHANA: return AuraCard::MEDITATION;
         case ReminderType::MEDICATION: return AuraCard::MEDICATION;
         case ReminderType::BOTTLE_CLEAN: return AuraCard::BOTTLE;
         case ReminderType::CUSTOM:
@@ -243,6 +252,17 @@ void fill_card(Reminder& r)
             }
             break;
         }
+        case ReminderType::SADHANA:
+        {
+            const SadhanaConfig* c = reminder_engine_get_sadhana_config();
+            st.plan = 1;
+            if (c && r.item >= 0 && r.item < static_cast<int>(c->count))
+            {
+                snprintf(r.message, sizeof(r.message), "%s", c->items[r.item].label);
+                ack = sadhana_progress(r.item, std::time(nullptr)).done_today ? 1 : 0;
+            }
+            break;
+        }
         case ReminderType::BOTTLE_CLEAN:
         {
             const BottleCleanConfig* c = reminder_engine_get_bottle_clean_config();
@@ -293,7 +313,20 @@ void begin_reminder_screens(Reminder& r)
         chakra_mantra_key = -1;
         r.phase_started = now_ms();
         r.last_frame = 0;
-        ESP_LOGI(TAG, "chakra session: %d breaths", CHAKRA_BREATHS_TOTAL);
+        ESP_LOGI(TAG, "chakra session: %u ms (intro, 7 chakras at their recording length, 6 rests)",
+                 static_cast<unsigned>(chakra_session_ms()));
+        return;
+    }
+    if (r.sadhana)
+    {
+        r.face.stop();
+        r.phase = Phase::SADHANA;
+        sadhana_rep = -1;
+        r.phase_started = now_ms();
+        r.last_frame = 0;
+        const SadhanaProgress pr = sadhana_progress(r.item, std::time(nullptr));
+        sadhana_day = pr.streak + 1;
+        ESP_LOGI(TAG, "sadhana session: item %d, day %d", r.item, sadhana_day);
         return;
     }
     r.phase = Phase::ALERT;
@@ -306,6 +339,8 @@ Face reaction_for(ReminderType type, AuraOutcome outcome, bool missed)
     if (missed) return face("droop", AuraExpr::DROOP);
     if (outcome == AuraOutcome::SNOOZE) return face("wink", AuraExpr::WINK);
     if (type == ReminderType::HYDRATION) return face("gulp", AuraExpr::GULP);
+    if (type == ReminderType::SADHANA)   // a day counts only when the session ran to the end
+        return sadhana_counted ? face("joy", AuraExpr::JOY, sadhana_caption) : face("pa_rest", AuraExpr::SLEEPY, "Ended early");
     if (type == ReminderType::MEDICATION) return face("pa_welldone", AuraExpr::JOY);
     return face("joy", AuraExpr::JOY);
 }
@@ -404,6 +439,8 @@ void aura_ui_reminder_started(ReminderType type, int item_index, int schedule_in
     fill_card(rem);
     rem.chakra = type == ReminderType::MEDITATION && reminder_engine_meditation_is_chakra();
     chakra_done = false;
+    rem.sadhana = type == ReminderType::SADHANA && !rem.preview;
+    sadhana_done = false;
     ESP_LOGI(TAG, "reminder start %s item=%d dose=%d ack=%d preview=%d", aura_card_name(rem.card), item_index,
              schedule_index, rem.require_ack, rem.preview);
 
@@ -431,12 +468,19 @@ void aura_ui_reminder_finished(ReminderType type, int, int)
         display_chakra_end();
         reminder_engine_chakra_finished();
     }
+    if (rem.sadhana)
+    {
+        rem.sadhana = false;
+        sadhana_done = false;
+        display_chakra_end();   // frees the picture
+    }
 
     if (outcome == AuraOutcome::CANCEL) return;
     const bool missed = outcome == AuraOutcome::NONE && needed_ack && !was_preview;
     if (outcome == AuraOutcome::NONE && !missed) return;   // ended on its own, nothing to react to
     ESP_LOGI(TAG, "reminder end: %s", missed ? "missed" : outcome == AuraOutcome::SNOOZE ? "snoozed" : "done");
     reaction.start(reaction_for(type, outcome, missed), false);
+    sadhana_counted = false;
 }
 
 void aura_ui_reminder_update()
@@ -489,13 +533,21 @@ void aura_ui_reminder_update()
                 chakra_done = true;
                 break;
             }
+            // Intro picture first, its last moments fading into Muladhara; the breaths start after it.
+            if (t < CHAKRA_INTRO_MS)
+            {
+                const uint32_t fade_from = CHAKRA_INTRO_MS - CHAKRA_INTRO_FADE_MS;
+                const float fade = t > fade_from ? static_cast<float>(t - fade_from) / CHAKRA_INTRO_FADE_MS : 0.0f;
+                display_show_chakra_intro(fade);
+                break;
+            }
             // Walk the timeline: chakra 0 (7 breaths), rest 30 s, chakra 1, ... rest, chakra 6 (21 breaths).
-            uint64_t left = t;
+            uint64_t left = t - CHAKRA_INTRO_MS;
             int chakra = 0;
             bool resting = false;
             for (; chakra < CHAKRA_COUNT; ++chakra)
             {
-                const uint64_t seg = static_cast<uint64_t>(breath_ms) * chakra_breaths(chakra);
+                const uint64_t seg = chakra_ms(chakra);
                 if (left < seg) break;
                 left -= seg;
                 if (chakra < CHAKRA_COUNT - 1 && left < CHAKRA_REST_MS)
@@ -507,20 +559,47 @@ void aura_ui_reminder_update()
                 if (chakra < CHAKRA_COUNT - 1) left -= CHAKRA_REST_MS;
             }
             if (resting || chakra >= CHAKRA_COUNT) break;
-            const int in_chakra = static_cast<int>(left / breath_ms);
+            // The breathing ring keeps its own pace; the chakra's last breath may be cut short.
             const uint32_t in_breath = static_cast<uint32_t>(left % breath_ms);
-            const int total = chakra_breaths(chakra);
             const bool inhale = in_breath < in_ms;
             const float p = inhale ? static_cast<float>(in_breath) / in_ms
                                    : static_cast<float>(in_breath - in_ms) / out_ms;
-            // Mantra (LAM .. OM) once at the start of every exhale; silent when the file is not on the card.
-            const int key = chakra * 32 + in_chakra;
-            if (!inhale && key != chakra_mantra_key)
+            // The chakra's recording plays once, as its screen opens; silent when the file is not on the card.
+            if (chakra != chakra_mantra_key)
             {
-                chakra_mantra_key = key;
+                chakra_mantra_key = chakra;
+                ESP_LOGI(TAG, "chakra %d of %d: mantra track %d, %u ms", chakra + 1, CHAKRA_COUNT, 81 + chakra,
+                         static_cast<unsigned>(chakra_ms(chakra)));
                 audio_manager_play_chakra_mantra(chakra);
             }
-            display_show_chakra(chakra, in_chakra, total, inhale, p);
+            display_show_chakra(chakra, chakra, CHAKRA_COUNT, inhale, p);   // dots: chakra k of 7
+            break;
+        }
+        case Phase::SADHANA:
+        {
+            if (n - rem.last_frame < FRAME_MS) break;
+            rem.last_frame = n;
+            const SadhanaConfig* c = reminder_engine_get_sadhana_config();
+            if (!c || rem.item < 0 || rem.item >= static_cast<int>(c->count)) break;
+            const SadhanaItem& s = c->items[rem.item];
+            const uint32_t total_ms = sadhana_session_ms(s);
+            const uint64_t t = n - rem.phase_started;
+            if (t >= total_ms)
+            {
+                if (!sadhana_done) ESP_LOGI(TAG, "sadhana session complete");
+                sadhana_done = true;
+                break;
+            }
+            // Repetitions spread evenly: repetition k starts at k * total / reps; its mantra plays then.
+            const int reps = sadhana_repeats(s);
+            const int k = static_cast<int>(t * static_cast<uint64_t>(reps) / total_ms);
+            if (k != sadhana_rep)
+            {
+                sadhana_rep = k;
+                audio_manager_play_sadhana_mantra(s.mantra_track);
+            }
+            display_show_sadhana(s.picture, s.label, sadhana_day, s.streak_days, k + 1, reps,
+                                 static_cast<float>(t) / static_cast<float>(total_ms));
             break;
         }
         default:
@@ -701,6 +780,23 @@ void aura_ui_bottle_refilled()
 void aura_ui_app_connected()
 {
     checkin_pending.store(true);
+}
+
+bool aura_ui_take_sadhana_done(int* item)
+{
+    const bool d = sadhana_done && rem.active && rem.sadhana;
+    if (d)
+    {
+        sadhana_done = false;
+        if (item) *item = rem.item;
+    }
+    return d;
+}
+
+void aura_ui_set_sadhana_caption(const char* text)
+{
+    std::snprintf(sadhana_caption, sizeof(sadhana_caption), "%s", text ? text : "");
+    sadhana_counted = true;
 }
 
 bool aura_ui_take_chakra_done()

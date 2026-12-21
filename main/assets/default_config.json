@@ -208,6 +208,27 @@
           ]
         }
       ]
+    },
+    "sadhana": {
+      "enabled": false,
+      "items": [
+        {
+          "id": "sadhana_001",
+          "label": "Morning Japa",
+          "enabled": true,
+          "time": {
+            "h": 6,
+            "m": 0
+          },
+          "days": [],
+          "start_date": "2026-12-19",
+          "mantra_track": 86,
+          "duration_min": 15,
+          "picture": "sahasrara",
+          "repeat": 108,
+          "streak_days": 40
+        }
+      ]
     }
   },
   "audio": {

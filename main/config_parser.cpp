@@ -925,6 +925,85 @@ const cJSON* events =
 }
 
 /* =========================================================
+ * Sadhana (Frost_Spiritual, docs/SADHANA.md)
+ *
+ * "sadhana": {"enabled": true, "items": [{"id": "japa_am", "label": "Morning Japa",
+ *   "enabled": true, "time": {"h": 6, "m": 0}, "days": ["mon", ...], "start_date": "2026-12-19",
+ *   "end_date": "2027-12-31" (optional), "mantra_track": 86, "duration_min": 15,
+ *   "picture": "sahasrara", "repeat": 108, "streak_days": 40}]}
+ * ========================================================= */
+
+static int sadhana_picture_index(const char* name)
+{
+    static const char* const NAMES[SADHANA_PICTURE_COUNT] = {
+        "muladhara", "svadhisthana", "manipura", "anahata", "vishuddha", "ajna", "sahasrara"};
+    if (name == nullptr) return SADHANA_PICTURE_DEFAULT;
+    for (int i = 0; i < SADHANA_PICTURE_COUNT; ++i)
+        if (std::strcmp(name, NAMES[i]) == 0) return i;
+    ESP_LOGW(TAG, "Sadhana picture \"%s\" unknown: using sahasrara", name);
+    return SADHANA_PICTURE_DEFAULT;
+}
+
+static bool parse_sadhana_time(const cJSON* item, ReminderTime& time)
+{
+    const cJSON* t = cJSON_GetObjectItemCaseSensitive(item, "time");
+    if (cJSON_IsObject(t)) return parse_reminder_time(t, time);
+    if (cJSON_IsString(t) && t->valuestring != nullptr)
+    {
+        int h = -1, m = -1;
+        if (std::sscanf(t->valuestring, "%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return false;
+        time.hour = static_cast<uint8_t>(h);
+        time.minute = static_cast<uint8_t>(m);
+        return true;
+    }
+    return false;
+}
+
+static SadhanaConfig parse_sadhana_config(const cJSON* sadhana_json)
+{
+    SadhanaConfig config;
+    config.enabled = get_bool(sadhana_json, "enabled", false);
+    const cJSON* items = cJSON_GetObjectItemCaseSensitive(sadhana_json, "items");
+    if (!cJSON_IsArray(items)) return config;
+    const cJSON* item = nullptr;
+    cJSON_ArrayForEach(item, items)
+    {
+        if (config.count >= MAX_SADHANAS) break;
+        if (!cJSON_IsObject(item)) continue;
+        SadhanaItem s;
+        s.enabled = get_bool(item, "enabled", true);
+        copy_string(s.label, sizeof(s.label), get_string(item, "label", "Sadhana"));
+        char fallback_id[REMINDER_ID_LENGTH];
+        std::snprintf(fallback_id, sizeof(fallback_id), "sadhana_%u", static_cast<unsigned>(config.count + 1));
+        copy_string(s.id, sizeof(s.id), get_string(item, "id", fallback_id));
+        if (s.id[0] == '\0') copy_string(s.id, sizeof(s.id), fallback_id);
+        if (!parse_sadhana_time(item, s.time))
+        {
+            ESP_LOGW(TAG, "Skipping sadhana %s: no valid time", s.id);
+            continue;
+        }
+        s.day_mask = parse_day_mask(item, "days");
+        if (!parse_date_string(get_string(item, "start_date"), s.start_date))
+        {
+            ESP_LOGW(TAG, "Skipping sadhana %s: no valid start_date", s.id);
+            continue;
+        }
+        if (!parse_date_string(get_string(item, "end_date"), s.end_date)) s.end_date = ReminderDate{};
+        const int track = get_int(item, "mantra_track", 86);
+        s.mantra_track = static_cast<uint16_t>(track >= 1 && track <= 9999 ? track : 0);
+        s.duration_min = static_cast<uint16_t>(std::max(1, std::min(120, get_int(item, "duration_min", 10))));
+        s.picture = static_cast<uint8_t>(sadhana_picture_index(get_string(item, "picture", "sahasrara")));
+        s.repeat = static_cast<uint16_t>(std::max(1, std::min(1008, get_int(item, "repeat", 108))));
+        s.streak_days = static_cast<uint16_t>(std::max(0, std::min(365, get_int(item, "streak_days", 21))));
+        if (sadhana_repeats(s) < s.repeat)
+            ESP_LOGW(TAG, "Sadhana %s: %u repeats do not fit in %u min (one per %lu s): %u will play", s.id, s.repeat,
+                     s.duration_min, static_cast<unsigned long>(SADHANA_MIN_REPEAT_MS / 1000), sadhana_repeats(s));
+        config.items[config.count++] = s;
+    }
+    return config;
+}
+
+/* =========================================================
  * Audio configuration parser
  * ========================================================= */
 
@@ -1612,6 +1691,12 @@ bool reminder_config_parse_and_apply(
         reminder_engine_set_custom_config(
             parse_custom_config(custom)
         );
+    }
+
+    // Like the other types, a config without "sadhana" (the mobile app's) keeps the current one and its streaks.
+    {
+        const cJSON* sadhana = cJSON_GetObjectItemCaseSensitive(reminders, "sadhana");
+        if (cJSON_IsObject(sadhana)) reminder_engine_set_sadhana_config(parse_sadhana_config(sadhana));
     }
 
 

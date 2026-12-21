@@ -42,6 +42,7 @@ idf_component_register(
         "frost_tune.cpp"
         "sd_share.cpp"
         "audio_upload.cpp"
+        "sadhana.cpp"
 
     INCLUDE_DIRS
         "."

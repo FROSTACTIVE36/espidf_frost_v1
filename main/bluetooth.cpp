@@ -38,6 +38,7 @@
 
 #include "rtc_ds3231.hpp"
 #include "pomodoro.hpp"
+#include "reminder_types.hpp"
 #include "esp_attr.h"
 #include "bottle_calibration.hpp"
 #include "user_statistics.hpp"
@@ -167,6 +168,8 @@ static std::atomic_bool bind_ok_requested{false};
 static std::atomic_bool reminder_ack_requested{false};
 static std::atomic_bool reminder_snooze_requested{false};
 static std::atomic_bool chakra_start_requested{false};
+static std::atomic_int sadhana_start_requested{-2};   // -2 none, -1 the first enabled, n = config index
+static std::atomic_bool sadhana_reset_requested{false};
 static std::atomic_bool bind_reset_requested{false};
 static std::atomic_bool dnd_on_requested{false};
 static std::atomic_bool dnd_off_requested{false};
@@ -855,6 +858,27 @@ static bool process_ble_command(
     {
         chakra_start_requested.store(true);
         set_ble_status("OK:CHAKRA_START");
+        return true;
+    }
+
+    /* Sadhana: SADHANA:START (first enabled) or SADHANA:START:<n> (config index from 0) starts a
+     * session now; stop = REMINDER:ACK. SADHANA:RESET clears every streak (testing). */
+    if (strcmp(command, "SADHANA:START") == 0 || strncmp(command, "SADHANA:START:", 14) == 0)
+    {
+        const int index = command[13] == ':' ? atoi(command + 14) : -1;
+        if (index < -1 || index >= static_cast<int>(MAX_SADHANAS))
+        {
+            set_ble_status("ERROR:SADHANA_INDEX");
+            return false;
+        }
+        sadhana_start_requested.store(index);
+        set_ble_status("OK:SADHANA_START");
+        return true;
+    }
+    if (strcmp(command, "SADHANA:RESET") == 0)
+    {
+        sadhana_reset_requested.store(true);
+        set_ble_status("OK:SADHANA_RESET");
         return true;
     }
 
@@ -2413,6 +2437,19 @@ bool bluetooth_take_reminder_snooze_request(void)
 bool bluetooth_take_chakra_start_request(void)
 {
     return chakra_start_requested.exchange(false);
+}
+
+bool bluetooth_take_sadhana_start_request(int* index)
+{
+    const int v = sadhana_start_requested.exchange(-2);
+    if (v == -2) return false;
+    if (index) *index = v;
+    return true;
+}
+
+bool bluetooth_take_sadhana_reset_request(void)
+{
+    return sadhana_reset_requested.exchange(false);
 }
 
 void bluetooth_console_command(const char *command)

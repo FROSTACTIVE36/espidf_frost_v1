@@ -41,6 +41,7 @@
 #include "ota_manager.hpp"
 #include "demo_mode.hpp"
 #include "aura_ui.hpp"
+#include "sadhana.hpp"
 #include "onboarding.hpp"
 #include "frost_errors.hpp"
 #include "esp_heap_caps.h"
@@ -827,6 +828,10 @@ static void on_reminder_triggered(
     if (type == ReminderType::MEDITATION && reminder_engine_meditation_is_chakra())
     {
         /* Chakra session: no background music; the mantra plays on each exhale (aura_ui). */
+    }
+    else if (type == ReminderType::SADHANA)
+    {
+        /* Sadhana session: no tone; its mantra starts the session (aura_ui). */
     }
     else if (type == ReminderType::MEDITATION)
     {
@@ -2293,6 +2298,33 @@ extern "C" void app_main()
         if (aura_ui_take_chakra_done())
         {
             acknowledge_current_reminder();   // all breaths done: the habit counts as done
+        }
+        {
+            int sadhana_index = -1;
+            if (bluetooth_take_sadhana_start_request(&sadhana_index))
+            {
+                const int queued = reminder_engine_start_sadhana_now(sadhana_index);
+                if (queued >= 0) ESP_LOGI(TAG, "Sadhana session requested: item %d queued", queued);
+                else ESP_LOGW(TAG, "Sadhana session requested: none configured or queue full");
+            }
+            if (bluetooth_take_sadhana_reset_request())
+            {
+                sadhana_progress_reset();
+            }
+            if (aura_ui_take_sadhana_done(&sadhana_index))
+            {
+                // The session ran to the end: count the day, then acknowledge like any reminder.
+                const SadhanaProgress p = sadhana_progress_record_done(sadhana_index, std::time(nullptr));
+                const SadhanaConfig* sc = reminder_engine_get_sadhana_config();
+                const uint16_t target = (sc && sadhana_index >= 0 && sadhana_index < static_cast<int>(sc->count))
+                                            ? sc->items[sadhana_index].streak_days : 0;
+                char caption[24];
+                if (p.completed) std::snprintf(caption, sizeof(caption), "Sadhana done!");
+                else if (target > 0) std::snprintf(caption, sizeof(caption), "Day %u of %u", p.streak, target);
+                else std::snprintf(caption, sizeof(caption), "Day %u done", p.streak);
+                aura_ui_set_sadhana_caption(caption);
+                acknowledge_current_reminder();
+            }
         }
         if (bluetooth_take_dnd_on_request())
         {

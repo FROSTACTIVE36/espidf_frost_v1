@@ -1306,10 +1306,17 @@ void audio_manager_play_reminder(ReminderType type)
 
 void audio_manager_play_chakra_mantra(int chakra)
 {
-    static constexpr uint16_t TRACKS[7] = {81, 82, 83, 84, 85, 86, 86};   // LAM VAM RAM YAM HAM OM OM
+    static constexpr uint16_t TRACKS[7] = {81, 82, 83, 84, 85, 86, 87};   // LAM VAM RAM YAM HAM OM(Ajna) OM(Sahasrara)
     if (chakra < 0 || chakra > 6 || !dfplayer_card_available()) return;
     if (prompt.active) return;   // a voice prompt owns the player
     dfplayer_play_track(TRACKS[chakra]);   // a missing file just stays silent (DFPlayer error frame)
+}
+
+void audio_manager_play_sadhana_mantra(uint16_t track)
+{
+    if (track == 0 || !dfplayer_card_available()) return;
+    if (prompt.active) return;   // a voice prompt owns the player
+    dfplayer_play_track(track);   // a missing file just stays silent (DFPlayer error frame)
 }
 
 void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound)

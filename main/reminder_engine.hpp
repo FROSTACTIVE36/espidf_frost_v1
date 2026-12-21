@@ -83,5 +83,11 @@ unsigned reminder_engine_missed_since_ack(ReminderType type, std::time_t now);
 /* Temporary Chakra habit: start a session now (queued like a meditation reminder), whether the
  * meditation reminder on screen runs as a Chakra session, and end of a hand-started session. */
 bool reminder_engine_start_chakra_now();
+
+/* Sadhana (docs/SADHANA.md): config, and a session started by hand (SADHANA:START[:n], testing).
+ * index -1 = the first enabled one. Returns the index queued, or -1 (none configured / queue full). */
+void reminder_engine_set_sadhana_config(const SadhanaConfig& config);
+const SadhanaConfig* reminder_engine_get_sadhana_config();
+int reminder_engine_start_sadhana_now(int index);
 bool reminder_engine_meditation_is_chakra();
 void reminder_engine_chakra_finished();

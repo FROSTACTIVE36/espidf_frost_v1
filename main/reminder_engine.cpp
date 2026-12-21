@@ -6,6 +6,7 @@
 
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "sadhana.hpp"
 #include "user_statistics.hpp"
 
 static const char* TAG = "REMINDER_ENGINE";
@@ -95,6 +96,16 @@ static BottleCleanRuntime bottle_clean_runtime;
 
 static CustomEventRuntime
 custom_runtime[MAX_CUSTOM_EVENTS];
+
+static SadhanaConfig sadhana_config;
+
+struct SadhanaRuntime
+{
+    int last_trigger_year = -1;
+    int last_trigger_year_day = -1;
+};
+
+static SadhanaRuntime sadhana_runtime[MAX_SADHANAS];
 
 static ActiveReminder active_reminder;
 
@@ -397,6 +408,9 @@ static const char* reminder_type_name(
         case ReminderType::BOTTLE_CLEAN:
             return "bottle_clean";
 
+        case ReminderType::SADHANA:
+            return "sadhana";
+
         default:
             return "unknown";
     }
@@ -430,6 +444,13 @@ static const char* statistics_token_id(
         )
         {
             return custom_config.events[item_index].id;
+        }
+    }
+    else if (type == ReminderType::SADHANA)
+    {
+        if (static_cast<std::size_t>(item_index) < sadhana_config.count)
+        {
+            return sadhana_config.items[item_index].id;
         }
     }
 
@@ -1072,6 +1093,49 @@ static void update_custom(const std::tm& time_info)
     }
 }
 
+/* Sadhana due on this day (its days, start and end date), not completed and not done today. */
+static bool sadhana_due_on(const SadhanaItem& s, int index, const std::tm& d, std::time_t now)
+{
+    if (!s.enabled || !day_allowed(s.day_mask, d.tm_wday)) return false;
+    if (valid_date(s.start_date) && !date_inside_range(d, s.start_date, ReminderDate{})) return false;
+    if (valid_date(s.end_date) && !date_inside_range(d, ReminderDate{}, s.end_date)) return false;
+    const SadhanaProgress p = sadhana_progress(index, now);
+    if (p.completed) return false;
+    std::tm today{};
+    localtime_r(&now, &today);
+    return !(p.done_today && d.tm_year == today.tm_year && d.tm_yday == today.tm_yday);
+}
+
+static QueuedReminder sadhana_reminder(int index)
+{
+    QueuedReminder reminder;
+    reminder.type = ReminderType::SADHANA;
+    reminder.item_index = index;
+    reminder.schedule_index = 0;
+    reminder.display_ms = sadhana_session_ms(sadhana_config.items[index]) + SADHANA_END_GRACE_MS;
+    reminder.require_ack = true;
+    return reminder;
+}
+
+static void update_sadhana(const std::tm& time_info, std::time_t now)
+{
+    if (!sadhana_config.enabled) return;
+    for (std::size_t i = 0; i < sadhana_config.count; ++i)
+    {
+        const SadhanaItem& s = sadhana_config.items[i];
+        if (time_info.tm_hour != s.time.hour || time_info.tm_min != s.time.minute) continue;
+        SadhanaRuntime& runtime = sadhana_runtime[i];
+        if (runtime.last_trigger_year == time_info.tm_year && runtime.last_trigger_year_day == time_info.tm_yday)
+            continue;
+        if (!sadhana_due_on(s, static_cast<int>(i), time_info, now)) continue;
+        if (enqueue_reminder(sadhana_reminder(static_cast<int>(i))))
+        {
+            runtime.last_trigger_year = time_info.tm_year;
+            runtime.last_trigger_year_day = time_info.tm_yday;
+        }
+    }
+}
+
 /* ---------- Next reminder for the home screen ----------
  * Same rules as the update_* functions above; earliest time wins, ties go to
  * the first type checked (hydration, stretch, eye, walk, meditation,
@@ -1165,6 +1229,17 @@ void next_search_day(NextSearch& s)
         if (elapsed >= 0 && elapsed % b.interval_days == 0)
             next_consider(s, ReminderType::BOTTLE_CLEAN, b.time.hour, b.time.minute, nullptr);
     }
+
+    if (sadhana_config.enabled)
+    {
+        const std::time_t now = std::time(nullptr);
+        for (std::size_t i = 0; i < sadhana_config.count; ++i)
+        {
+            const SadhanaItem& x = sadhana_config.items[i];
+            if (sadhana_due_on(x, static_cast<int>(i), d, now))
+                next_consider(s, ReminderType::SADHANA, x.time.hour, x.time.minute, x.label);
+        }
+    }
 }
 }  // namespace
 
@@ -1214,6 +1289,9 @@ void reminder_engine_init()
     bottle_clean_runtime = {};
 
     std::memset(custom_runtime, 0xFF, sizeof(custom_runtime));
+
+    sadhana_config = {};
+    for (SadhanaRuntime& r : sadhana_runtime) r = SadhanaRuntime{};
 
     active_reminder = {};
 
@@ -1324,6 +1402,36 @@ bool reminder_engine_meditation_is_chakra()
 void reminder_engine_chakra_finished()
 {
     chakra_once = false;
+}
+
+void reminder_engine_set_sadhana_config(const SadhanaConfig& config)
+{
+    sadhana_config = config;
+    for (SadhanaRuntime& r : sadhana_runtime) r = SadhanaRuntime{};
+    sadhana_progress_apply_config(sadhana_config);
+}
+
+const SadhanaConfig* reminder_engine_get_sadhana_config()
+{
+    return &sadhana_config;
+}
+
+int reminder_engine_start_sadhana_now(int index)
+{
+    if (sadhana_config.count == 0) return -1;
+    if (index < 0 || index >= static_cast<int>(sadhana_config.count))
+    {
+        index = 0;   // the first enabled one, else the first
+        for (std::size_t i = 0; i < sadhana_config.count; ++i)
+        {
+            if (sadhana_config.items[i].enabled)
+            {
+                index = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    return enqueue_reminder(sadhana_reminder(index)) ? index : -1;
 }
 
 void reminder_engine_set_medication_config(
@@ -1546,6 +1654,7 @@ void reminder_engine_update(
     update_medication(time_info);
     update_custom(time_info);
     update_bottle_clean(time_info);
+    update_sadhana(time_info, current_time);
 
     start_next_queued_reminder();
 }

@@ -23,6 +23,7 @@ enum class ReminderType : uint8_t
     MEDICATION,
     CUSTOM,
     BOTTLE_CLEAN,
+    SADHANA,        // daily spiritual practice: mantra, picture, repetitions, streak (Frost_Spiritual)
     COUNT
 };
 
@@ -84,15 +85,25 @@ struct MeditationConfig
     uint8_t exhale_s = 4;
 };
 
-/* Chakra habit: 6 x 7 breaths + 21 on Sahasrara, with a 30 s rest between two chakras. */
+/* Chakra habit: each chakra screen lasts as long as its mantra recording (played once at its start),
+ * with the breathing ring running 4 s in / 4 s out meanwhile, and a 30 s rest between two chakras. */
 constexpr int CHAKRA_COUNT = 7;
-constexpr int CHAKRA_BREATHS_TOTAL = 6 * 7 + 21;
 constexpr uint32_t CHAKRA_REST_MS = 30000;
-inline int chakra_breaths(int chakra) { return chakra == CHAKRA_COUNT - 1 ? 21 : 7; }
-inline uint32_t chakra_session_ms(uint8_t inhale_s, uint8_t exhale_s)
+// = length of /mp3/0081.mp3 .. /mp3/0087.mp3 on the SD card (Muladhara .. Sahasrara), in ms;
+// update if the recordings change.
+constexpr uint32_t CHAKRA_MS[CHAKRA_COUNT] = {14237, 15073, 15073, 19749, 25443, 23589, 23589};
+inline uint32_t chakra_ms(int chakra) { return CHAKRA_MS[chakra < 0 ? 0 : chakra >= CHAKRA_COUNT ? CHAKRA_COUNT - 1 : chakra]; }
+// The session opens with the intro picture (meditating figure, 7 chakras) before Muladhara;
+// its last CHAKRA_INTRO_FADE_MS cross-fade into the Muladhara picture.
+constexpr uint32_t CHAKRA_INTRO_MS = 3000;
+constexpr uint32_t CHAKRA_INTRO_FADE_MS = 300;
+
+// inhale_s / exhale_s only pace the ring now; the length follows the recordings.
+inline uint32_t chakra_session_ms(uint8_t /*inhale_s*/ = 4, uint8_t /*exhale_s*/ = 4)
 {
-    return static_cast<uint32_t>(CHAKRA_BREATHS_TOTAL) * (inhale_s + exhale_s) * 1000U +
-           (CHAKRA_COUNT - 1) * CHAKRA_REST_MS;
+    uint32_t ms = CHAKRA_INTRO_MS + (CHAKRA_COUNT - 1) * CHAKRA_REST_MS;
+    for (const uint32_t c : CHAKRA_MS) ms += c;
+    return ms;
 }
 
 struct MedicationItem
@@ -199,6 +210,55 @@ struct BottleCleanConfig
     // User sound: /mp3/NNNN.mp3 uploaded by the app (1000..9999), 0 = built-in tone.
     uint16_t sound = 0;
 };
+
+/*
+ * Sadhana: a daily practice. At its time on its days (from start_date) the session screen
+ * shows the chosen picture with the label, a progress ring over duration_min and an
+ * "n / repeat" counter; the mantra (an SD track) plays `repeat` times spread evenly over the
+ * session. A session that runs to the end counts the day; streak_days in a row (no scheduled
+ * day missed) completes the sadhana and it stops. See docs/SADHANA.md.
+ */
+static constexpr std::size_t MAX_SADHANAS = 8;
+constexpr int SADHANA_PICTURE_COUNT = 7;          // 0..6: the chakra pictures, Muladhara .. Sahasrara
+constexpr int SADHANA_PICTURE_DEFAULT = 6;        // Sahasrara (OM): unknown picture names
+constexpr uint32_t SADHANA_MIN_REPEAT_MS = 4000;  // one mantra clip; repeats closer than this are capped
+constexpr uint32_t SADHANA_END_GRACE_MS = 5000;   // reminder lasts a little longer than the session
+
+struct SadhanaItem
+{
+    bool enabled = true;
+    char id[REMINDER_ID_LENGTH] = {};
+    char label[REMINDER_LABEL_LENGTH] = {};
+    ReminderTime time = {6, 0};
+    uint8_t day_mask = 0;                 // 0 = every day; bit 0 is Sunday
+    ReminderDate start_date = {};
+    ReminderDate end_date = {};           // optional (year 0 = none)
+    uint16_t mantra_track = 86;           // /mp3/NNNN.mp3 on the SD card (1..9999), 0 = silent
+    uint16_t duration_min = 10;           // 1..120
+    uint8_t picture = SADHANA_PICTURE_DEFAULT;
+    uint16_t repeat = 108;                // 1..1008 mantra repetitions in the session
+    uint16_t streak_days = 21;            // days in a row to complete it; 0 = keeps going
+};
+
+struct SadhanaConfig
+{
+    bool enabled = false;
+    SadhanaItem items[MAX_SADHANAS] = {};
+    std::size_t count = 0;
+};
+
+inline uint32_t sadhana_session_ms(const SadhanaItem& s)
+{
+    return static_cast<uint32_t>(s.duration_min) * 60000U;
+}
+
+/* Repetitions that fit: at most one per SADHANA_MIN_REPEAT_MS. */
+inline uint16_t sadhana_repeats(const SadhanaItem& s)
+{
+    const uint32_t fit = sadhana_session_ms(s) / SADHANA_MIN_REPEAT_MS;
+    const uint32_t want = s.repeat ? s.repeat : 1;
+    return static_cast<uint16_t>(want < fit ? want : (fit ? fit : 1));
+}
 
 struct ActiveReminder
 {

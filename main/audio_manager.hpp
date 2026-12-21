@@ -94,6 +94,8 @@ void audio_manager_play_reminder(ReminderType type);
  * Silent while the SD card is with the ESP32, and when the file is not on the card.
  */
 void audio_manager_play_chakra_mantra(int chakra);
+/* Sadhana: one repetition of its mantra, /mp3/NNNN.mp3 (silent if 0 or not on the card). */
+void audio_manager_play_sadhana_mantra(uint16_t track);
 /* The reminder's user sound (1000..9999, from the config "sound" field), or the built-in tone when 0. */
 void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound);
 
