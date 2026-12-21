@@ -30,6 +30,7 @@ ASSETS = [
     ("CHAKRA_VISHUDDHA", "chakra_vishuddha.h", "chakra_vishuddha_data", 240 * 240),
     ("CHAKRA_AJNA", "chakra_ajna.h", "chakra_ajna_data", 240 * 240),
     ("CHAKRA_SAHASRARA", "chakra_sahasrara.h", "chakra_sahasrara_data", 240 * 240),
+    ("CHAKRA_INTRO", "chakra_intro.h", "chakra_intro_data", 240 * 240),
 ]
 
 
