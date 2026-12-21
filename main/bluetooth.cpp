@@ -230,6 +230,21 @@ static portMUX_TYPE json_worker_lock = portMUX_INITIALIZER_UNLOCKED;
 static char last_ble_status[512] =   // 512 = longest ATT value (AUDIO:LIST_TRACKS)
     "FROST_BLE_READY";
 
+/*
+ * One reply slot, read by the app after each command write. Two rules keep a
+ * reply from being lost:
+ *  - The slot is copied under status_lock, so a reader never sees half of a
+ *    value another task is writing (JSON worker, serial console, NimBLE host).
+ *  - A result that arrives on its own (the JSON worker's OK:JSON_APPLIED) never
+ *    replaces a command reply the app has not read yet. It waits in
+ *    pending_async_status and moves into the slot once that reply has been
+ *    read in full (all of it, for a long read), so the next read returns it.
+ */
+static portMUX_TYPE status_lock = portMUX_INITIALIZER_UNLOCKED;
+static bool command_reply_unread = false;
+static char pending_async_status[64] = "";
+static bool pending_async_valid = false;
+
 
 
 /* =========================================================
@@ -498,8 +513,16 @@ static bool get_bluetooth_mac_string(
 }
 
 
-static void set_ble_status(
-    const char *status
+enum class StatusSource : uint8_t
+{
+    COMMAND,      // reply to the command being processed
+    ASYNC,        // result produced later on another task (JSON worker)
+    CONNECTION    // a new connection: nothing earlier is still owed to anyone
+};
+
+static void store_status(
+    const char *status,
+    StatusSource source
 )
 {
     if (status == nullptr)
@@ -507,24 +530,78 @@ static void set_ble_status(
         return;
     }
 
-    strncpy(
-        last_ble_status,
-        status,
-        sizeof(last_ble_status) - 1
-    );
+    taskENTER_CRITICAL(&status_lock);
 
-    last_ble_status[
-        sizeof(last_ble_status) - 1
-    ] = '\0';
+    if (source == StatusSource::ASYNC && command_reply_unread)
+    {
+        strncpy(pending_async_status, status, sizeof(pending_async_status) - 1);
+        pending_async_status[sizeof(pending_async_status) - 1] = '\0';
+        pending_async_valid = true;
+    }
+    else
+    {
+        strncpy(last_ble_status, status, sizeof(last_ble_status) - 1);
+        last_ble_status[sizeof(last_ble_status) - 1] = '\0';
+        command_reply_unread = source == StatusSource::COMMAND;
+        if (source == StatusSource::CONNECTION)
+        {
+            pending_async_valid = false;
+        }
+    }
+
+    taskEXIT_CRITICAL(&status_lock);
 
     ESP_LOGI(
         TAG,
         "Status: %s",
-        last_ble_status
+        status
     );
 
     /* App/connection error codes E41-E47 (frost_errors). */
-    errors_from_ble_status(last_ble_status);
+    errors_from_ble_status(status);
+}
+
+static void set_ble_status(
+    const char *status
+)
+{
+    store_status(status, StatusSource::COMMAND);
+}
+
+/*
+ * Copies the reply for a reader. read_until = how many bytes of it the reader
+ * has now received (offset + this packet); once that covers the whole reply it
+ * counts as read and a waiting async result moves into the slot.
+ */
+static std::size_t take_status_for_reader(
+    char *out,
+    std::size_t out_size,
+    std::size_t read_until
+)
+{
+    taskENTER_CRITICAL(&status_lock);
+
+    std::size_t length = strnlen(last_ble_status, sizeof(last_ble_status) - 1);
+    if (length >= out_size)
+    {
+        length = out_size - 1;
+    }
+    memcpy(out, last_ble_status, length);
+    out[length] = '\0';
+
+    if (read_until >= length)
+    {
+        command_reply_unread = false;
+        if (pending_async_valid)
+        {
+            strncpy(last_ble_status, pending_async_status, sizeof(last_ble_status) - 1);
+            last_ble_status[sizeof(last_ble_status) - 1] = '\0';
+            pending_async_valid = false;
+        }
+    }
+
+    taskEXIT_CRITICAL(&status_lock);
+    return length;
 }
 
 
@@ -693,12 +770,12 @@ static void json_configuration_worker_task(
 
         if (configuration_applied)
         {
-            set_ble_status("OK:JSON_APPLIED");
+            store_status("OK:JSON_APPLIED", StatusSource::ASYNC);
             ESP_LOGI(TAG, "JSON configuration applied");
         }
         else
         {
-            set_ble_status("ERROR:JSON_PARSE_FAILED");
+            store_status("ERROR:JSON_PARSE_FAILED", StatusSource::ASYNC);
             action_log_show_configuration_failed();
             ESP_LOGE(TAG, "JSON configuration failed");
         }
@@ -1803,7 +1880,6 @@ static int command_characteristic_access(
     void *argument
 )
 {
-    (void)connection_handle;
     (void)attribute_handle;
     (void)argument;
 
@@ -1898,18 +1974,26 @@ static int command_characteristic_access(
          * Diagnostics: log a read once per status value, so the Console's Audio upload log
          * can show whether the app actually read AUDIO_UPLOAD_READY (IP and token).
          */
+        /* This read returns bytes [offset, offset + MTU - 1) of the reply. */
+        const uint16_t mtu = ble_att_mtu(connection_handle);
+        const std::size_t read_until =
+            static_cast<std::size_t>(context->offset) + (mtu > 1 ? mtu - 1 : 22);
+        static char reply[sizeof(last_ble_status)];   // NimBLE host task only
+        const std::size_t reply_length =
+            take_status_for_reader(reply, sizeof(reply), read_until);
+
         static char last_read_logged[96] = "";
-        if (strncmp(last_read_logged, last_ble_status, sizeof(last_read_logged) - 1) != 0)
+        if (strncmp(last_read_logged, reply, sizeof(last_read_logged) - 1) != 0)
         {
-            strncpy(last_read_logged, last_ble_status, sizeof(last_read_logged) - 1);
+            strncpy(last_read_logged, reply, sizeof(last_read_logged) - 1);
             last_read_logged[sizeof(last_read_logged) - 1] = '\0';
-            ESP_LOGI(TAG, "Status read by app: %.80s", last_ble_status);
+            ESP_LOGI(TAG, "Status read by app: %.80s", reply);
         }
 
         int result = os_mbuf_append(
             context->om,
-            last_ble_status,
-            strlen(last_ble_status)
+            reply,
+            reply_length
         );
 
         if (result != 0)
@@ -2039,8 +2123,9 @@ static int gap_event_handler(
 
                 current_conn_handle = event->connect.conn_handle;
 
-                set_ble_status(
-                    "OK:CONNECTED"
+                store_status(
+                    "OK:CONNECTED",
+                    StatusSource::CONNECTION
                 );
 
                 // App connect is an island notification only (no full-screen Check-in face).
@@ -2511,7 +2596,9 @@ void bluetooth_console_command(const char *command)
      * app reaches over BLE (JSON_BEGIN / JSON_CHUNK: / JSON_END, STATS:GET...).
      */
     process_ble_command(command);
-    ESP_LOGI("FROST_BLE", "%s", last_ble_status);
+    static char reply[sizeof(last_ble_status)];   // serial console task only
+    take_status_for_reader(reply, sizeof(reply), sizeof(reply));
+    ESP_LOGI("FROST_BLE", "%s", reply);
 }
 
 bool bluetooth_take_dnd_on_request(void)
