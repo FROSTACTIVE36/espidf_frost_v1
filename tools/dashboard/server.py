@@ -245,6 +245,8 @@ class Board:
             self.ser.flush()
 
     def _parse(self, line):
+        if "FROST_BLE: Status:" in line or "Chakra session requested" in line or "Sadhana session requested" in line:
+            self.last_ble_reply = (time.time(), line.split(": ", 1)[-1].replace("Status: ", "").strip())   # for the Chakra card
         self.audiodiag.on_line(line)
         if "FROST_ANIM:" in line:
             self.uploader.on_line(line)
@@ -584,6 +586,46 @@ def act(name, body, board):
             raise ValueError("Unknown demo mode")
         board.send_line(cmd)
         return {"ok": True, "output": f"Sent '{cmd}' to the board"}
+    elif name == "chakra":
+        # Temporary Chakra habit (Frost_Spiritual build): start a session, or end it like an app answer.
+        cmd = {"start": "FROST BLE CHAKRA:START", "stop": "FROST BLE REMINDER:ACK"}.get(body.get("mode"))
+        if not cmd:
+            raise ValueError("Unknown chakra mode")
+        sent_at = time.time()
+        board.send_line(cmd)
+        reply = None
+        while time.time() - sent_at < 3:
+            at, text = getattr(board, "last_ble_reply", (0, ""))
+            if at >= sent_at:
+                reply = text
+                break
+            time.sleep(0.1)
+        if reply is None:
+            return {"ok": False, "output": f"Sent '{cmd}', no reply in 3 s (is the Frost_Spiritual build on the board?)"}
+        return {"ok": not reply.startswith("ERROR"), "output": f"Sent '{cmd}': {reply}"}
+    elif name == "sadhana":
+        # Sadhana (Frost_Spiritual build): start one now (index from 0, or the first one on), end it, or clear streaks.
+        mode, index = body.get("mode"), body.get("index")
+        if mode == "start":
+            cmd = "FROST BLE SADHANA:START" + (f":{int(index)}" if index is not None else "")
+        elif mode == "stop":
+            cmd = "FROST BLE REMINDER:ACK"
+        elif mode == "reset":
+            cmd = "FROST BLE SADHANA:RESET"
+        else:
+            raise ValueError("Unknown sadhana mode")
+        sent_at = time.time()
+        board.send_line(cmd)
+        reply = None
+        while time.time() - sent_at < 3:
+            at, text = getattr(board, "last_ble_reply", (0, ""))
+            if at >= sent_at:
+                reply = text
+                break
+            time.sleep(0.1)
+        if reply is None:
+            return {"ok": False, "output": f"Sent '{cmd}', no reply in 3 s (is the Frost_Spiritual build with Sadhana on the board?)"}
+        return {"ok": not reply.startswith("ERROR") and "UNKNOWN" not in reply, "output": f"Sent '{cmd}': {reply}"}
     elif name == "aqua_connect":
         return {"ok": True, "output": AQUA.connect(body.get("port"))}
     elif name == "aqua_disconnect":
@@ -733,8 +775,9 @@ def make_handler(board):
                         html = fh.read().replace("__FROST_TOKEN__", TOKEN)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
                 if u.path == "/api/live":
-                    if _live["repo"] is None:
-                        _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
+                    # Never wait on git here: the page polls this every 2 s, and git can take 30 s on this PC.
+                    # Stuck polls used up the browser's connections, so tabs like EOL test loaded blank.
+                    # refresh_repo_forever fills the repo view in the background; until then it is null.
                     return self.send(200, {"repo": _live["repo"], "board": board.status(), "aqua": AQUA.status() if AQUA else None,
                                            "checkpoints": _live["checkpoints"],
                                            "repo_checked": _live["at"], "time": time.time()})
