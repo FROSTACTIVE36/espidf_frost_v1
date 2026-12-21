@@ -1,10 +1,12 @@
 #include "reminder_engine.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
 
 #include "esp_log.h"
+#include "nvs.h"
 #include "esp_timer.h"
 #include "user_statistics.hpp"
 
@@ -54,6 +56,7 @@ struct QueuedReminder
 
     int item_index = -1;
     int schedule_index = -1;
+    int sched_minute = -1;   // set by enqueue_reminder(): minute of the day it fired for
 
     uint32_t display_ms = 0;
 
@@ -158,6 +161,89 @@ static void type_note_miss(ReminderType type)
         type_missed_day[i] = day;
     }
     if (type_missed[i] < 9) ++type_missed[i];
+}
+
+/* Home dots: reminders done today, as (type, scheduled minute). Cleared on a new day. Saved to NVS
+ * as one small blob on each acknowledge, and loaded once the clock is valid, only if it is today's. */
+struct DoneToday
+{
+    ReminderType type;
+    int16_t minute;
+};
+static DoneToday done_today[64];
+static std::size_t done_today_count = 0;
+static int done_today_day = -1;
+static bool done_today_loaded = false;
+
+constexpr const char* DONE_NVS_NAMESPACE = "frost_dots";
+constexpr const char* DONE_NVS_KEY = "today";
+
+struct DoneBlob
+{
+    int32_t day;   // hydration_day_key(): tm_year * 400 + tm_yday
+    uint8_t count;
+    uint8_t type[64];
+    int16_t minute[64];
+};
+
+static bool clock_valid(std::time_t t)
+{
+    std::tm d = {};
+    localtime_r(&t, &d);
+    return d.tm_year + 1900 >= 2025;
+}
+
+static void done_today_load(std::time_t now)
+{
+    if (done_today_loaded || !clock_valid(now)) return;
+    done_today_loaded = true;
+    nvs_handle_t h;
+    if (nvs_open(DONE_NVS_NAMESPACE, NVS_READONLY, &h) != ESP_OK) return;
+    DoneBlob b = {};
+    size_t len = sizeof(b);
+    const esp_err_t err = nvs_get_blob(h, DONE_NVS_KEY, &b, &len);
+    nvs_close(h);
+    if (err != ESP_OK || len != sizeof(b) || b.day != hydration_day_key(now) || b.count > 64) return;
+    if (done_today_day == b.day) return;   // already acknowledged something today before loading
+    done_today_day = b.day;
+    done_today_count = b.count;
+    for (std::size_t i = 0; i < done_today_count; ++i)
+        done_today[i] = {static_cast<ReminderType>(b.type[i]), b.minute[i]};
+    ESP_LOGI(TAG, "Home dots: %u done today restored", static_cast<unsigned>(done_today_count));
+}
+
+static void done_today_save()
+{
+    DoneBlob b = {};
+    b.day = done_today_day;
+    b.count = static_cast<uint8_t>(done_today_count);
+    for (std::size_t i = 0; i < done_today_count; ++i)
+    {
+        b.type[i] = static_cast<uint8_t>(done_today[i].type);
+        b.minute[i] = done_today[i].minute;
+    }
+    nvs_handle_t h;
+    if (nvs_open(DONE_NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_blob(h, DONE_NVS_KEY, &b, sizeof(b)) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+}
+
+static void done_today_add(ReminderType type, int minute)
+{
+    if (minute < 0) return;
+    const std::time_t now = std::time(nullptr);
+    done_today_load(now);
+    const int day = hydration_day_key(now);
+    if (done_today_day != day)
+    {
+        done_today_day = day;
+        done_today_count = 0;
+    }
+    if (done_today_count < sizeof(done_today) / sizeof(done_today[0]))
+    {
+        done_today[done_today_count++] = {type, static_cast<int16_t>(minute)};
+        if (clock_valid(now)) done_today_save();
+    }
 }
 
 static void type_note_ack(ReminderType type)
@@ -515,6 +601,13 @@ static bool enqueue_reminder(
     }
 
     reminder_queue[queue_tail] = reminder;
+    if (reminder_queue[queue_tail].sched_minute < 0)   // scheduled reminders fire on their own minute
+    {
+        const std::time_t t = std::time(nullptr);
+        std::tm lt = {};
+        localtime_r(&t, &lt);
+        reminder_queue[queue_tail].sched_minute = lt.tm_hour * 60 + lt.tm_min;
+    }
 
     queue_tail =
         (queue_tail + 1) %
@@ -623,6 +716,9 @@ static void start_reminder(
 
     active_reminder.schedule_index =
         reminder.schedule_index;
+
+    active_reminder.sched_minute =
+        reminder.sched_minute;
 
     active_reminder.started_ms =
         current_millis();
@@ -739,6 +835,7 @@ static void start_next_queued_reminder()
         reminder.display_ms = ACK_QUEUE_PREVIEW_MS;
         reminder.require_ack = false;
         reminder.snooze_min = 0;
+        done_today_add(reminder.type, reminder.sched_minute);   // cleared by the same acknowledge
 
         --ack_preview_remaining;
 
@@ -1085,11 +1182,19 @@ struct NextSearch
     int best_minute = 24 * 60;
     bool found = false;
     NextReminder* out = nullptr;
+    DayDot* collect = nullptr;   // set: list every reminder of the day instead of finding the next
+    std::size_t collect_max = 0, collected = 0;
 };
 
 void next_consider(NextSearch& s, ReminderType type, int hour, int minute, const char* label)
 {
     const int m = minutes_from_midnight(hour, minute);
+    if (s.collect)
+    {
+        if (dnd_enabled && type != ReminderType::MEDICATION) return;
+        if (s.collected < s.collect_max) s.collect[s.collected++] = {type, static_cast<int16_t>(m), false};
+        return;
+    }
     if (m < s.from_minute || m >= s.best_minute) return;
     if (dnd_enabled && type != ReminderType::MEDICATION) return;
     s.best_minute = m;
@@ -1190,6 +1295,35 @@ bool reminder_engine_next(std::time_t now, NextReminder& out)
     s.best_minute = 24 * 60;
     next_search_day(s);
     return s.found;
+}
+
+std::size_t reminder_engine_today_dots(std::time_t now, DayDot* out, std::size_t max)
+{
+    NextSearch s;
+    localtime_r(&now, &s.day);
+    s.collect = out;
+    s.collect_max = max;
+    next_search_day(s);
+    const std::size_t n = s.collected;
+    std::sort(out, out + n, [](const DayDot& a, const DayDot& b) { return a.minute < b.minute; });
+
+    // Mark done: each acknowledged (type, minute) fills one matching dot.
+    done_today_load(now);
+    const bool today = done_today_day == hydration_day_key(now);
+    bool used[sizeof(done_today) / sizeof(done_today[0])] = {};
+    for (std::size_t i = 0; today && i < n; ++i)
+    {
+        for (std::size_t k = 0; k < done_today_count; ++k)
+        {
+            if (!used[k] && done_today[k].type == out[i].type && done_today[k].minute == out[i].minute)
+            {
+                used[k] = true;
+                out[i].done = true;
+                break;
+            }
+        }
+    }
+    return n;
 }
 
 void reminder_engine_init()
@@ -1555,6 +1689,7 @@ void reminder_engine_acknowledge_active()
         reminder_engine_note_drink(std::time(nullptr));
     }
     type_note_ack(active_reminder.type);
+    done_today_add(active_reminder.type, active_reminder.sched_minute);
 
     user_statistics_record_ack(
         active_reminder.type,
@@ -1638,6 +1773,7 @@ void reminder_engine_snooze_active()
     reminder.type = ReminderType::MEDICATION;
     reminder.item_index = active_reminder.item_index;
     reminder.schedule_index = active_reminder.schedule_index;
+    reminder.sched_minute = active_reminder.sched_minute;   // a snoozed dose still fills its own dot
     reminder.display_ms = active_reminder.display_ms;
     reminder.require_ack = active_reminder.require_ack;
     reminder.snooze_min = active_reminder.snooze_min;

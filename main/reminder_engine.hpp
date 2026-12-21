@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include "reminder_types.hpp"
 
@@ -66,6 +67,20 @@ struct NextReminder
     char label[REMINDER_LABEL_LENGTH] = {};
 };
 bool reminder_engine_next(std::time_t now, NextReminder& out);
+
+/*
+ * Home dots: every reminder scheduled today (all habits, same rules as
+ * reminder_engine_next), sorted by time. done = acknowledged today (app,
+ * button/IR, or cleared by the acknowledge-all preview). Returns the count
+ * written (at most max). Done marks are saved in NVS ("frost_dots") and restored after a reboot the same day.
+ */
+struct DayDot
+{
+    ReminderType type;
+    int16_t minute;
+    bool done;
+};
+std::size_t reminder_engine_today_dots(std::time_t now, DayDot* out, std::size_t max);
 
 /*
  * Hydration status for the home ring. A drink (scale) or an acknowledged
