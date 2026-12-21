@@ -1,0 +1,58 @@
+# NFR-QA-02: build the firmware and run the host unit tests on every push and pull request.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-tests:
+    name: Unit tests (host, Unity)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+
+      # clang: GCC 13 on Ubuntu 24.04 rejects `x = {}` on SadhanaConfig (a GCC
+      # bug); the firmware's own GCC 14 toolchain and clang both accept it.
+      - name: Configure
+        run: cmake -S test/host -B build-host-tests -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+
+      - name: Build
+        run: cmake --build build-host-tests
+
+      - name: Run tests
+        run: ctest --test-dir build-host-tests --output-on-failure
+
+  firmware-build:
+    name: Firmware build (ESP-IDF v6.0.2, esp32s3)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build with ESP-IDF
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.0.2
+          target: esp32s3
+          path: .
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: frost-firmware-${{ github.sha }}
+          path: |
+            build/*.bin
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+          if-no-files-found: error
+          retention-days: 14
