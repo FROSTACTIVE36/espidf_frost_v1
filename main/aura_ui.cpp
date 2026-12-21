@@ -368,7 +368,7 @@ void aura_ui_reminder_started(ReminderType type, int item_index, int schedule_in
     begin_reminder_screens(rem);
 }
 
-void aura_ui_reminder_finished(ReminderType type, int, int)
+void aura_ui_reminder_finished(ReminderType type, [[maybe_unused]] int item_index, [[maybe_unused]] int schedule_index)
 {
     const AuraOutcome outcome = pending_outcome;
     pending_outcome = AuraOutcome::NONE;

@@ -54,7 +54,7 @@ struct AuraLiveKey
 
 struct AuraLiveTrack
 {
-    uint8_t param;
+    uint8_t param = 0;
     std::vector<AuraLiveKey> keys;
 };
 
@@ -68,12 +68,12 @@ struct AuraLivePose
 
 struct AuraLiveExpr
 {
-    char id[24];
-    char label[24];
-    bool loop;
-    bool reaction;
-    uint16_t dur_ms;     // one keyframe cycle
-    uint32_t show_ms;    // how long one cycle (loop) or the whole reaction is shown
+    char id[24] = {};
+    char label[24] = {};
+    bool loop = false;
+    bool reaction = false;
+    uint16_t dur_ms = 0;     // one keyframe cycle
+    uint32_t show_ms = 0;    // how long one cycle (loop) or the whole reaction is shown
     AuraLivePose pose;
     std::vector<AuraLiveTrack> tracks;
 };

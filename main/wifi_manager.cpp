@@ -50,6 +50,7 @@ void load_credentials()
         ssid[0] != '\0';
 }
 
+// cppcheck-suppress constParameterCallback ; signature is fixed by esp_event_handler_t
 void event_handler(void*, esp_event_base_t base, int32_t id, void* data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START)

@@ -579,6 +579,7 @@ void console_task(void*)
 #else
         vTaskDelay(pdMS_TO_TICKS(1000));
 #endif
+        // cppcheck-suppress knownConditionTrueFalse ; always true only when no serial console is configured
         if (got != 1)
         {
             continue;
@@ -612,6 +613,7 @@ void demo_mode_init()
     step_started_ms = 0;
 
     // Load the bundle built into the firmware, if it has any expressions.
+    // cppcheck-suppress subtractPointers ; start/end are the linker symbols around one embedded file
     const size_t len = strnlen(aura_live_json_start, static_cast<size_t>(aura_live_json_end - aura_live_json_start));
     char err[120] = "";
     if (len > 0 && aura_live_load_json(aura_live_json_start, len, err, sizeof(err)))
@@ -864,6 +866,7 @@ void demo_mode_start_console_listener()
     ESP_LOGW(TAG, "Console listener not started: no serial console configured");
     return;
 #endif
+    // cppcheck-suppress unreachableCode ; reachable whenever a serial console is configured
     xTaskCreate(console_task, "frost_console", 6144, nullptr, 2, nullptr);  // 6 KB: VOICE:SET / FROST EOL write NVS and log floats here
     ESP_LOGI(TAG, "Console listener ready: FROST DEMO GALLERY | JOURNEY | START | STOP, FROST ANIM ..., FROST MIRROR ..., VOICE:PLAY|SET|GET, FROST EOL ...");
 }

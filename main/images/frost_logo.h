@@ -3,6 +3,10 @@
 
 #include <stdint.h>
 
+#ifndef PROGMEM
+#define PROGMEM
+#endif
+
 #define FROST_LOGO_WIDTH  240
 #define FROST_LOGO_HEIGHT 240
 const uint16_t frost_logo_data[] PROGMEM = {

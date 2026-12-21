@@ -2,6 +2,7 @@
 #include "aura_live.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -81,7 +82,7 @@ struct Pt
 struct Path
 {
     static constexpr int MAX = 128;
-    Pt p[MAX];
+    Pt p[MAX] = {};
     int n = 0;
 
     void move(float x, float y)
@@ -118,7 +119,8 @@ struct Path
 void fill_poly(lgfx::LovyanGFX& g, const Pt* p, int n, uint16_t col)
 {
     if (n < 3) return;
-    float ymin = p[0].y, ymax = p[0].y;
+    float ymin = p[0].y;
+    float ymax = ymin;
     for (int i = 1; i < n; ++i)
     {
         ymin = std::min(ymin, p[i].y);
@@ -570,7 +572,7 @@ void init_poses()
 {
     if (poses_ready) return;
     auto P = [](AuraExpr e) -> Pose& { return POSES[static_cast<size_t>(e)]; };
-    for (auto& p : POSES) p = Pose{};
+    std::fill(std::begin(POSES), std::end(POSES), Pose{});
 
     { Pose& p = P(AuraExpr::REFROSTED); p.open = 1; p.w = 62; p.h = 74; p.low = .38f; p.pupil = 1.15f; p.col = hex_rgb(0x8FF5D6); p.sparkle = 1; }
     { Pose& p = P(AuraExpr::SLEEPY); p.open = .4f; p.tilt = 4; p.gy = .35f; p.pupil = .9f; p.col = hex_rgb(0x47A88B); }
@@ -855,11 +857,11 @@ void ill_walk(lgfx::LovyanGFX& g, float cx, float cy, const CardNumbers&)
 {
     const uint16_t print = over_bg(MINT, 0.3f);
     const float prints[3][2] = {{-54, 32}, {-42, 24}, {-30, 32}};
-    for (const auto& p : prints) g.fillEllipse(std::lround(cx + p[0]), std::lround(cy + p[1]), 4, 3, print);
+    for (const float* p : prints) g.fillEllipse(std::lround(cx + p[0]), std::lround(cy + p[1]), 4, 3, print);
 
     const uint16_t speed = over_bg(MINT, 0.4f);
     const float lines[3][3] = {{-34, -22, 12}, {-38, -12, 16}, {-34, -2, 10}};
-    for (const auto& l : lines) line_w(g, cx + l[0], cy + l[1], cx + l[0] - l[2], cy + l[1], 2, speed);
+    for (const float* l : lines) line_w(g, cx + l[0], cy + l[1], cx + l[0] - l[2], cy + l[1], 2, speed);
 
     const uint16_t mint = c565(MINT);
     line_w(g, cx - 6, cy + 12, cx - 18, cy + 32, 5, mint);
@@ -901,7 +903,7 @@ void ill_bottle(lgfx::LovyanGFX& g, float cx, float cy, const CardNumbers&)
     o.gy = -0.3f;
     mini_eyes(g, cx, cy + 6, 0.9f, MINI_OPEN, o);
     const float bubbles[5][3] = {{-36, 14, 6}, {-42, -6, 4}, {34, -14, 5}, {40, 10, 3.5f}, {-30, -26, 3}};
-    for (const auto& b : bubbles) ring(g, cx + b[0], cy + b[1], b[2], 2, ice);
+    for (const float* b : bubbles) ring(g, cx + b[0], cy + b[1], b[2], 2, ice);
     star(g, cx + 30, cy - 34, 6, c565(WHITE));
 }
 

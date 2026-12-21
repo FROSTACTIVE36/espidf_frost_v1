@@ -17,7 +17,7 @@
 esp_err_t consumption_tracker_init();
 
 void consumption_tracker_set_enabled(bool enabled);
-void consumption_tracker_set_docked(bool docked);
+void consumption_tracker_set_docked(bool new_docked);
 void consumption_tracker_set_initial_remaining(float remaining_ml);
 void consumption_tracker_update();
 

@@ -275,7 +275,7 @@ size_t sd_share_list_tracks(char* out, size_t out_size)
     DIR* dir = opendir(MP3_DIR);
     if (!dir) return 0;
     size_t used = 0, count = 0;
-    while (dirent* e = readdir(dir))
+    while (const dirent* e = readdir(dir))
     {
         const char* n = e->d_name;
         if (std::strlen(n) != 8 || strcasecmp(n + 4, ".mp3") != 0) continue;

@@ -46,7 +46,7 @@ struct DailyStatisticsRecord
 
 esp_err_t statistics_history_init();
 bool statistics_history_is_initialized();
-bool statistics_history_append(const DailyStatisticsRecord& record);
+bool statistics_history_append(const DailyStatisticsRecord& input);
 bool statistics_history_clear();
 std::size_t statistics_history_record_count();
 

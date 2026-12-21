@@ -18,15 +18,15 @@ bool aura_expr_loops(AuraExpr expr);
 const char* aura_card_name(AuraCard card);
 
 /* Draw one frame of an expression, t_ms after it started. */
-void aura_draw_face(lgfx::LovyanGFX& gfx, AuraExpr expr, uint32_t t_ms, bool show_label);
+void aura_draw_face(lgfx::LovyanGFX& g, AuraExpr expr, uint32_t t_ms, bool show_label);
 
 /*
  * Draw one frame of a live expression (sent from the FROST console, see
  * aura_live.hpp). Returns false if index is not loaded.
  */
-bool aura_draw_live(lgfx::LovyanGFX& gfx, int index, uint32_t t_ms, bool show_label);
+bool aura_draw_live(lgfx::LovyanGFX& g, int index, uint32_t t_ms, bool show_label);
 
 /* Draw a static reminder card. time_text may be nullptr. */
 /* message replaces the card's line (e.g. the medicine or custom label) when not null. */
-void aura_draw_card(lgfx::LovyanGFX& gfx, AuraCard card, const AuraCardStats& stats, const char* time_text,
+void aura_draw_card(lgfx::LovyanGFX& g, AuraCard card, const AuraCardStats& stats, const char* time_text,
                     const char* message = nullptr);

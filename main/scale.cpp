@@ -199,9 +199,9 @@ bool scale_is_initialized()
     return initialized;
 }
 
-void scale_set_calibration(const ScaleCalibration& value)
+void scale_set_calibration(const ScaleCalibration& new_calibration)
 {
-    ScaleCalibration next = value;
+    ScaleCalibration next = new_calibration;
 
     if (factory_gpu > 0.0f)
     {
@@ -221,6 +221,7 @@ void scale_set_calibration(const ScaleCalibration& value)
 ScaleCalibration scale_get_calibration()
 {
     portENTER_CRITICAL(&cal_mux);
+    // cppcheck-suppress redundantCopyLocalConst ; the copy is the point: a snapshot taken under the lock
     const ScaleCalibration copy = calibration;
     portEXIT_CRITICAL(&cal_mux);
     return copy;

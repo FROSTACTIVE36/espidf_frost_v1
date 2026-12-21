@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <iterator>
 
 #include "esp_log.h"
 #include "nvs.h"
@@ -192,8 +193,7 @@ void ensure_current_day()
 
     if (statistics_data.yyyymmdd != today)
     {
-        const StoredStatistics completed = statistics_data;
-        archive_completed_day_if_valid(completed);
+        archive_completed_day_if_valid(statistics_data);
         clear_for_day(today);
         save();
         ESP_LOGI(TAG, "Started statistics day %lu", static_cast<unsigned long>(today));
@@ -221,24 +221,23 @@ TokenCounter* find_or_create(TokenCounter (&records)[N], const char* token_id)
         return nullptr;
     }
 
-    for (TokenCounter& record : records)
+    TokenCounter* const end = records + N;
+    TokenCounter* const existing = std::find_if(records, end, [token_id](const TokenCounter& record) {
+        return record.used && std::strncmp(record.token_id, token_id, REMINDER_ID_LENGTH) == 0;
+    });
+    if (existing != end)
     {
-        if (record.used && std::strncmp(record.token_id, token_id, REMINDER_ID_LENGTH) == 0)
-        {
-            return &record;
-        }
+        return existing;
     }
 
-    for (TokenCounter& record : records)
+    TokenCounter* const free_slot = std::find_if(records, end, [](const TokenCounter& record) { return !record.used; });
+    if (free_slot != end)
     {
-        if (!record.used)
-        {
-            record = {};
-            record.used = true;
-            std::strncpy(record.token_id, token_id, REMINDER_ID_LENGTH - 1);
-            record.token_id[REMINDER_ID_LENGTH - 1] = '\0';
-            return &record;
-        }
+        *free_slot = {};
+        free_slot->used = true;
+        std::strncpy(free_slot->token_id, token_id, REMINDER_ID_LENGTH - 1);
+        free_slot->token_id[REMINDER_ID_LENGTH - 1] = '\0';
+        return free_slot;
     }
 
     ESP_LOGW(TAG, "No free token statistics slot for %s", token_id);
@@ -247,22 +246,14 @@ TokenCounter* find_or_create(TokenCounter (&records)[N], const char* token_id)
 
 std::size_t used_medication_count()
 {
-    std::size_t count = 0;
-    for (const TokenCounter& record : statistics_data.medicines)
-    {
-        count += record.used ? 1U : 0U;
-    }
-    return count;
+    return static_cast<std::size_t>(std::count_if(std::begin(statistics_data.medicines), std::end(statistics_data.medicines),
+                                                  [](const TokenCounter& record) { return record.used; }));
 }
 
 std::size_t used_custom_count()
 {
-    std::size_t count = 0;
-    for (const TokenCounter& record : statistics_data.custom_events)
-    {
-        count += record.used ? 1U : 0U;
-    }
-    return count;
+    return static_cast<std::size_t>(std::count_if(std::begin(statistics_data.custom_events), std::end(statistics_data.custom_events),
+                                                  [](const TokenCounter& record) { return record.used; }));
 }
 
 const TokenCounter* nth_used_token(

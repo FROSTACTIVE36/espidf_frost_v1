@@ -375,9 +375,9 @@ void bottle_calibration_cancel()
     enter_state(BottleCalibrationState::CANCELLED);
 }
 
-void bottle_calibration_set_docked(bool value)
+void bottle_calibration_set_docked(bool is_docked)
 {
-    docked = value;
+    docked = is_docked;
 }
 
 void bottle_calibration_update()
