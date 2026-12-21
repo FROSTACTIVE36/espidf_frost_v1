@@ -255,6 +255,20 @@
           <button class="btn danger" id="btn-demo-stop">Stop demo</button>
         </div>
         <div id="demo-status" class="muted" style="font-size:13px">Full journey: every reminder card (hydration at each water level), four reminders from alert to done, snoozed and missed, then every eye expression, about 3 minutes, no audio. Graphics demo: the quick tour of cards and built-in faces. Needs the serial monitor attached and firmware with the demo console (FROST_DEMO "Console listener ready" in the boot log).</div>
+        <h3>Chakra session</h3>
+        <div class="row">
+          <button class="btn primary" id="btn-chakra-start">Start Chakra</button>
+          <button class="btn danger" id="btn-chakra-stop">Stop</button>
+        </div>
+        <div id="chakra-status" class="muted" style="font-size:13px">Needs the Frost_Spiritual build (Chakra habit). 3 s intro, each chakra as long as its recording (tracks 81-87), 30 s rests, about 5.3 min.</div>
+        <h3>Sadhana session</h3>
+        <div class="row">
+          <label class="muted" style="font-size:13px">Sadhana <select id="sadhana-index"><option value="">first one on</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></label>
+          <button class="btn primary" id="btn-sadhana-start">Start Sadhana</button>
+          <button class="btn danger" id="btn-sadhana-stop">Stop</button>
+          <button class="btn" id="btn-sadhana-reset" title="Clears every sadhana's streak and days done on the board">Reset streaks</button>
+        </div>
+        <div id="sadhana-status" class="muted" style="font-size:13px">Needs the Frost_Spiritual build with Sadhana, and a sadhana in the board's config (Reminders tab). Stop ends the session without counting the day.</div>
         <p class="muted" style="margin:0;font-size:12px">Release the port before running idf.py flash or monitor; only one program can hold a COM port.</p>
         <h3>Flash latest code (USB)</h3>
         <div id="flash-facts"></div>
@@ -618,18 +632,24 @@ function showTab(name) {
   }
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   if (name === 'prompts') loadPrompts(); if (name === 'json') loadJsonList();
-  if (name === 'portal' && !$('#portal-frame').src) $('#portal-frame').src = '/portal';
-  if (name === 'reminders' && !$('#reminders-frame').src) $('#reminders-frame').src = '/reminders';
-  if (name === 'voices' && !$('#voices-frame').src) $('#voices-frame').src = '/voices';
-  if (name === 'audiolog' && !$('#audiolog-frame').src) $('#audiolog-frame').src = '/audiolog';
-  if (name === 'eol' && !$('#eol-frame').src) $('#eol-frame').src = '/eol';
-  if (name === 'requirements' && !$('#requirements-frame').src) $('#requirements-frame').src = '/requirements';
-  if (name === 'journey' && !$('#journey-frame').src) $('#journey-frame').src = '/journey';
+  // Load each page once; load it again if the first try failed (Console restarting, PC asleep),
+  // which leaves the frame blank or on the browser's error page.
+  for (const n of ['portal', 'reminders', 'voices', 'audiolog', 'eol', 'requirements', 'journey']) if (name === n) loadFrame($('#' + n + '-frame'), '/' + n);
   // Memory & CPU: load while shown, unload when leaving so the board stops reporting (its lease runs out after 30 s).
   if (name === 'macros' && !$('#macros-frame').getAttribute('src')) $('#macros-frame').src = '/macros';
   if (name === 'sysmon' && !$('#sysmon-frame').getAttribute('src')) $('#sysmon-frame').src = '/sysmon';
   if (name !== 'sysmon' && $('#sysmon-frame').getAttribute('src')) $('#sysmon-frame').removeAttribute('src');
   if (name === 'anim' && typeof renderAnim === 'function') api('/api/anim').then((r) => { if (r.bundle && r.bundle !== ANIM.bundle && JSON.stringify(r.bundle.expressions) !== JSON.stringify(ANIM.bundle?.expressions)) renderAnim(r); }).catch(() => {});
+}
+
+function loadFrame(fr, url) {
+  if (fr.dataset.loading === '1') return;   // still loading
+  let ok = false;
+  try { const d = fr.contentDocument; ok = !!(fr.getAttribute('src') && d && d.body && d.body.childElementCount && d.location.pathname === url); } catch { ok = false; }
+  if (ok) return;
+  fr.dataset.loading = '1';
+  fr.addEventListener('load', () => { fr.dataset.loading = ''; }, { once: true });
+  fr.src = fr.getAttribute('src') ? url + '?retry=' + Date.now() : url;   // a retry needs a new address to reload
 }
 
 // Live status (every 2 s)
@@ -662,6 +682,12 @@ async function tickLive() {
   renderAquaBar(LIVE.aqua);
   $('#board-status').textContent = 'Board ' + b.status.replace('_', ' ');
   $('#board-detail').textContent = b.detail;
+  if (!g) {   // the server is still reading git (slow on this PC); show the board now, git on a later tick
+    $('#bar-branch').textContent = 'reading git…';
+    $('#bar-time').textContent = 'Live · ' + new Date().toLocaleTimeString();
+    renderConnect(b); renderBoard(b); renderOta(b); renderAnimBoard(b);
+    return;
+  }
   $('#bar-branch').textContent = `${g.branch} @ ${g.head}`;
   $('#bar-sync').textContent = g.upstream ? (g.ahead || g.behind ? `${g.ahead} ahead, ${g.behind} behind ${g.upstream}` : `in sync with ${g.upstream}`) : 'not pushed yet';
   $('#bar-dirty').textContent = g.changes.length;
@@ -751,6 +777,24 @@ $('#btn-journey').addEventListener('click', (e) => act('demo', { mode: 'journey'
 $('#btn-gallery').addEventListener('click', (e) => act('demo', { mode: 'gallery' }, e.target));
 $('#btn-demo-rem').addEventListener('click', (e) => act('demo', { mode: 'reminders' }, e.target));
 $('#btn-demo-stop').addEventListener('click', (e) => act('demo', { mode: 'stop' }, e.target));
+const CHAKRA_NOTE = 'Needs the Frost_Spiritual build (Chakra habit). 3 s intro, each chakra as long as its recording (tracks 81-87), 30 s rests, about 5.3 min.';
+for (const [id, mode] of [['#btn-chakra-start', 'start'], ['#btn-chakra-stop', 'stop']]) {
+  $(id).addEventListener('click', async (e) => {
+    const j = await act('chakra', { mode }, e.target);
+    if (j) $('#chakra-status').textContent = `${j.output} · ${CHAKRA_NOTE}`;
+  });
+}
+for (const [id, mode] of [['#btn-sadhana-start', 'start'], ['#btn-sadhana-stop', 'stop']]) {
+  $(id).addEventListener('click', async (e) => {
+    const v = $('#sadhana-index').value;
+    const j = await act('sadhana', { mode, index: v === '' ? null : Number(v) }, e.target);
+    if (j) $('#sadhana-status').textContent = j.output;
+  });
+}
+$('#btn-sadhana-reset').addEventListener('click', (e) => confirmInline(e.target, 'Click again to clear streaks', async () => {
+  const j = await act('sadhana', { mode: 'reset' }, e.target);
+  if (j) $('#sadhana-status').textContent = j.output;
+}));
 $('#btn-reset').addEventListener('click', (e) => confirmInline(e.target, 'Click again to reset', () => act('board_reset', {}, e.target)));
 
 function renderGit(g) {
