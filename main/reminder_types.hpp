@@ -276,6 +276,7 @@ struct ActiveReminder
      */
     int item_index = -1;
     int schedule_index = -1;
+    int sched_minute = -1;   // minute of the day it was scheduled for (home dots), -1 = not from the schedule
 
     uint64_t started_ms = 0;
     uint32_t display_ms = 0;

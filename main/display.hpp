@@ -78,6 +78,11 @@ struct HomeScreenState
     uint32_t ml = 0;
     uint32_t goal_ml = 0;
     bool almost_empty = false;
+    bool water_known = false;        // bottle calibrated and a goal set: the pill may show water today
+    static constexpr int MAX_DOTS = 24;
+    uint8_t dot_count = 0;           // reminders scheduled today, by time (0 = dots from the water goal)
+    ReminderType dot_type[MAX_DOTS] = {};
+    bool dot_done[MAX_DOTS] = {};    // acknowledged today
     bool dnd = false;
     std::time_t last_drink = 0;      // 0 = no drink yet today
     unsigned missed = 0;             // water reminders missed since the last drink

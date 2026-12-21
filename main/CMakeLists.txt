@@ -112,6 +112,11 @@ if(DEFINED ENV{FROST_DEMO_AUTOSTART} AND "$ENV{FROST_DEMO_AUTOSTART}" STREQUAL "
     message(WARNING "FROST_DEMO_AUTOSTART=1: demo mode starts at boot (bench builds only)")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE FROST_DEMO_AUTOSTART=1)
 endif()
+# Bench-test switch: bottle-away prompt after 45 s / every 15 s instead of minutes (FR-HYD-15).
+if(DEFINED ENV{FROST_BOTTLE_AWAY_FAST} AND "$ENV{FROST_BOTTLE_AWAY_FAST}" STREQUAL "1")
+    message(WARNING "FROST_BOTTLE_AWAY_FAST=1: bottle-away prompt timing in seconds (bench builds only)")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FROST_BOTTLE_AWAY_FAST=1)
+endif()
 # Same for DFPlayer health checks (service error E03).
 if(DEFINED ENV{FROST_IGNORE_AUDIO_ERROR} AND "$ENV{FROST_IGNORE_AUDIO_ERROR}" STREQUAL "1")
     message(WARNING "FROST_IGNORE_AUDIO_ERROR=1: DFPlayer errors will not block the UI (bench builds only)")

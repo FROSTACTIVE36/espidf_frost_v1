@@ -27,6 +27,7 @@
 #include "images/font_small.h"
 #include "action_log.hpp"
 #include "consumption_tracker.hpp"
+#include "scale.hpp"
 #include "images/drinkwater1.h"
 #include "images/image_time_to_stretch_inverted.h"
 #include "images/rule.h"
@@ -2090,24 +2091,36 @@ void display_show_home(const HomeScreenState& s)
         }
     }
 
-    // Water today: a drop, then one dot per ~250 ml of the goal, on an arc along the bottom of the ring.
+    // Dots along the bottom of the ring, after a drop. With reminders today: one dot per reminder
+    // (all habits, by time), filled in the habit's colour once acknowledged. Without: one dot per
+    // ~250 ml of the water goal, filled by water drunk. Up to 10 dots keep size 5 / pitch 15;
+    // more (max 24) shrink to fit the same arc, which stays clear of the pill (about +/-50 deg).
     {
-        static constexpr int DOT_ML = 250, DOTS_MIN = 4, DOTS_MAX = 10, R = 5;
+        static constexpr int DOT_ML = 250, DOTS_MIN = 4, DOTS_MAX = 10;
+        static constexpr float DROP_GAP = 15.0f, ARC_MAX = 176.0f;   // px along the arc
+        const bool by_reminder = s.dot_count > 0;
         int n = DOTS_MIN * 2;
         int filled = 0;
-        if (goal > 0)
+        if (by_reminder)
+        {
+            n = s.dot_count;
+        }
+        else if (goal > 0)
         {
             n = std::max(DOTS_MIN, std::min(DOTS_MAX, static_cast<int>((goal + DOT_ML / 2) / DOT_ML)));
             filled = std::min(n, static_cast<int>((static_cast<uint64_t>(s.ml) * n) / goal));
         }
-        const float step = HOME_DOT_PITCH / HOME_DOT_ARC_R;
-        auto at = [&](int k, float& x, float& y) {   // k = 0 (drop, left) .. n, centred at 6 o'clock
-            const float a = static_cast<float>(M_PI) / 2.0f + (n / 2.0f - k) * step;
+        const float pitch = n <= DOTS_MAX ? HOME_DOT_PITCH
+                                          : std::min(HOME_DOT_PITCH, (ARC_MAX - DROP_GAP) / static_cast<float>(n - 1));
+        const float r = n <= DOTS_MAX ? 5.0f : std::max(2.0f, pitch * 0.36f);
+        const float span = DROP_GAP + pitch * static_cast<float>(n - 1);   // drop centre to last dot centre
+        auto at = [&](float along, float& x, float& y) {   // along = px from the drop, centred at 6 o'clock
+            const float a = static_cast<float>(M_PI) / 2.0f + (span / 2.0f - along) / HOME_DOT_ARC_R;
             x = 120.0f + HOME_DOT_ARC_R * std::cos(a);
             y = 120.0f + HOME_DOT_ARC_R * std::sin(a);
         };
         float dx, dy;
-        at(0, dx, dy);
+        at(0.0f, dx, dy);
         const uint16_t drop = home_rgb(s.almost_empty ? 0xF2A65A : 0x29ABE2);
         screen.fillSmoothCircle(std::lround(dx), std::lround(dy + 2), 6, drop);
         screen.fillTriangle(std::lround(dx - 6), std::lround(dy + 1), std::lround(dx + 6), std::lround(dy + 1),
@@ -2115,8 +2128,11 @@ void display_show_home(const HomeScreenState& s)
         for (int i = 0; i < n; ++i)
         {
             float x, y;
-            at(i + 1, x, y);
-            screen.fillSmoothCircle(std::lround(x), std::lround(y), R, home_rgb(i < filled ? 0x29ABE2 : 0x1E3E54));
+            at(DROP_GAP + pitch * static_cast<float>(i), x, y);
+            uint32_t colour = 0x1E3E54;
+            if (by_reminder ? s.dot_done[i] : i < filled)
+                colour = by_reminder ? home_accent(s.dot_type[i]) : 0x29ABE2;
+            screen.fillSmoothCircle(std::lround(x), std::lround(y), r, home_rgb(colour));
         }
     }
 
@@ -2140,12 +2156,71 @@ void display_show_home(const HomeScreenState& s)
         screen.unloadFont();
     }
 
-    // Next reminder pill.
+    // Next reminder pill. It also shows water today (or Almost empty) when the bottle is calibrated:
+    //   reminder due within 10 min -> reminder stays; 10 s after a drink -> water;
+    //   otherwise reminder 8 s, water 4 s; no reminder left -> water. New content fades in over 0.4 s.
+    enum class PillView : uint8_t { REMINDER, WATER };
+    static uint32_t pill_seen_ml = UINT32_MAX;
+    static int64_t pill_drink_until_us = 0, pill_view_since_us = 0;
+    static PillView pill_shown = PillView::REMINDER;
+    {
+        const int64_t t_us = esp_timer_get_time();
+        if (pill_seen_ml != UINT32_MAX && s.ml > pill_seen_ml) pill_drink_until_us = t_us + 10'000'000;
+        pill_seen_ml = s.ml;
+        PillView view = PillView::REMINDER;
+        if (s.water_known)
+        {
+            const bool due_soon = s.has_next && std::difftime(s.next_due, s.now) <= 10 * 60;
+            if (!s.has_next) view = PillView::WATER;
+            else if (due_soon) view = PillView::REMINDER;
+            else if (t_us < pill_drink_until_us) view = PillView::WATER;
+            else view = ((t_us / 1000) % 12000) < 8000 ? PillView::REMINDER : PillView::WATER;
+        }
+        if (view != pill_shown)
+        {
+            pill_shown = view;
+            pill_view_since_us = t_us;
+        }
+    }
+    // Starts at 40% so the first frame after a switch is never an empty pill (home redraws every 250 ms).
+    const float pill_fade =
+        std::min(1.0f, 0.4f + static_cast<float>(esp_timer_get_time() - pill_view_since_us) / 500000.0f);
+    auto pill_col = [&](uint32_t hex) {   // colour faded from the pill background
+        constexpr uint32_t BG = 0x0C2B40;
+        auto ch = [&](int sh) {
+            const float a = static_cast<float>((BG >> sh) & 0xFF), b = static_cast<float>((hex >> sh) & 0xFF);
+            return static_cast<uint32_t>(std::lround(a + (b - a) * pill_fade)) << sh;
+        };
+        return home_rgb(ch(16) | ch(8) | ch(0));
+    };
     screen.fillSmoothRoundRect(HOME_PILL_X, HOME_PILL_Y, HOME_PILL_W, HOME_PILL_H, HOME_PILL_H / 2, home_rgb(0x0C2B40));
     screen.loadFont(home_font_pill);
     screen.setTextSize(1);
     screen.setTextDatum(lgfx::textdatum_t::baseline_left);
-    if (!s.has_next)
+    if (pill_shown == PillView::WATER)
+    {
+        const int cx = HOME_PILL_X + 25, cy = HOME_PILL_Y + HOME_PILL_H / 2;
+        const uint16_t drop = pill_col(s.almost_empty ? 0xF2A65A : 0x29ABE2);
+        screen.fillSmoothCircle(cx, cy + 4, 8, drop);
+        screen.fillTriangle(cx - 8, cy + 2, cx + 8, cy + 2, cx, cy - 12, drop);
+        if (s.almost_empty)
+        {
+            screen.setTextColor(pill_col(0xF2A65A));
+            screen.drawString("Almost empty", HOME_TEXT_X, HOME_LINE1_BASELINE);
+            screen.setTextColor(pill_col(0xFFFFFF));
+            screen.drawString("Refill bottle", HOME_TEXT_X, HOME_LINE2_BASELINE);
+        }
+        else
+        {
+            const bool met = s.ml >= s.goal_ml;
+            char amount[24];
+            std::snprintf(amount, sizeof(amount), "%.3g / %.3g L", s.ml / 1000.0, s.goal_ml / 1000.0);
+            screen.setTextColor(pill_col(0xFFFFFF));
+            screen.drawString(met ? "Goal met" : "Water today", HOME_TEXT_X, HOME_LINE1_BASELINE);
+            home_fit_text(amount, HOME_TEXT_X, HOME_LINE2_BASELINE, HOME_TEXT_W, pill_col(met ? 0x5DCAA5 : 0x29ABE2));
+        }
+    }
+    else if (!s.has_next)
     {
         const int cx = HOME_PILL_X + 25, cy = HOME_PILL_Y + HOME_PILL_H / 2;
         const uint16_t green = home_rgb(0x5DCAA5);
@@ -2159,8 +2234,9 @@ void display_show_home(const HomeScreenState& s)
     }
     else
     {
+        // Sadhana has no icon of its own: it uses the meditation one.
         const int icon = static_cast<int>(s.next_type == ReminderType::SADHANA ? ReminderType::MEDITATION : s.next_type);
-        if (icon >= 0 && icon < HOME_ICON_COUNT)
+        if (icon >= 0 && icon < HOME_ICON_COUNT && pill_fade >= 0.5f)   // bitmap: shown from mid-fade
         {
             push_asset(screen, HOME_PILL_X + 10, HOME_PILL_Y + (HOME_PILL_H - HOME_ICON_SIZE) / 2,
                        HOME_ICON_SIZE, HOME_ICON_SIZE, DisplayAsset::HOME_ICONS,
@@ -2170,10 +2246,10 @@ void display_show_home(const HomeScreenState& s)
                                 s.next_type == ReminderType::SADHANA) &&
                                s.next_label[0];
         home_fit_text(use_label ? s.next_label : home_type_name(s.next_type), HOME_TEXT_X, HOME_LINE1_BASELINE,
-                      HOME_TEXT_W, TFT_WHITE);
+                      HOME_TEXT_W, pill_col(0xFFFFFF));
         char when[24];
         home_when_text(s.now, s.next_due, when, sizeof(when));
-        home_fit_text(when, HOME_TEXT_X, HOME_LINE2_BASELINE, HOME_TEXT_W, home_rgb(home_accent(s.next_type)));
+        home_fit_text(when, HOME_TEXT_X, HOME_LINE2_BASELINE, HOME_TEXT_W, pill_col(home_accent(s.next_type)));
     }
     screen.unloadFont();
 
@@ -2256,6 +2332,17 @@ void display_show_home_clock(time_t current_time)
     s.ml = consumption_tracker_daily_consumed_ml();
     s.goal_ml = consumption_tracker_daily_goal_ml();
     s.almost_empty = consumption_tracker_bottle_almost_empty();
+    s.water_known = scale_get_calibration().valid && s.goal_ml > 0;
+    {
+        static DayDot day[64];
+        const std::size_t n = reminder_engine_today_dots(current_time, day, sizeof(day) / sizeof(day[0]));
+        s.dot_count = static_cast<uint8_t>(std::min<std::size_t>(n, HomeScreenState::MAX_DOTS));   // earliest 24
+        for (int i = 0; i < s.dot_count; ++i)
+        {
+            s.dot_type[i] = day[i].type;
+            s.dot_done[i] = day[i].done;
+        }
+    }
     s.dnd = dnd_indicator_enabled;
     s.last_drink = reminder_engine_last_drink_today(current_time);
     s.missed = reminder_engine_hydration_missed_today(current_time);
