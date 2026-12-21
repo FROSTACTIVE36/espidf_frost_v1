@@ -630,7 +630,7 @@ def act(name, body, board):
     elif name == "lockcheck":
         if body.get("config"):
             board.config.save(body["config"])   # check with the schedule on screen
-        return {"ok": True, "output": board.lockcheck.start(body.get("check", "all"))}
+        return {"ok": True, "output": board.lockcheck.start(body.get("check", "all"), body.get("transport", "usb"), body.get("ble_name"))}
     elif name == "config_send":
         return {"ok": True, "output": board.config.start(body.get("config"), body.get("clock"))}
     elif name == "default_config_save":

@@ -151,6 +151,13 @@
         <h2>Firmware lock checks</h2>
         <p class="note">Tests the engine lock (NFR-CON-01) on the board over USB, through the same command handler the app uses over Bluetooth. Uses the schedule on this page; "Under load" briefly shows a Chakra reminder and sets nothing else. "Clock" sets the board clock to this PC's time.</p>
         <div class="toolbar">
+          <label class="note" style="display:flex;gap:6px;align-items:center">Send over
+            <select id="lockTransport"><option value="usb">USB serial (FROST BLE bridge)</option><option value="ble">Bluetooth (like the web app)</option></select>
+          </label>
+          <input id="lockBleName" placeholder="BLE name (blank = first FROST board)" style="min-width:220px" hidden>
+        </div>
+        <p class="note" id="lockBleNote" hidden>Bluetooth: this PC connects to the board's FROST service, writes each command and reads the reply, exactly like the web app. Disconnect the phone app first (the board takes one connection). The USB log stays attached to catch reboots and the "applied" line; the PC disconnects when the checks finish.</p>
+        <div class="toolbar">
           <button class="btn blue sm" type="button" data-check="all">Run all 4</button>
           <button class="btn sm" type="button" data-check="config">Config upload</button>
           <button class="btn sm" type="button" data-check="stats">STATS</button>
@@ -632,14 +639,19 @@ function renderLockChecks(lc) {
     const r = res[k];
     const cls = r.status === "pass" ? "ok" : r.status === "fail" ? "e" : "w";
     const label = { pass: "PASS", fail: "FAIL", running: "running…", waiting: "waiting" }[r.status] || r.status;
-    const li = el("li", { className: cls }, el("b", {}, `${LOCK_NAMES[k]}: ${label}`), r.detail ? " " + r.detail : "");
+    const via = r.transport === "ble" ? " (Bluetooth)" : r.transport === "usb" ? " (USB)" : "";
+    const li = el("li", { className: cls }, el("b", {}, `${LOCK_NAMES[k]}${via}: ${label}`), r.detail ? " " + r.detail : "");
     if (r.lines && r.lines.length) li.append(el("details", {}, el("summary", {}, "Board replies"), el("pre", { className: "json" }, r.lines.join("\n"))));
     return li;
   }));
 }
+$("#lockTransport").onchange = () => { const ble = $("#lockTransport").value === "ble"; $("#lockBleName").hidden = !ble; $("#lockBleNote").hidden = !ble; };
 document.querySelectorAll("#lockCard [data-check]").forEach((b) => {
   b.onclick = async () => {
-    try { const j = await post("lockcheck", { check: b.dataset.check, config: C }); toast(j.output); poll(); }
+    try {
+      const j = await post("lockcheck", { check: b.dataset.check, config: C, transport: $("#lockTransport").value, ble_name: $("#lockBleName").value.trim() || null });
+      toast(j.output); poll();
+    }
     catch (e) { toast(e.message, true); }
   };
 });

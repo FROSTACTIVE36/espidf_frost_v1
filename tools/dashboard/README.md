@@ -4,6 +4,7 @@
 
 ```
 pip install pyserial                      # once; already present in the ESP-IDF Python env
+pip install bleak                         # optional: Reminders > Firmware lock checks over Bluetooth
 python tools/dashboard/server.py          # open http://127.0.0.1:8765
 python tools/dashboard/server.py --board-port COM8 --monitor
 python tools/dashboard/install_hooks.py   # once: prompt history + checkpoints for Claude Code

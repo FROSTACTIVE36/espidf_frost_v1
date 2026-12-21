@@ -12,12 +12,24 @@ checks exercise it without the web app:
   clock   set the clock (SET ...), read it back (GET_TIME) and read BOTTLE:STATUS
 
 Each check records pass/fail, what was seen, and the slowest reply.
+
+Two ways to reach the handler (transport):
+  usb  "FROST BLE <command>" lines on the USB serial console; replies from the log.
+  ble  real Bluetooth from this PC, like the web app: write the command characteristic,
+       read it back for the reply (blelink.py). The USB log stays attached to catch
+       reboots / Guru Meditation and the "JSON configuration applied" line.
 """
 
 import re
 import threading
 import time
 
+import blelink
+import config_sync
+
+APPLIED_RX = re.compile(r"JSON configuration (applied|failed)")
+SCHEDULE_RX = re.compile(r"SCHEDULE (.+)$")
+BLE_CHUNK = 100   # "JSON_CHUNK:" + 100 = 111 bytes; a BLE write takes at most 127
 STATUS_RX = re.compile(r"FROST_BLE: Status: (.+?)\s*$")
 TROUBLE_RX = re.compile(r"Guru Meditation|abort\(\) was called|panic'ed|Stack canary|rst:0x[0-9a-f]+|Starting FROST firmware|"
                         r"Task watchdog got triggered", re.I)
@@ -33,7 +45,12 @@ class LockCheck:
         self.replies = []
         self.trouble = []
         self.thread = None
-        self.state = {"running": None, "results": {}}
+        self.state = {"running": None, "results": {}, "transport": "usb", "ble": None}
+        self.transport = "usb"
+        self.ble = blelink.BleLink()
+        self.applied = []      # BLE config: "applied"/"failed" from the USB log
+        self.schedule = []     # BLE config: SCHEDULE lines from the USB log
+        self.ble_config_busy = False
 
     # Every serial line arrives here from Board._parse
     def on_line(self, line):
@@ -44,17 +61,33 @@ class LockCheck:
                 self.cv.notify_all()
         if self.busy() and TROUBLE_RX.search(line):
             self.trouble.append(line.strip()[:160])
+        if self.ble_config_busy:
+            m = APPLIED_RX.search(line)
+            if m:
+                with self.cv:
+                    self.applied.append(m.group(1))
+                    self.cv.notify_all()
+            m = SCHEDULE_RX.search(line)
+            if m:
+                self.schedule.append(m.group(1))
 
     def busy(self):
         return self.thread is not None and self.thread.is_alive()
 
-    def start(self, which):
+    def start(self, which, transport="usb", ble_name=None):
+        if transport not in ("usb", "ble"):
+            raise ValueError("transport is usb or ble")
+        if transport == "ble" and not blelink.BleLink.available():
+            raise RuntimeError("Bluetooth needs the bleak package: pip install bleak (in the console's Python)")
         if self.busy():
             raise RuntimeError("A check is already running")
         if self.board.config.busy():
             raise RuntimeError("A schedule is being sent; wait for it to finish")
         if not self.board.ser:
-            raise RuntimeError("Attach the serial monitor first")
+            raise RuntimeError("Attach the serial monitor first (it watches the board log for reboots)")
+        self.transport = transport
+        self.ble_name = ble_name or None
+        self.state["transport"] = transport
         names = CHECKS if which == "all" else (which,)
         if any(n not in CHECKS for n in names):
             raise ValueError("Unknown check " + str(which))
@@ -67,6 +100,8 @@ class LockCheck:
     # ---- helpers
     def _ask(self, command, accept, timeout=SLOW_S * 2):
         """Send one command; return (reply, seconds). accept(reply) picks our reply among others."""
+        if self.transport == "ble":
+            return self.ble.ask(command, accept, timeout)
         with self.cv:
             mark = len(self.replies)
         sent = time.time()
@@ -106,6 +141,8 @@ class LockCheck:
         return lines
 
     def _send_config(self, timeout=40):
+        if self.transport == "ble":
+            return self._send_config_ble(timeout)
         cfg = self.config_source()
         if not cfg:
             raise RuntimeError("No schedule to send: build one on this page first")
@@ -118,11 +155,56 @@ class LockCheck:
             raise RuntimeError(st.get("error") or "The schedule was not applied in time")
         return round(st["done_at"] - st["started"], 2)
 
+    def _send_config_ble(self, timeout=40):
+        """JSON_BEGIN / JSON_CHUNK: / JSON_END over Bluetooth, like the web app."""
+        cfg = self.config_source()
+        if not cfg:
+            raise RuntimeError("No schedule to send: build one on this page first")
+        text = config_sync.compact(cfg)
+        with self.cv:
+            self.applied = []
+        self.schedule = []
+        self.ble_config_busy = True
+        started = time.time()
+        try:
+            r, _ = self._ask("JSON_BEGIN", lambda x: x.startswith("OK:JSON_BEGIN") or x.startswith("ERROR"))
+            if r != "OK:JSON_BEGIN":
+                raise RuntimeError("JSON_BEGIN answered " + str(r))
+            for off in range(0, len(text), BLE_CHUNK):
+                r, _ = self._ask("JSON_CHUNK:" + text[off:off + BLE_CHUNK],
+                                 lambda x: x.startswith("OK:JSON_CHUNK") or x.startswith("ERROR"))
+                if r != "OK:JSON_CHUNK":
+                    self._ask("JSON_CANCEL", lambda x: True)
+                    raise RuntimeError(f"JSON_CHUNK at byte {off} answered {r}")
+            r, _ = self._ask("JSON_END", lambda x: True)
+            if r and r.startswith("ERROR"):
+                raise RuntimeError("JSON_END answered " + r)
+            end = started + timeout
+            with self.cv:
+                while not self.applied and time.time() < end:
+                    self.cv.wait(0.5)
+                got = self.applied[0] if self.applied else None
+            if got is None:
+                raise RuntimeError("The board took the data but the log never said it was applied")
+            if got != "applied":
+                raise RuntimeError("The board could not apply this config (JSON configuration failed)")
+            took = round(time.time() - started, 2)
+            time.sleep(1.0)   # let the SCHEDULE lines arrive
+            return took
+        finally:
+            self.ble_config_busy = False
+
+    def _schedule_lines(self):
+        if self.transport == "ble":
+            return list(self.schedule)
+        return list(self.board.config.state.get("schedule") or [])
+
     # ---- the checks
     def _check_config(self, res):
         took = self._send_config()
-        res["detail"] = f"Schedule applied in {took} s; {len(self.board.config.state.get('schedule') or [])} SCHEDULE lines."
-        res["lines"] = list(self.board.config.state.get("schedule") or [])[:12]
+        sched = self._schedule_lines()
+        res["detail"] = f"Schedule applied in {took} s; {len(sched)} SCHEDULE lines."
+        res["lines"] = sched[:12]
 
     def _check_stats(self, res):
         lines = self._read_stats(res)
@@ -180,6 +262,20 @@ class LockCheck:
         res["lines"] = [r, r2, r3]
 
     def _run(self, names):
+        if self.transport == "ble":
+            self.state["running"] = "bluetooth"
+            for n in names:
+                self.state["results"][n]["detail"] = "Connecting over Bluetooth…"
+            try:
+                if not self.ble.connected():
+                    self.ble.connect(name=self.ble_name)
+                self.state["ble"] = dict(self.ble.state)
+            except Exception as exc:  # noqa: BLE001
+                self.state["ble"] = dict(self.ble.state)
+                for n in names:
+                    self.state["results"][n].update(status="fail", detail=str(exc), at=time.time())
+                self.state["running"] = None
+                return
         for n in names:
             res = self.state["results"][n]
             res["status"] = "running"
@@ -201,4 +297,8 @@ class LockCheck:
                 res["status"] = "fail"
                 res["detail"] = str(exc) + (("; board log shows: " + self.trouble[0]) if self.trouble else "")
             res["at"] = time.time()
+            res["transport"] = self.transport
+        if self.transport == "ble":
+            self.ble.disconnect()   # free the board for the phone app again
+            self.state["ble"] = dict(self.ble.state)
         self.state["running"] = None
