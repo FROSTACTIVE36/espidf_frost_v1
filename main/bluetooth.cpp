@@ -1,4 +1,5 @@
 #include "bluetooth.hpp"
+#include "engine_lock.hpp"
 #include "frost_errors.hpp"
 
 // Developer test firmware only. Change this value before building.
@@ -215,6 +216,9 @@ static bool json_reception_active = false;
 EXT_RAM_BSS_ATTR static char json_worker_buffer[JSON_CONFIG_MAX_LEN];
 static size_t json_worker_length = 0;
 static bool json_worker_busy = false;
+/* NFR-CON-01: how long BLE work waits for the main loop to release the engine lock. */
+static constexpr uint32_t JSON_ENGINE_LOCK_TIMEOUT_MS = 10000;
+static constexpr uint32_t BLE_COMMAND_ENGINE_LOCK_TIMEOUT_MS = 2000;
 static TaskHandle_t json_worker_task_handle = nullptr;
 static portMUX_TYPE json_worker_lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -667,11 +671,24 @@ static void json_configuration_worker_task(
                 static_cast<unsigned int>(json_length)
             );
 
-            configuration_applied =
-                json_configuration_handler(
-                    json_worker_buffer,
-                    json_length
-                );
+            /*
+             * NFR-CON-01: the main loop reads the reminder engine and
+             * Pomodoro state while it holds this lock, so apply the new
+             * configuration only while holding it too.
+             */
+            EngineLockGuard engine_guard(JSON_ENGINE_LOCK_TIMEOUT_MS);
+            if (engine_guard.held())
+            {
+                configuration_applied =
+                    json_configuration_handler(
+                        json_worker_buffer,
+                        json_length
+                    );
+            }
+            else
+            {
+                ESP_LOGE(TAG, "Engine busy; JSON configuration not applied");
+            }
         }
 
         if (configuration_applied)
@@ -785,7 +802,7 @@ static bool finish_json_reception(void)
  * BLE command processor
  * ========================================================= */
 
-static bool process_ble_command(
+static bool process_ble_command_unlocked(
     const char *command
 )
 {
@@ -1743,6 +1760,41 @@ static bool process_ble_command(
 /* =========================================================
  * GATT characteristic
  * ========================================================= */
+
+/*
+ * NFR-CON-01: commands that read or change state owned by the main loop
+ * (statistics, consumption, Pomodoro, bottle calibration, the clock) run while
+ * holding the engine lock. Other commands only set request flags that the main
+ * loop picks up, or talk to modules with their own locks (audio, OTA, Wi-Fi),
+ * so they do not wait for the main loop.
+ */
+static bool command_touches_engine_state(const char *command)
+{
+    return strncmp(command, "STATS:", 6) == 0 ||
+           strcmp(command, "CONSUMPTION_RESET") == 0 ||
+           strncmp(command, "POMO:", 5) == 0 ||
+           strcmp(command, "BOTTLE:STATUS") == 0 ||
+           strncmp(command, "SET ", 4) == 0;
+}
+
+static bool process_ble_command(
+    const char *command
+)
+{
+    if (command == nullptr || !command_touches_engine_state(command))
+    {
+        return process_ble_command_unlocked(command);
+    }
+
+    EngineLockGuard engine_guard(BLE_COMMAND_ENGINE_LOCK_TIMEOUT_MS);
+    if (!engine_guard.held())
+    {
+        set_ble_status("ERROR:BUSY");
+        return false;
+    }
+    return process_ble_command_unlocked(command);
+}
+
 
 static int command_characteristic_access(
     uint16_t connection_handle,

@@ -21,6 +21,7 @@
 #include "audio_manager.hpp"
 #include "bluetooth.hpp"
 #include "config_parser.hpp"
+#include "engine_lock.hpp"
 #include "display.hpp"
 #include "morning_greeting.hpp"
 #include "pomodoro.hpp"
@@ -1945,6 +1946,9 @@ static void initialize_bluetooth()
 
 extern "C" void app_main()
 {
+    /* NFR-CON-01: must exist before any task that touches engine state starts. */
+    engine_lock_init();
+
     ESP_LOGI(
         TAG,
         "================================"
@@ -2325,6 +2329,15 @@ extern "C" void app_main()
             vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_PERIOD_MS));
             continue;
         }
+
+        /*
+         * NFR-CON-01: from here to the end of the iteration the main loop reads
+         * and changes reminder engine, Pomodoro, statistics and configuration
+         * state. The BLE JSON worker and BLE commands take the same lock, so a
+         * new configuration is never applied halfway through an engine update.
+         * Released before the delay below so waiting tasks get their turn.
+         */
+        engine_lock_take();
 
         if (bluetooth_take_bind_reset_request())
         {
@@ -2943,6 +2956,8 @@ extern "C" void app_main()
         ++diagnostic_loop_count;
 
         log_system_diagnostics();
+
+        engine_lock_give();
 
         vTaskDelay(
             pdMS_TO_TICKS(

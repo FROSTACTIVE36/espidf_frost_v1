@@ -43,6 +43,7 @@ idf_component_register(
         "sd_share.cpp"
         "audio_upload.cpp"
         "sadhana.cpp"
+        "engine_lock.cpp"
 
     INCLUDE_DIRS
         "."
