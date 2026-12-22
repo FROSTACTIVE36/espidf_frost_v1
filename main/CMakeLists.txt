@@ -11,6 +11,7 @@ idf_component_register(
         "main.cpp"
         "ble_security.cpp"
         "dev_key.cpp"
+        "habit_log.cpp"
         "configuration_storage.cpp"
         "display.cpp"
         "display_mirror.cpp"

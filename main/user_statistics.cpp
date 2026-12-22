@@ -1,4 +1,5 @@
 #include "user_statistics.hpp"
+#include "habit_log.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -328,6 +329,7 @@ void user_statistics_update_day()
 
 void user_statistics_record_ack(ReminderType type, const char* token_id)
 {
+    habit_log_add(type, HabitOutcome::ACK);
     if (!initialized) return;
     ensure_current_day();
 
@@ -357,6 +359,7 @@ void user_statistics_record_ack(ReminderType type, const char* token_id)
 
 void user_statistics_record_miss(ReminderType type, const char* token_id)
 {
+    habit_log_add(type, HabitOutcome::MISS);
     if (!initialized) return;
     ensure_current_day();
 
@@ -387,6 +390,7 @@ void user_statistics_record_miss(ReminderType type, const char* token_id)
 void user_statistics_undo_miss(ReminderType type, const char* token_id)
 {
     /* FR-REM-04 grace: a late sip turns the last miss into an acknowledgement. */
+    habit_log_add(type, HabitOutcome::LATE);
     if (!initialized) return;
     ensure_current_day();
 
@@ -410,6 +414,7 @@ void user_statistics_undo_miss(ReminderType type, const char* token_id)
 
 void user_statistics_record_medication_snooze(const char* token_id)
 {
+    habit_log_add(ReminderType::MEDICATION, HabitOutcome::SNOOZE);
     if (!initialized) return;
     ensure_current_day();
 
@@ -450,6 +455,9 @@ void user_statistics_get_today(ReminderType type, const char* token_id, uint32_t
 
 void user_statistics_add_hydration_ml(uint32_t amount_ml)
 {
+    if (amount_ml > 0)
+        habit_log_add(ReminderType::HYDRATION, HabitOutcome::SIP,
+                      static_cast<uint16_t>(amount_ml > 65535 ? 65535 : amount_ml));
     if (!initialized || amount_ml == 0) return;
     ensure_current_day();
     statistics_data.hydration_ml += amount_ml;

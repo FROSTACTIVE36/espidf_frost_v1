@@ -1,6 +1,7 @@
 #include "bluetooth.hpp"
 #include "engine_lock.hpp"
 #include "ble_security.hpp"
+#include "habit_log.hpp"
 #include "frost_errors.hpp"
 
 // NFR-SEC-03: the developer key is per device, set at the factory (dev_key.hpp).
@@ -1731,6 +1732,28 @@ static bool process_ble_command_unlocked(
             return false;
         }
         set_ble_status(response);
+        return true;
+    }
+
+    /* FR-STA-03: timestamped action log export (habit_log.hpp). */
+    if (strcmp(command, "LOG:GET") == 0 || strcmp(command, "LOG:NEXT") == 0)
+    {
+        static std::size_t log_cursor = 0;
+        if (command[4] == 'G') log_cursor = 0;
+        else if (log_cursor + 1 < habit_log_line_count()) ++log_cursor;
+        char response[160] = {};
+        if (!habit_log_get_line(log_cursor, response, sizeof(response)))
+        {
+            set_ble_status("ERROR:LOG_LINE");
+            return false;
+        }
+        set_ble_status(response);
+        return true;
+    }
+    if (strcmp(command, "LOG:CLEAR") == 0)
+    {
+        habit_log_clear();
+        set_ble_status("OK:LOG_CLEAR");
         return true;
     }
 
