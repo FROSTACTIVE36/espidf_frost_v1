@@ -33,6 +33,7 @@
 #include "reminder_types.hpp"
 #include "sys_monitor.hpp"
 #include "frost_errors.hpp"
+#include "dev_key.hpp"
 
 namespace
 {
@@ -482,6 +483,12 @@ void handle_console_line(const char* line)
 
     /* FROST Console "Memory & CPU" page: FROST SYS ON [s] | OFF | ONCE */
     if (sys_monitor_handle_line(line))
+    {
+        return;
+    }
+
+    /* NFR-SEC-03: FROST FACTORY DEVKEY SET <key> | STATUS | CLEAR (USB only) */
+    if (dev_key_handle_line(line))
     {
         return;
     }

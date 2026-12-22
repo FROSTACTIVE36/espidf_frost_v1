@@ -3,13 +3,8 @@
 #include "ble_security.hpp"
 #include "frost_errors.hpp"
 
-// Developer test firmware only. Change this value before building.
-// The key is deliberately declared here so editing this source file forces
-// bluetooth.cpp to recompile even when the CMake environment was not passed.
-#ifdef FROST_SERVICE_DEV_KEY
-#undef FROST_SERVICE_DEV_KEY
-#endif
-#define FROST_SERVICE_DEV_KEY "MyFrostTestKey1234"
+// NFR-SEC-03: the developer key is per device, set at the factory (dev_key.hpp).
+#include "dev_key.hpp"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -191,19 +186,6 @@ static std::atomic_bool service_bypass_on_requested{false};
 static std::atomic_bool service_bypass_off_requested{false};
 static unsigned service_bypass_failed_attempts = 0;
 
-#ifdef FROST_SERVICE_DEV_KEY
-static bool developer_key_matches(const char* input)
-{
-    const char* expected = FROST_SERVICE_DEV_KEY;
-    const size_t length = strlen(expected);
-    if (strlen(input) != length) return false;
-    unsigned difference = 0;
-    for (size_t i = 0; i < length; ++i)
-        difference |= static_cast<unsigned>(static_cast<unsigned char>(input[i]) ^
-                                            static_cast<unsigned char>(expected[i]));
-    return difference == 0;
-}
-#endif
 
 
 static bluetooth_json_handler_t
@@ -908,17 +890,21 @@ static bool process_ble_command_unlocked(
         return false;
     }
 
-    // This command never returns the key. Remove this block for release firmware.
+    // This command never returns the key. NFR-SEC-03: the key is per device (factory NVS).
     constexpr char enable_prefix[] = "DEV:ERRORS:OFF:";
     constexpr char disable_prefix[] = "DEV:ERRORS:ON:";
     const bool enable_bypass = strncmp(command, enable_prefix, sizeof(enable_prefix) - 1) == 0;
     const bool disable_bypass = strncmp(command, disable_prefix, sizeof(disable_prefix) - 1) == 0;
     if (enable_bypass || disable_bypass)
     {
-#ifdef FROST_SERVICE_DEV_KEY
+        if (!dev_key_is_provisioned())
+        {
+            set_ble_status("ERROR:DEV_DISABLED");
+            return false;
+        }
         const char* supplied_key = command +
             (enable_bypass ? sizeof(enable_prefix) - 1 : sizeof(disable_prefix) - 1);
-        if (service_bypass_failed_attempts >= 5 || !developer_key_matches(supplied_key))
+        if (service_bypass_failed_attempts >= 5 || !dev_key_matches(supplied_key))
         {
             if (service_bypass_failed_attempts < 5) ++service_bypass_failed_attempts;
             set_ble_status("ERROR:DEV_AUTH");
@@ -930,10 +916,6 @@ static bool process_ble_command_unlocked(
         set_ble_status(enable_bypass ? "OK:ERRORS_BYPASS_10MIN" : "OK:ERRORS_ON");
         ESP_LOGW(TAG, "Developer service bypass %s requested", enable_bypass ? "ON" : "OFF");
         return true;
-#else
-        set_ble_status("ERROR:DEV_DISABLED");
-        return false;
-#endif
     }
 
     if (strcmp(command, "BIND:OK") == 0)

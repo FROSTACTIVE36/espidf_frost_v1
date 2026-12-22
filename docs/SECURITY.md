@@ -96,3 +96,22 @@ board, and only with Raj's go-ahead.
 Covered in `main/bluetooth.cpp`: Just Works bonding with LE Secure
 Connections. Commands that change settings are accepted only over an
 encrypted link.
+
+## 4. Developer service key (NFR-SEC-03)
+
+The key for the developer service bypass (`DEV:ERRORS:OFF:<key>`) is no
+longer in the source or in the build environment. Each board gets its own key
+over the USB cable, at the factory or on the bench:
+
+```
+FROST FACTORY DEVKEY SET <16..64 letters or digits>
+FROST FACTORY DEVKEY STATUS      -> FROST_DEVKEY: set | none
+FROST FACTORY DEVKEY CLEAR
+```
+
+- Only a salted SHA-256 of the key (with the board's MAC) is stored, in NVS
+  namespace `frost_fact`. The key cannot be read back.
+- A board without a key answers `ERROR:DEV_DISABLED` to every developer
+  command. Five wrong keys lock the command until the next reboot.
+- Keep the per-board keys in the factory records, not in git.
+- Erasing all of NVS also erases the key; set it again over USB.
