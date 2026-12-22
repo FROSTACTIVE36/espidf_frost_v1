@@ -1,5 +1,6 @@
 #include "bluetooth.hpp"
 #include "engine_lock.hpp"
+#include "ble_security.hpp"
 #include "frost_errors.hpp"
 
 // Developer test firmware only. Change this value before building.
@@ -33,6 +34,13 @@
 #include "host/ble_gatt.h"
 #include "host/ble_hs.h"
 #include "host/util/util.h"
+
+extern "C" void ble_store_config_init(void);
+
+/* NFR-SEC-01: set to 0 only for a bench build that must talk to an old app. */
+#ifndef FROST_BLE_REQUIRE_ENCRYPTION
+#define FROST_BLE_REQUIRE_ENCRYPTION 1
+#endif
 
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
@@ -2023,6 +2031,26 @@ static int command_characteristic_access(
         else
             ESP_LOGI(TAG, "Command received: %s", command);
 
+#if FROST_BLE_REQUIRE_ENCRYPTION
+        /*
+         * NFR-SEC-01: settings need an encrypted (bonded) link. Raw JSON
+         * chunks belong to a JSON_BEGIN that already passed this check.
+         */
+        if (!json_reception_active && !ble_command_is_read_only(command))
+        {
+            struct ble_gap_conn_desc desc;
+            const bool encrypted =
+                ble_gap_conn_find(connection_handle, &desc) == 0 && desc.sec_state.encrypted;
+            if (!encrypted)
+            {
+                ESP_LOGW(TAG, "Settings command on a plain link: asking the phone to pair");
+                set_ble_status("ERROR:NOT_ENCRYPTED");
+                ble_gap_security_initiate(connection_handle);
+                return 0;
+            }
+        }
+#endif
+
         /*
          * The BLE write itself succeeded. Application-level failures are
          * reported through last_ble_status as ERROR:...
@@ -2239,6 +2267,37 @@ static int gap_event_handler(
 
             start_advertising();
             return 0;
+
+        case BLE_GAP_EVENT_ENC_CHANGE:
+        {
+            struct ble_gap_conn_desc desc;
+            const bool ok = event->enc_change.status == 0 &&
+                ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0;
+            ESP_LOGI(
+                TAG,
+                "Link security: status=%d encrypted=%d bonded=%d",
+                event->enc_change.status,
+                ok ? desc.sec_state.encrypted : 0,
+                ok ? desc.sec_state.bonded : 0
+            );
+            if (ok && desc.sec_state.encrypted)
+            {
+                store_status("OK:ENCRYPTED", StatusSource::ASYNC);
+            }
+            return 0;
+        }
+
+        case BLE_GAP_EVENT_REPEAT_PAIRING:
+        {
+            /* The phone forgot the bond (e.g. "Forget device"): drop ours and pair again. */
+            struct ble_gap_conn_desc desc;
+            if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) == 0)
+            {
+                ble_store_util_delete_peer(&desc.peer_id_addr);
+            }
+            ESP_LOGI(TAG, "Repeat pairing: old bond removed");
+            return BLE_GAP_REPEAT_PAIRING_RETRY;
+        }
 
         case BLE_GAP_EVENT_MTU:
 
@@ -2515,10 +2574,23 @@ esp_err_t bluetooth_init(
     ble_hs_cfg.sync_cb =
         nimble_on_sync;
 
+    /*
+     * NFR-SEC-01: Just Works bonding with LE Secure Connections. The board has
+     * no keypad or code display, so there is no passkey. Bonds live in NVS.
+     */
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+
     ble_svc_gap_init();
     ble_svc_gatt_init();
 
     initialize_gatt_definitions();
+    ble_store_config_init();
 
     int result =
         ble_svc_gap_device_name_set(

@@ -48,13 +48,14 @@ add_library(frost_logic STATIC
     ${FW}/config_parser.cpp
     ${FW}/bottle_away.cpp
     ${FW}/action_log.cpp
+    ${FW}/ble_security.cpp
     stubs/stubs.cpp)
 target_include_directories(frost_logic PUBLIC stubs ${FW})
 target_link_libraries(frost_logic PUBLIC cjson_lib)
 target_compile_options(frost_logic PRIVATE -Wall -Wno-unused-function -Wno-unused-variable)
 
 enable_testing()
-foreach(name test_reminder_engine test_pomodoro test_config_parser test_bottle_away)
+foreach(name test_reminder_engine test_pomodoro test_config_parser test_bottle_away test_ble_security)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE frost_logic unity_lib)
     # time() in the firmware sources reads the fake clock in stubs.cpp.

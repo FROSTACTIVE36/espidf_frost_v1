@@ -9,6 +9,7 @@
 idf_component_register(
     SRCS
         "main.cpp"
+        "ble_security.cpp"
         "configuration_storage.cpp"
         "display.cpp"
         "display_mirror.cpp"
