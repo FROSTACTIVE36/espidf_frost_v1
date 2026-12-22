@@ -65,10 +65,10 @@ const CHECKS = [
   { name: "Bluetooth drops during sync", requirement: "FR-APP-02", paired: true, faults: { dropAfterChunks: 5 }, run: failsPlainly(({ client }) => client.sendJsonConfiguration(sampleConfig())) },
 ];
 
-async function runCheck(check, version, speed = 10) {
+async function runCheck(check, version, firmware = "spiritual", speed = 10) {
   const clock = makeClock(speed);
   const app = version.create(clock.setTimeout, clock.Date);
-  const aura = new SimulatedAura("spiritual", clock, check.faults);
+  const aura = new SimulatedAura(firmware, clock, check.faults);
   const client = new app.FrostBleClient(asBluetoothDevice(aura, () => {}));
   try {
     await client.connect();
@@ -77,5 +77,30 @@ async function runCheck(check, version, speed = 10) {
   } catch (error) { return { pass: false, detail: error.message }; }
   finally { await client.disconnect().catch(() => {}); }
 }
+
+/** Every check on every app version: { check name: { version id: { pass, detail } } } */
+async function runAllChecks() {
+  return Object.fromEntries(await Promise.all(CHECKS.map(async (check) => [check.name,
+    Object.fromEntries(await Promise.all(Object.entries(APP_CLIENTS).map(async ([id, version]) => [id, await runCheck(check, version)])))])));
+}
+
+/** What a new phone does first, for the Compatibility tab. These run with either firmware. */
+const COMPATIBILITY = [
+  { name: "Connect and set the clock", run: async ({ app, client }) => { await handshake(app, client); return "Connected."; } },
+  { name: "Sync a schedule", run: arrives("Call home") },
+  { name: "Set up the bottle", run: async ({ app, client, aura }) => {
+    await handshake(app, client);
+    if (app.runBottleSetup) { await app.runBottleSetup(client, () => {}); return "Followed to the end and saved."; }
+    const reply = await client.sendAndRead("BOTTLE:LEARN_START");
+    if (reply.startsWith("ERROR") || aura.bottle.startedAt === null) throw new Error(reply);
+    return "Starts on Aura. This version does not follow the steps.";
+  } },
+  { name: "Turn Do Not Disturb on", run: async ({ app, client }) => {
+    await handshake(app, client);
+    const reply = await client.sendAndRead("DND:ON");
+    if (reply !== "OK:DND_ON") throw new Error(reply);
+    return "On.";
+  } },
+];
 
 if (typeof module !== "undefined") module.exports = { CHECKS, runCheck, sampleConfig };

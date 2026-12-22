@@ -35,6 +35,7 @@ from urllib.parse import parse_qs, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import anim  # noqa: E402
+import app_data  # noqa: E402
 import applink  # noqa: E402
 import checkpoint  # noqa: E402
 import config_sync  # noqa: E402
@@ -509,6 +510,14 @@ def act(name, body, board):
     if name == "anim_list":
         board.send_line("FROST ANIM LIST")
         return {"ok": True, "output": "Asked the board what it has loaded"}
+    if name == "config_app_item":
+        return app_data.item_save(body.get("list"), body.get("id"), body.get("fields"))
+    if name == "config_app_item_reset":
+        return app_data.item_reset(body.get("list"), body.get("id"))
+    if name == "config_app_json_save":
+        return app_data.json_save(body.get("name"), body.get("config"))
+    if name == "config_app_json_delete":
+        return app_data.json_delete(body.get("name"))
     if name == "board_app_open":
         return {"ok": True, "name": board.applink.open(body.get("mode"))}
     if name == "board_app_close":
@@ -731,6 +740,11 @@ def act(name, body, board):
     return {"ok": rc == 0, "output": "\n".join(x for x in (out, err) if x) or "Done"}
 
 
+# ---- App section: its pages and their scripts (data in app_data.py) ----
+APP_PAGE = re.compile(r"/app(home|sim|req|parity|road|bugs|json|ver|compat|log)\Z")
+APP_ASSET = re.compile(r"/(app[a-z_]*\.(js|css)|aura_sim\.js)\Z")
+
+
 def make_handler(board):
     page_path = os.path.join(HERE, "web", "index.html")
 
@@ -781,14 +795,19 @@ def make_handler(board):
                     with open(os.path.join(HERE, "web", "reminders.html"), encoding="utf-8") as fh:
                         html = fh.read().replace("__FROST_TOKEN__", TOKEN)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
-                if u.path == "/appsim":
-                    # App simulator: the web app's own Bluetooth code against a simulated Aura or the real board.
-                    with open(os.path.join(HERE, "web", "appsim.html"), encoding="utf-8") as fh:
+                if APP_PAGE.match(u.path):   # App section: simulator, requirements, JSON files, versions
+                    with open(os.path.join(HERE, "web", u.path[1:] + ".html"), encoding="utf-8") as fh:
                         html = fh.read().replace("__FROST_TOKEN__", TOKEN)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
-                if u.path in ("/app_clients.js", "/app_checks.js", "/aura_sim.js"):
+                if APP_ASSET.match(u.path):
                     with open(os.path.join(HERE, "web", u.path[1:]), "rb") as fh:
-                        return self.send(200, fh.read(), "text/javascript; charset=utf-8")
+                        return self.send(200, fh.read(), ("text/css" if u.path.endswith(".css") else "text/javascript") + "; charset=utf-8")
+                if u.path.startswith("/api/app/") and u.path[9:] in app_data.LISTS:
+                    return self.send(200, app_data.items(u.path[9:]))
+                if u.path == "/api/app/firmware_commits":
+                    return self.send(200, app_data.firmware_commits(ROOT))
+                if u.path == "/api/app/json":
+                    return self.send(200, app_data.json_files())
                 if u.path == "/voices":
                     # Voice prompts: Google Text-to-Speech -> DFPlayer SD voice pack. The API key stays on the server.
                     with open(os.path.join(HERE, "web", "voices.html"), encoding="utf-8") as fh:

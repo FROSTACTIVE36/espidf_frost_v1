@@ -1,0 +1,515 @@
+{
+ "about": "Requirements of the FROST Aura app. First list written on 22 Dec 2026 from the app's code and the firmware requirements. Raj to confirm.",
+ "items": [
+  {
+   "id": "APP-FST-01",
+   "group": "First use",
+   "text": "The QR code on the manual or sticker opens a first-use guide, with \"how it works\" screens that can be skipped.",
+   "priority": "Must",
+   "web": "pr",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-APP-01"
+   ],
+   "checks": [],
+   "note": "Web pull request 2, Android pull request 3."
+  },
+  {
+   "id": "APP-FST-02",
+   "group": "First use",
+   "text": "After the guide the user connects Aura, chooses habits and sends them, without leaving the flow.",
+   "priority": "Must",
+   "web": "pr",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-APP-01"
+   ],
+   "checks": [],
+   "note": "Web pull request 2, Android pull request 3. Not tried with a real phone and Aura."
+  },
+  {
+   "id": "APP-ACC-01",
+   "group": "Account",
+   "text": "Create an account and sign in with email and password or with Google, and reset the password.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-ACC-02",
+   "group": "Account",
+   "text": "The user can delete the account and its data.",
+   "priority": "Must",
+   "web": "main",
+   "android": "none",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": "Web: the /delete-account page, added 18 Dec. Android has no way to delete the account yet."
+  },
+  {
+   "id": "APP-ACC-03",
+   "group": "Account",
+   "text": "Aura is bound to one account, and another account cannot change its schedule.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-CON-01",
+   "group": "Connection",
+   "text": "Find Aura over Bluetooth, connect, and set its clock.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": "Web needs Chrome or Edge."
+  },
+  {
+   "id": "APP-CON-02",
+   "group": "Connection",
+   "text": "Pair with Aura when the firmware asks for it, without a code, and explain it when the user refuses.",
+   "priority": "Must",
+   "web": "pr",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "NFR-SEC-01"
+   ],
+   "checks": [
+    "Connect a new phone and pair",
+    "The user refuses pairing"
+   ],
+   "note": "The app on main cannot pair, so it cannot change anything on an Aura with the new firmware."
+  },
+  {
+   "id": "APP-CON-03",
+   "group": "Connection",
+   "text": "Try again by itself when Aura is busy for a moment.",
+   "priority": "Must",
+   "web": "pr",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "NFR-CON-01"
+   ],
+   "checks": [
+    "Aura is busy for a moment"
+   ],
+   "note": ""
+  },
+  {
+   "id": "APP-CON-04",
+   "group": "Connection",
+   "text": "Give Aura a name of your own.",
+   "priority": "Could",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-SYN-01",
+   "group": "Sync",
+   "text": "Send the whole schedule to Aura, and say it worked only after Aura has applied it.",
+   "priority": "Must",
+   "web": "pr",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-CON-01"
+   ],
+   "checks": [
+    "Sync habits to a paired Aura",
+    "Aura rejects the JSON",
+    "Bluetooth drops during sync"
+   ],
+   "note": ""
+  },
+  {
+   "id": "APP-SYN-02",
+   "group": "Sync",
+   "text": "Habit names in any language, and names with emoji, reach Aura undamaged.",
+   "priority": "Must",
+   "web": "partial",
+   "android": "partial",
+   "ios": "none",
+   "firmware": [
+    "FR-CON-01"
+   ],
+   "checks": [
+    "Sync a habit name with emoji",
+    "Sync a Telugu habit name"
+   ],
+   "note": "The JSON is cut every 40 characters, which can split an emoji. Telugu names arrive correctly once pull request 2 is in. Android cuts the same way; not run in the simulator."
+  },
+  {
+   "id": "APP-SYN-03",
+   "group": "Sync",
+   "text": "The schedule is saved in the account, so another phone or browser shows the same one.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-HAB-01",
+   "group": "Habits",
+   "text": "Set times, active days and dates for water, stretch, eye rest, walk and meditation.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-HAB-02",
+   "group": "Habits",
+   "text": "Add medicines with their doses, days and dates.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-HAB-03",
+   "group": "Habits",
+   "text": "Add custom habits with your own names.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-HAB-04",
+   "group": "Habits",
+   "text": "Schedule bottle cleaning, healing music and Pomodoro sessions.",
+   "priority": "Should",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-HAB-05",
+   "group": "Habits",
+   "text": "Set a reminder as \"every N minutes from … to …\" and send that rule to Aura.",
+   "priority": "Should",
+   "web": "none",
+   "android": "none",
+   "ios": "none",
+   "firmware": [
+    "FR-REM-01"
+   ],
+   "checks": [],
+   "note": "The new firmware takes an interval of 15 to 720 minutes. The apps send fixed times only."
+  },
+  {
+   "id": "APP-HAB-06",
+   "group": "Habits",
+   "text": "Create and change habits by asking the Aura assistant.",
+   "priority": "Could",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": "On 21 Dec its server answered every request with an error, because it uses an OpenAI model that is no longer offered."
+  },
+  {
+   "id": "APP-REM-01",
+   "group": "Reminders",
+   "text": "Answer a reminder with \"Done\" in the app.",
+   "priority": "Must",
+   "web": "none",
+   "android": "none",
+   "ios": "none",
+   "firmware": [
+    "FR-REM-05"
+   ],
+   "checks": [],
+   "note": "The firmware takes REMINDER:ACK. No app sends it yet."
+  },
+  {
+   "id": "APP-REM-02",
+   "group": "Reminders",
+   "text": "Snooze a reminder from the app.",
+   "priority": "Must",
+   "web": "none",
+   "android": "none",
+   "ios": "none",
+   "firmware": [
+    "FR-REM-05"
+   ],
+   "checks": [],
+   "note": "The firmware takes REMINDER:SNOOZE. No app sends it yet. Snooze minutes are sent for medicines only."
+  },
+  {
+   "id": "APP-REM-03",
+   "group": "Reminders",
+   "text": "Pause reminders for 30, 60 or 120 minutes. Medicines still remind.",
+   "priority": "Must",
+   "web": "none",
+   "android": "none",
+   "ios": "none",
+   "firmware": [
+    "FR-REM-04"
+   ],
+   "checks": [],
+   "note": "The new firmware takes PAUSE. No app sends it yet."
+  },
+  {
+   "id": "APP-REM-04",
+   "group": "Reminders",
+   "text": "Turn Do Not Disturb on and off.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-REM-04"
+   ],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-POM-01",
+   "group": "Pomodoro",
+   "text": "Start and stop a Pomodoro at once from the app.",
+   "priority": "Must",
+   "web": "none",
+   "android": "none",
+   "ios": "none",
+   "firmware": [
+    "FR-POM-03"
+   ],
+   "checks": [],
+   "note": "The new firmware takes POMO:START and POMO:STOP. No app sends them yet."
+  },
+  {
+   "id": "APP-SND-01",
+   "group": "Sound",
+   "text": "Set the volume.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-AUD-03"
+   ],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-SND-02",
+   "group": "Sound",
+   "text": "Set a separate volume for the night.",
+   "priority": "Must",
+   "web": "none",
+   "android": "none",
+   "ios": "none",
+   "firmware": [
+    "FR-AUD-03"
+   ],
+   "checks": [],
+   "note": "The new firmware takes VOLUME:NIGHT and night_volume in the JSON. No app sends either yet."
+  },
+  {
+   "id": "APP-SND-03",
+   "group": "Sound",
+   "text": "Add new sounds to Aura from the phone.",
+   "priority": "Must",
+   "web": "pr",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-AUD-05"
+   ],
+   "checks": [],
+   "note": "Web pull request 2, Android pull request 3."
+  },
+  {
+   "id": "APP-SND-04",
+   "group": "Sound",
+   "text": "See the sounds on Aura, play them and delete them.",
+   "priority": "Should",
+   "web": "none",
+   "android": "none",
+   "ios": "none",
+   "firmware": [
+    "FR-UPL-06"
+   ],
+   "checks": [],
+   "note": "The firmware takes AUDIO:LIST_TRACKS, PLAY and DELETE. No app sends them yet."
+  },
+  {
+   "id": "APP-SND-05",
+   "group": "Sound",
+   "text": "Choose tracks for Pomodoro, meditation and healing from the music library.",
+   "priority": "Should",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": "Needs the address of the published music sheet in the build settings."
+  },
+  {
+   "id": "APP-BOT-01",
+   "group": "Bottle",
+   "text": "Set up the bottle step by step, and say \"Bottle saved\" only when Aura has saved it.",
+   "priority": "Must",
+   "web": "pr",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-APP-02"
+   ],
+   "checks": [],
+   "note": "The app on main starts the setup but does not follow the steps."
+  },
+  {
+   "id": "APP-BOT-02",
+   "group": "Bottle",
+   "text": "Tell the user that a drink counts only when the bottle goes back on Aura.",
+   "priority": "Could",
+   "web": "none",
+   "android": "none",
+   "ios": "none",
+   "firmware": [
+    "FR-HYD-13"
+   ],
+   "checks": [],
+   "note": "A design limit of the firmware that the app should explain."
+  },
+  {
+   "id": "APP-MSG-01",
+   "group": "Messages",
+   "text": "Every message is in plain words. No device codes.",
+   "priority": "Must",
+   "web": "pr",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-APP-02"
+   ],
+   "checks": [
+    "The user refuses pairing",
+    "Aura rejects the JSON",
+    "Bluetooth drops during sync"
+   ],
+   "note": ""
+  },
+  {
+   "id": "APP-MSG-02",
+   "group": "Messages",
+   "text": "Say when Aura needs attention, and what to do.",
+   "priority": "Must",
+   "web": "pr",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-APP-02",
+    "FR-ERR-04"
+   ],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-MSG-03",
+   "group": "Messages",
+   "text": "Mark a problem as seen from the app, so that its badge leaves the home screen.",
+   "priority": "Should",
+   "web": "none",
+   "android": "none",
+   "ios": "none",
+   "firmware": [
+    "FR-ERR-03"
+   ],
+   "checks": [],
+   "note": "The firmware takes ERRORS:ACK. No app sends it yet."
+  },
+  {
+   "id": "APP-STA-01",
+   "group": "Statistics",
+   "text": "Show statistics for the day, week and month from Aura.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-STA-01",
+    "FR-STA-02"
+   ],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-CHA-01",
+   "group": "Challenges",
+   "text": "Make habit challenges with friends, with invitations and a ranking.",
+   "priority": "Should",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-UPD-01",
+   "group": "Wi-Fi and updates",
+   "text": "Give Aura the Wi-Fi name and password.",
+   "priority": "Must",
+   "web": "main",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-CON-04"
+   ],
+   "checks": [],
+   "note": ""
+  },
+  {
+   "id": "APP-UPD-02",
+   "group": "Wi-Fi and updates",
+   "text": "Update the firmware from the app, and show how it went.",
+   "priority": "Must",
+   "web": "partial",
+   "android": "pr",
+   "ios": "none",
+   "firmware": [
+    "FR-OTA-03"
+   ],
+   "checks": [],
+   "note": "Web on main starts the update but does not show its progress."
+  }
+ ]
+}

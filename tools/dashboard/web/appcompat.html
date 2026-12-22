@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · App compatibility</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>Compatibility</h1>
+      <p class="note" id="about" style="max-width:760px;margin-top:6px">Each cell connects that app version to a simulated Aura, as a new phone would, and tries the action. Your board is not used.</p>
+    </div>
+    <div class="row"></div>
+  </div>
+  <p id="message" role="status" aria-live="polite" hidden></p>
+  <section class="card" aria-label="Compatibility">
+    <p id="verdict" aria-live="polite">Trying every combination…</p>
+    <div class="tablewrap"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+    <p class="note">Android and iPhone are not in the simulator yet, because it runs the web app's code. The Android app in pull request 3 has the same pairing and replies as web pull request 2, but this page has not tried it.</p>
+  </section>
+</main>
+
+<script src="/app_common.js"></script>
+<script src="/app_clients.js"></script>
+<script src="/aura_sim.js"></script>
+<script src="/app_checks.js"></script>
+<script>
+"use strict";
+const FIRMWARES = { current: "Firmware on main", spiritual: "New firmware (Frost_Spiritual)" };
+const versions = Object.entries(APP_CLIENTS), combinations = Object.keys(FIRMWARES).flatMap((f) => versions.map(([id]) => [f, id]));
+const above = el("tr"), below = el("tr");
+above.append(el("th"), ...Object.values(FIRMWARES).map((name) => { const th = el("th", name); th.colSpan = versions.length; return th; }));
+below.append(el("th", "Action"), ...combinations.map(([, id]) => el("th", `${APP_CLIENTS[id].label} (${APP_CLIENTS[id].commit})`)));
+$("head").append(above, below);
+
+const outcomes = COMPATIBILITY.map((check) => {
+  const cells = combinations.map(() => el("td", "Trying…", "note"));
+  $("rows").append(tableRow(check.name, ...cells));
+  return Promise.all(combinations.map(async ([firmware, id], i) => {
+    const { pass, detail } = await runCheck(check, APP_CLIENTS[id], firmware);
+    cells[i].className = "";
+    cells[i].replaceChildren(el("b", pass ? "Works" : "Does not work", pass ? "good" : "bad"), el("span", detail, "note"));
+    return pass;
+  }));
+});
+Promise.all(outcomes).then((rows) => {
+  const broken = combinations.filter((_, i) => rows.some((passes) => !passes[i]));
+  $("verdict").replaceChildren(...(broken.length ? broken.map(([f, id]) => el("b", `Do not use "${APP_CLIENTS[id].label}" with "${FIRMWARES[f]}".`, "bad")) : [el("b", "Every app version works with both firmwares.", "good")]));
+});
+</script>
+</body>
+</html>

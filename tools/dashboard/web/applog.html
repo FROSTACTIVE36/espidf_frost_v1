@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · App activity</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>Activity</h1>
+      <p class="note" id="about" style="max-width:760px;margin-top:6px">What changed each week. App changes come from GitHub, firmware and console changes from the branches this PC knows. <span id="readAt"></span></p>
+    </div>
+    <div class="row"><button type="button" id="refresh">Refresh</button></div>
+  </div>
+  <p id="message" role="status" aria-live="polite" hidden></p>
+  <div class="row"><label class="f">Show<select id="who"><option value="">Everyone</option></select></label>
+    <label class="f">In<select id="where"><option value="">App, firmware and console</option><option>App</option><option>Firmware and console</option></select></label></div>
+  <div id="weeks" style="display:grid;gap:18px"></div>
+</main>
+
+<script src="/app_common.js"></script>
+<script src="/app_github.js"></script>
+<script>
+"use strict";
+const WEEKS = 8, FIRST_SHOWN = 8;
+let commits = [];
+/** Monday of the week, as YYYY-MM-DD. */
+function weekOf(iso) { const d = new Date(iso); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toLocaleDateString("en-CA"); }
+
+function render() {
+  const who = $("who").value, where = $("where").value, since = weekOf(Date.now() - (WEEKS - 1) * 7 * 864e5);
+  const shown = commits.filter((c) => (!who || c.by === who) && (!where || c.area === where) && weekOf(c.date) >= since);
+  const weeks = [...new Set(shown.map((c) => weekOf(c.date)))].sort().reverse();
+  $("weeks").replaceChildren(...(weeks.length ? weeks : [null]).map((week) => {
+    const card = el("section", null, "card");
+    if (!week) { card.append(el("p", `No changes in the last ${WEEKS} weeks.`)); return card; }
+    const mine = shown.filter((c) => weekOf(c.date) === week), people = [...new Set(mine.map((c) => c.by))];
+    card.append(el("h2", `Week of ${dayText(week + "T00:00:00")}`), el("p", people.map((p) => { const n = mine.filter((c) => c.by === p).length; return `${p}: ${n} change${n > 1 ? "s" : ""}`; }).join(" · ")));
+    const row = (c) => tableRow(dayText(c.date), c.text, c.by + (c.claude && c.by !== "Claude" ? " with Claude" : ""), c.area === "App" ? `App, ${c.where}` : c.area, c.url ? outsideLink(c.sha.slice(0, 7), c.url) : c.sha.slice(0, 7));
+    const wrap = el("div", null, "tablewrap"), table = el("table"), body = el("tbody");
+    body.append(...mine.slice(0, FIRST_SHOWN).map(row)); table.append(body); wrap.append(table); card.append(wrap);
+    if (mine.length > FIRST_SHOWN) { const more = el("button", `Show ${mine.length - FIRST_SHOWN} more`); more.type = "button"; more.style.justifySelf = "start"; more.onclick = () => { body.append(...mine.slice(FIRST_SHOWN).map(row)); more.remove(); }; card.append(more); }
+    return card;
+  }));
+}
+async function load(again) {
+  $("refresh").disabled = true;
+  const [app, firmware] = await Promise.all([repository(again), getJson("/api/app/firmware_commits").catch((error) => ({ commits: [], error: "Could not read the firmware's changes. " + error.message }))]);
+  $("refresh").disabled = false;
+  message([app.error, firmware.error].filter(Boolean).join(" "), true);
+  $("readAt").textContent = readAtText(app.data);
+  commits = [...(app.data?.commits ?? []).map((c) => ({ ...c, area: "App" })), ...firmware.commits.map((c) => ({ ...c, area: "Firmware and console" }))].sort((a, b) => new Date(b.date) - new Date(a.date));
+  const chosen = $("who").value;
+  $("who").replaceChildren(option("", "Everyone"), ...[...new Set(commits.map((c) => c.by))].sort().map((p) => option(p, p)));
+  $("who").value = chosen; if ($("who").selectedIndex < 0) $("who").value = "";
+  render();
+}
+$("who").onchange = $("where").onchange = render;
+$("refresh").onclick = () => load(true);
+load();
+</script>
+</body>
+</html>

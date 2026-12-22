@@ -6,44 +6,7 @@
 <title>FROST Aura · App simulator</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
-<style>
-  /* Same look as the Reminders page */
-  :root{--blue:#3A9ED7;--blue-deep:#2A80B5;--blue-dark:#1E6FA0;--blue-tint:#EAF5FC;--ink:#12222B;--char:#3A4750;--mut:#5C6A75;--line:#DDE6EC;--bad:#C0392B;--good:#14794F;--navy:#041828;--d:'Syne',sans-serif;--b:'DM Sans',system-ui,sans-serif}
-  *{box-sizing:border-box}
-  [hidden]{display:none!important}
-  body{margin:0;font:14.5px/1.55 var(--b);color:var(--char);background:#F5FAFE}
-  main{max-width:1260px;margin:0 auto;padding:22px 24px 60px;display:grid;gap:18px}
-  h1{font:800 30px/1.1 var(--d);color:var(--ink);margin:0}
-  h2{font:800 17px var(--d);color:var(--ink);margin:0}
-  p{margin:0}
-  .note{font-size:13px;color:var(--mut)}
-  .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
-  .card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;display:grid;gap:12px;min-width:0}
-  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-  label.f{display:grid;gap:4px;font-size:13px;font-weight:700;color:var(--mut)}
-  select,textarea{font:inherit;color:var(--ink);border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;background:#fff;width:100%;min-width:0}
-  textarea{font:12px/1.5 ui-monospace,Consolas,monospace;height:300px;resize:vertical}
-  button{font:700 13px var(--b);padding:9px 16px;border-radius:999px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
-  button:hover{border-color:var(--blue-deep);color:var(--blue-deep)}
-  button.blue{background:var(--blue-dark);border-color:var(--blue-dark);color:#fff}
-  button.blue:hover{background:var(--blue-deep);color:#fff}
-  button:disabled{opacity:.45;cursor:default}
-  :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-  .says{background:var(--navy);color:#fff;border-radius:16px;padding:18px;min-height:92px}
-  .says small{display:block;color:#9cc7de;margin-bottom:4px}
-  .says b{font-size:17px;font-weight:500;overflow-wrap:anywhere}
-  .says.bad b{color:#FFB4A8}.says.good b{color:#8FE3C0}
-  .log{margin:0;background:var(--navy);color:#cfe3ee;font:12px/1.6 ui-monospace,Consolas,monospace;padding:12px;border-radius:14px;height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-  .log .app{color:#8ed0f5}.log .aura{color:#8FE3C0}
-  .bad{color:var(--bad)}.good{color:var(--good)}
-  .tablewrap{overflow-x:auto}
-  table{border-collapse:collapse;width:100%;min-width:720px;font-size:13.5px}
-  th,td{text-align:left;vertical-align:top;padding:10px;border-top:1px solid var(--line)}
-  th{font-size:12.5px;color:var(--mut)}
-  td b{display:block}
-  @media (max-width:900px){.cols{grid-template-columns:1fr}main{padding:16px 14px 40px}}
-</style>
+<link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <main>
@@ -110,17 +73,17 @@
   </section>
 </main>
 
+<script src="/app_common.js"></script>
+<script src="/app_json.js"></script>
 <script src="/app_clients.js"></script>
 <script src="/aura_sim.js"></script>
 <script src="/app_checks.js"></script>
 <script>
 "use strict";
 const TOKEN = "__FROST_TOKEN__";
-const $ = (id) => document.getElementById(id);
 const FAULTS = { refusePairing: { refusePairing: true }, busy: { busy: 2 }, rejectJson: { rejectJson: true }, dropAfterChunks: { dropAfterChunks: 5 } };
 let app = null, client = null, link = null, busy = false, syncArmed = false;
 
-function el(tag, text, className) { const n = document.createElement(tag); if (text != null) n.textContent = text; if (className) n.className = className; return n; }
 function says(text, kind) { $("says").className = "says" + (kind ? " " + kind : ""); $("says").querySelector("b").textContent = text; }
 function log(who, text) {
   const box = $("log"), atEnd = box.scrollTop + box.clientHeight > box.scrollHeight - 30;
@@ -128,13 +91,6 @@ function log(who, text) {
   while (box.childNodes.length > 1000) box.firstChild.remove();
   if (atEnd) box.scrollTop = box.scrollHeight;
 }
-async function post(name, body) {
-  const r = await fetch("/api/act/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Frost-Token": TOKEN }, body: JSON.stringify(body || {}) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.ok === false) throw new Error(j.output || j.error || "The console did not answer");
-  return j;
-}
-
 // ---- the real board, through the console
 function boardLink(mode) {
   return {
@@ -215,14 +171,10 @@ function checkJson() {
   const bad = (text) => { box.className = "bad"; box.textContent = text; return false; };
   let config;
   try { config = JSON.parse($("json").value); } catch (error) { return bad("Not valid JSON: " + error.message); }
-  if (!config || typeof config !== "object" || !config.reminders) return bad("This is not a FROST configuration: it has no reminders section.");
-  if (config._meta?.schema_ver !== 6) return bad("Aura expects _meta.schema_ver 6.");
-  const size = new TextEncoder().encode(JSON.stringify(config)).length;
-  if (size > SimulatedAura.MAX_JSON) return bad(`${size} bytes. Aura takes at most ${SimulatedAura.MAX_JSON}.`);
-  const today = new Date().toLocaleDateString("en-CA");
-  const ended = Object.entries(config.reminders).filter(([, r]) => r?.enabled && r.end_date && r.end_date < today).map(([k]) => k);
-  box.className = ended.length ? "bad" : "good";
-  box.textContent = `${size} of ${SimulatedAura.MAX_JSON} bytes.` + (ended.length ? ` Already ended, so Aura will not show: ${ended.join(", ")}.` : "");
+  const { errors, warnings, bytes } = checkConfig(config);
+  if (errors.length) return bad(errors.join(" "));
+  box.className = warnings.length ? "bad" : "good";
+  box.textContent = [`${bytes} of ${MAX_JSON} bytes.`, ...warnings].join(" ");
   return true;
 }
 function setJson(config) { $("json").value = JSON.stringify(config, null, 2); $("arrived").textContent = ""; syncArmed = false; update(); }
@@ -265,7 +217,9 @@ $("runChecks").onclick = async () => {
 for (const [id, v] of Object.entries(APP_CLIENTS)) $("version").append(Object.assign(el("option", `${v.label} (${v.commit})`), { value: id }));
 buildChecks();
 setJson(sampleConfig());
-fetch("/api/config", { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j.config) setJson(j.config); }).catch(() => {});
+const showHandedOver = () => { const config = takeHandedOver(); if (config) setJson(config); return !!config; };
+addEventListener("storage", showHandedOver);   // "Open in the simulator" on the JSON files tab
+if (!showHandedOver()) fetch("/api/config", { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j.config) setJson(j.config); }).catch(() => {});
 </script>
 </body>
 </html>

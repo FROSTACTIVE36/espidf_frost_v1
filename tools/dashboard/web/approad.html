@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · App roadmap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>App roadmap</h1>
+      <p class="note" id="about" style="max-width:760px;margin-top:6px"></p>
+    </div>
+    <div class="row"><button class="blue" type="button" id="add">Add a milestone</button></div>
+  </div>
+  <p id="message" role="status" aria-live="polite" hidden></p>
+  <div class="three" id="stages"></div>
+  <section class="card" id="doneCard" aria-label="Done milestones" hidden><h2>Done</h2><div id="done"></div></section>
+</main>
+
+<script>const TOKEN = "__FROST_TOKEN__";</script>
+<script src="/app_common.js"></script>
+<script src="/app_items.js"></script>
+<script>
+"use strict";
+let requirements = [];
+const editor = itemEditor({ list: "roadmap", name: "milestone", onSaved: load, fields: [
+  { key: "text", label: "Milestone", type: "text", max: 200, required: true },
+  { key: "stage", label: "When", type: "select", options: ["Now", "Next", "Later", "Done"], initial: "Later" },
+  { key: "date", label: "Target date", type: "date" },
+  { key: "app", label: "App", type: "select", options: ["Web", "Android", "iPhone", "Web and Android", "All"], initial: "All" },
+  { key: "note", label: "What it takes", type: "long", max: 2000 },
+  { key: "requirements", label: "Requirements in it, by id, with commas between them", type: "long", value: (m) => (m.requirements || []).join(", ") },
+] });
+
+function card(m) {
+  const box = el("section", null, "card"), head = el("div", null, "row"), late = m.stage !== "Done" && m.date && m.date < new Date().toLocaleDateString("en-CA");
+  head.append(el("span", m.app, "tag"), el("span", m.date ? (late ? "Late, was due " : "Due ") + dayText(m.date + "T00:00:00") : "No date yet", late ? "bad" : "note"));
+  box.append(head, el("h2", m.text));
+  if (m.note) box.append(el("p", m.note));
+  const parts = requirements.filter((r) => m.requirements.includes(r.id));
+  if (parts.length) {
+    const platforms = PLATFORMS_OF[m.app], counts = countStatuses(parts, platforms), total = parts.length * platforms.length;
+    const details = el("details"), ul = el("ul", null, "plain");
+    ul.append(...parts.map((r) => el("li", `${r.text} (${platforms.map((p) => `${PLATFORMS[p]}: ${STATUSES[r[p]].toLowerCase()}`).join(", ")})`)));
+    details.append(el("summary", `${parts.length} requirements, ${Math.round((100 * ((counts.main || 0) + (counts.checked || 0))) / total)}% on main`), ul);
+    box.append(...statusBar(counts), details);
+  }
+  const buttons = el("div", null, "row"); buttons.append(editor.button(m)); box.append(buttons);
+  return box;
+}
+async function load() {
+  const [data, list] = await Promise.all([getJson("/api/app/roadmap"), getJson("/api/app/requirements")]);
+  requirements = list.items;
+  $("about").textContent = data.about;
+  const at = (stage) => data.items.filter((m) => m.stage === stage).sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+  $("stages").replaceChildren(...["Now", "Next", "Later"].map((stage) => {
+    const column = el("div"), cards = at(stage);
+    column.style.cssText = "display:grid;gap:14px";
+    column.append(el("h2", stage), ...(cards.length ? cards.map(card) : [el("p", "Nothing here.", "note")]));
+    return column;
+  }));
+  $("doneCard").hidden = !at("Done").length; $("done").replaceChildren(...at("Done").map(card));
+}
+$("add").onclick = () => editor.open();
+load().catch((error) => message(error.message, true));
+</script>
+</body>
+</html>

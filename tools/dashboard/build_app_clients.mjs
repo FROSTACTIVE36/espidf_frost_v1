@@ -38,7 +38,7 @@ for (const { id, label, ref, entry } of VERSIONS) {
     });
     const [commit, date] = git('log', '-1', '--format=%h %cs', ref).trim().split(' ');
     // The clock is passed in, so that checks can run faster than real time without changing the app's code.
-    out.push(`window.APP_CLIENTS[${JSON.stringify(id)}] = { label: ${JSON.stringify(label)}, commit: ${JSON.stringify(commit)}, date: ${JSON.stringify(date)},`
+    out.push(`window.APP_CLIENTS[${JSON.stringify(id)}] = { label: ${JSON.stringify(label)}, commit: ${JSON.stringify(commit)}, date: ${JSON.stringify(date)}, branch: ${JSON.stringify(ref.replace('origin/', ''))},`
       + ` create(setTimeout, Date) {\n${outputFiles[0].text}return app; } };`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
