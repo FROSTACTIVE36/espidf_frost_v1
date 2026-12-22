@@ -13,7 +13,7 @@
   <div class="row" style="justify-content:space-between">
     <div>
       <h1>App versions</h1>
-      <p class="note" id="about" style="max-width:760px;margin-top:6px">Read from <a href="https://github.com/frost-active/Frost-Web-App-new-Design-" target="_blank" rel="noopener">Varun's repository on GitHub</a>. <span id="readAt"></span></p>
+      <p class="note" id="about" style="max-width:760px;margin-top:6px">Read from <a href="https://github.com/frost-active/Frost-Web-App-new-Design-" target="_blank" rel="noopener">the web app's repository</a><span id="androidRepo"></span> on GitHub. <span id="readAt"></span></p>
     </div>
     <div class="row"><button type="button" id="refresh">Refresh</button></div>
   </div>
@@ -24,7 +24,7 @@
   </section>
   <section class="card" aria-label="Latest changes">
     <h2>Latest changes on main</h2>
-    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Change</th><th>By</th><th>Commit</th></tr></thead><tbody id="commits"></tbody></table></div>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>App</th><th>Change</th><th>By</th><th>Commit</th></tr></thead><tbody id="commits"></tbody></table></div>
   </section>
 </main>
 
@@ -40,13 +40,15 @@ async function load(again) {
   message(error ?? "", true);
   $("readAt").textContent = readAtText(data);
   if (!data) return;
+  if (data.androidUrl) $("androidRepo").replaceChildren(" and ", outsideLink("the Android app's repository", data.androidUrl));
   const order = Object.values(PLATFORMS);
-  $("versions").replaceChildren(...data.versions.sort((a, b) => order.indexOf(a.app) - order.indexOf(b.app)).map((v) => {
+  $("versions").replaceChildren(...data.versions.sort((a, b) => order.indexOf(a.app) - order.indexOf(b.app) || !!b.own - !!a.own).map((v) => {
     const name = el("td"), copy = simulatorCopy(v);
     name.append(outsideLink(v.name, v.url), el("div", [v.version && `version ${v.version}`, v.sha.slice(0, 7)].filter(Boolean).join(" · "), "note"));
     return tableRow(v.app, name, v.state, dayText(v.date), el("span", copy.text, { same: "good", older: "bad", no: "note" }[copy.state]));
   }));
-  $("commits").replaceChildren(...data.commits.filter((c) => c.where === "main").slice(0, 10).map((c) => tableRow(dayText(c.date), c.text, c.by, outsideLink(c.sha.slice(0, 7), c.url))));
+  const latest = Object.entries({ main: "Web", "Android main": "Android" }).flatMap(([where, app]) => data.commits.filter((c) => c.where === where).slice(0, 10).map((c) => ({ ...c, app })));
+  $("commits").replaceChildren(...latest.sort((a, b) => new Date(b.date) - new Date(a.date)).map((c) => tableRow(dayText(c.date), c.app, c.text, c.by, outsideLink(c.sha.slice(0, 7), c.url))));
 }
 $("refresh").onclick = () => load(true);
 load();

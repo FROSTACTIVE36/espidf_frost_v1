@@ -2,6 +2,8 @@
 
 Each list comes with the repository as app_<list>.json. Changes made in the console go to app_<list>_changes.json,
 so that pulling a newer list never conflicts with them. Commit those files to share the changes.
+app_private.json holds what is known from the private Android repository. This repository is public, so that file is
+not in git. It has { android_repo, compatibility, <list>: { about, items } }, and its items change or add to a list.
 JSON files are kept in out/app_json, which is not in git.
 """
 import datetime
@@ -14,6 +16,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 JSON_DIR = os.path.join(HERE, "out", "app_json")
+PRIVATE = os.path.join(HERE, "app_private.json")
+ANDROID_DIR = os.path.join(HERE, "out", "app_android.git")
+ANDROID_KEEP_S = 10 * 60
 
 APPS = ("Web", "Android", "iPhone", "Web and Android", "All")
 STATUSES = ("none", "partial", "pr", "main", "checked")
@@ -42,6 +47,8 @@ LISTS = {
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}")
 WINDOWS_DEVICE = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.IGNORECASE)
 _lock = threading.Lock()
+_android_lock = threading.Lock()
+_android = {"repo": None, "at": 0.0, "data": None}
 
 
 def _write_json(path, data):
@@ -52,9 +59,27 @@ def _write_json(path, data):
     os.replace(tmp, path)
 
 
+def _private():
+    try:
+        with open(PRIVATE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        return {}
+
+
 def _shipped(name):
+    """The list that comes with the console, with the private additions."""
     with open(os.path.join(HERE, f"app_{name}.json"), encoding="utf-8") as fh:
-        return json.load(fh)
+        data = json.load(fh)
+    extra = _private().get(name, {})
+    data["about"] = extra.get("about", data["about"])
+    known = {item["id"]: item for item in data["items"]}
+    for item in extra.get("items", []):
+        if item["id"] in known:
+            known[item["id"]].update(item)
+        else:
+            data["items"].append({"note": "", **LISTS[name]["defaults"], **item})
+    return data
 
 
 def _changes_path(name):
@@ -144,11 +169,10 @@ def item_reset(name, item_id):
     return {"ok": True, "output": "Changes removed"}
 
 
-def firmware_commits(root, weeks=8):
-    """Commits on every branch this checkout knows, newest first, for the Activity tab."""
-    out = subprocess.run(["git", "log", "--branches", "--remotes", "--no-merges", f"--since={weeks}.weeks",
+def _commits(folder, *which):
+    out = subprocess.run(["git", "log", *which, "--no-merges",
                           "--format=%H%x1f%aI%x1f%an%x1f%s%x1f%(trailers:key=Co-Authored-By,valueonly,separator=%x2C)%x1e"],
-                         cwd=root, capture_output=True, encoding="utf-8", errors="replace", timeout=30)
+                         cwd=folder, capture_output=True, encoding="utf-8", errors="replace", timeout=30)
     if out.returncode:
         raise RuntimeError(out.stderr.strip() or "git log failed")
     commits = []
@@ -157,7 +181,56 @@ def firmware_commits(root, weeks=8):
         if len(parts) == 5:
             sha, date, by, text, helpers = parts
             commits.append({"sha": sha, "date": date, "by": by, "text": text, "claude": by == "Claude" or "claude" in helpers.lower()})
-    return {"commits": commits}
+    return commits
+
+
+def firmware_commits(root, weeks=8):
+    """Commits on every branch this checkout knows, newest first, for the Activity tab."""
+    return {"commits": _commits(root, "--branches", "--remotes", f"--since={weeks}.weeks")}
+
+
+def compatibility():
+    """Results of app versions that the simulator cannot run, written down by hand: { about, rows } or nothing."""
+    return _private().get("compatibility", {})
+
+
+def _android_git(*args, timeout=60):
+    # Git may use a sign-in saved on this PC, but must never stop to ask for one.
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    try:
+        out = subprocess.run(["git", *args], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("GitHub did not answer in time") from None
+    if out.returncode:
+        raise RuntimeError((out.stderr.strip().splitlines() or ["git failed"])[-1])
+    return out.stdout
+
+
+def _read_android(repo):
+    url = f"https://github.com/{repo}"
+    _android_git("init", "--quiet", "--bare", ANDROID_DIR)   # changes nothing when it is there already
+    _android_git("--git-dir", ANDROID_DIR, "fetch", "--quiet", "--prune", url, "+refs/heads/*:refs/heads/*", timeout=120)
+    main = _android_git("--git-dir", ANDROID_DIR, "rev-parse", "refs/heads/main").strip()
+    build = _android_git("--git-dir", ANDROID_DIR, "show", f"{main}:app/build.gradle.kts")
+    number = re.search(r'versionName\s*=\s*"([^"]+)"', build)
+    commits = [{**c, "url": f"{url}/commit/{c['sha']}", "where": "Android main"} for c in _commits(ANDROID_DIR, "main")]
+    return {"repo": repo, "url": url, "commits": commits, "sha": main, "version": number and number.group(1)}
+
+
+def android(again=False):
+    """The Android app's private repository, read with this PC's own Git sign-in: { repo } and either { commits, … } or { error }."""
+    repo = _private().get("android_repo")
+    if not repo:
+        return {"repo": None}
+    if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", repo):
+        raise ValueError("android_repo in app_private.json must be owner/name")
+    with _android_lock:
+        if again or _android["repo"] != repo or time.time() - _android["at"] > ANDROID_KEEP_S:
+            try:
+                _android.update(repo=repo, data=_read_android(repo), at=time.time())
+            except (OSError, RuntimeError) as exc:
+                return {"repo": repo, "url": f"https://github.com/{repo}", "error": str(exc)}
+        return _android["data"]
 
 
 def _json_path(name):

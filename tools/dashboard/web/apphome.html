@@ -56,7 +56,7 @@ async function load(again) {
     message(error ?? "", true);
     $("readAt").textContent = readAtText(data);
     const pulls = (data?.versions ?? []).filter((v) => v.number);
-    $("pulls").replaceChildren(...(pulls.length ? pulls.map((v) => item(outsideLink(v.name, v.url), v.draft ? " (draft)" : "")) : [item(data ? "None." : "Unknown while GitHub cannot be read.")]));
+    $("pulls").replaceChildren(...(pulls.length ? pulls.map((v) => item(outsideLink(v.name, v.url), v.draft ? " (draft)" : v.earlier ? " (earlier Android app)" : "")) : [item(data ? "None." : "Unknown while GitHub cannot be read.")]));
 
     const lines = Object.entries(APP_CLIENTS).map(([id, version]) => {
       const passed = CHECKS.filter((c) => results[c.name][id].pass).length;

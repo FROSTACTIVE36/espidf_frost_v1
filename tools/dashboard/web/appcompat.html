@@ -21,7 +21,12 @@
   <section class="card" aria-label="Compatibility">
     <p id="verdict" aria-live="polite">Trying every combination…</p>
     <div class="tablewrap"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
-    <p class="note">Android and iPhone are not in the simulator yet, because it runs the web app's code. The Android app in pull request 3 has the same pairing and replies as web pull request 2, but this page has not tried it.</p>
+    <p class="note">Android and iPhone are not in the simulator yet, because it runs the web app's code.</p>
+  </section>
+  <section class="card" aria-label="Android app" id="recorded" hidden>
+    <h2>Android app</h2>
+    <p class="note" id="recordedAbout"></p>
+    <div class="tablewrap"><table><thead><tr><th>Action</th><th>Firmware on main</th><th>New firmware (Frost_Spiritual)</th></tr></thead><tbody id="recordedRows"></tbody></table></div>
   </section>
 </main>
 
@@ -32,6 +37,7 @@
 <script>
 "use strict";
 const FIRMWARES = { current: "Firmware on main", spiritual: "New firmware (Frost_Spiritual)" };
+const outcome = ({ pass, detail }) => [el("b", pass ? "Works" : "Does not work", pass ? "good" : "bad"), el("span", detail, "note")];
 const versions = Object.entries(APP_CLIENTS), combinations = Object.keys(FIRMWARES).flatMap((f) => versions.map(([id]) => [f, id]));
 const above = el("tr"), below = el("tr");
 above.append(el("th"), ...Object.values(FIRMWARES).map((name) => { const th = el("th", name); th.colSpan = versions.length; return th; }));
@@ -42,16 +48,22 @@ const outcomes = COMPATIBILITY.map((check) => {
   const cells = combinations.map(() => el("td", "Trying…", "note"));
   $("rows").append(tableRow(check.name, ...cells));
   return Promise.all(combinations.map(async ([firmware, id], i) => {
-    const { pass, detail } = await runCheck(check, APP_CLIENTS[id], firmware);
+    const result = await runCheck(check, APP_CLIENTS[id], firmware);
     cells[i].className = "";
-    cells[i].replaceChildren(el("b", pass ? "Works" : "Does not work", pass ? "good" : "bad"), el("span", detail, "note"));
-    return pass;
+    cells[i].replaceChildren(...outcome(result));
+    return result.pass;
   }));
 });
 Promise.all(outcomes).then((rows) => {
   const broken = combinations.filter((_, i) => rows.some((passes) => !passes[i]));
   $("verdict").replaceChildren(...(broken.length ? broken.map(([f, id]) => el("b", `Do not use "${APP_CLIENTS[id].label}" with "${FIRMWARES[f]}".`, "bad")) : [el("b", "Every app version works with both firmwares.", "good")]));
 });
+// Results written down by hand, for an app that the simulator cannot run.
+getJson("/api/app/compatibility").then(({ about, rows }) => {
+  if (!rows) return;
+  $("recorded").hidden = false; $("recordedAbout").textContent = about;
+  $("recordedRows").replaceChildren(...rows.map((r) => tableRow(r.action, ...Object.keys(FIRMWARES).map((f) => { const cell = el("td"); cell.append(...outcome(r[f])); return cell; }))));
+}).catch((error) => message(error.message, true));
 </script>
 </body>
 </html>

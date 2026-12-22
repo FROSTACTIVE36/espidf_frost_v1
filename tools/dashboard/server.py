@@ -806,6 +806,10 @@ def make_handler(board):
                     return self.send(200, app_data.items(u.path[9:]))
                 if u.path == "/api/app/firmware_commits":
                     return self.send(200, app_data.firmware_commits(ROOT))
+                if u.path == "/api/app/android":
+                    return self.send(200, app_data.android(again="again" in parse_qs(u.query)))
+                if u.path == "/api/app/compatibility":
+                    return self.send(200, app_data.compatibility())
                 if u.path == "/api/app/json":
                     return self.send(200, app_data.json_files())
                 if u.path == "/voices":
