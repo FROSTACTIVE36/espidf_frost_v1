@@ -22,6 +22,10 @@ CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=6144
 
 # OTA
 CONFIG_ESP_HTTPS_OTA_ENABLE_PARTIAL_DOWNLOAD=y
+# FR-OTA-03: the bootloader boots the previous image if a new one does not
+# confirm itself (ota_manager_health_tick). Needs a USB flash once so the
+# board gets the new bootloader; OTA alone does not update the bootloader.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # FreeRTOS diagnostics
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y

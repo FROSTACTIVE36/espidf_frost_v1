@@ -2246,6 +2246,16 @@ extern "C" void app_main()
             time(nullptr);
 
         const uint64_t check_ms = application_millis();
+        /*
+         * FR-OTA-03 health check: the loop is running, the display works and
+         * no software crash was seen. Hardware faults do not undo an update.
+         */
+        ota_manager_health_tick(
+            check_ms,
+            !errors_is_active(err::DISPLAY_FAIL) &&
+            !errors_is_active(err::CRASH_LOOP) &&
+            !errors_is_active(err::LOW_MEMORY)
+        );
         if (bluetooth_take_service_bypass_off_request())
         {
             service_bypass_until_ms = 0;

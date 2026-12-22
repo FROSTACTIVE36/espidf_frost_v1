@@ -53,6 +53,27 @@ std::atomic_bool cancel_requested{false};
 char status_text[128] = "OTA:READY";
 portMUX_TYPE status_lock = portMUX_INITIALIZER_UNLOCKED;
 
+/* FR-OTA-03 trial boot of a new image. */
+constexpr uint64_t HEALTH_CONFIRM_MS = 60000;
+bool pending_verify = false;
+uint64_t healthy_since_ms = 0;
+
+/*
+ * FR-OTA-03: raise the catalogue code for an OTA failure status.
+ * E42 = Wi-Fi join, E43 = update server, E27 = update failed.
+ */
+void raise_error_for_status(const char* text)
+{
+    static constexpr char PREFIX[] = "OTA:ERROR:";
+    if (text == nullptr || std::strncmp(text, PREFIX, sizeof(PREFIX) - 1) != 0) return;
+    const char* why = text + sizeof(PREFIX) - 1;
+    auto is = [why](const char* p) { return std::strcmp(why, p) == 0; };
+    if (is("WIFI") || is("NO_WIFI_CREDENTIALS") || is("NO_IP")) errors_raise(err::WIFI_JOIN, why);
+    else if (is("VERSION_JSON") || is("SERVER")) errors_raise(err::OTA_SERVER, why);
+    else if (is("AUDIO_UPLOAD_BUSY") || is("RECEIVE")) return;   // busy; RECEIVE already raised E27
+    else errors_raise(err::OTA_FAILED, why);
+}
+
 void set_status(const char* text)
 {
     taskENTER_CRITICAL(&status_lock);
@@ -60,6 +81,7 @@ void set_status(const char* text)
     status_text[sizeof(status_text) - 1] = '\0';
     taskEXIT_CRITICAL(&status_lock);
     ESP_LOGI(TAG, "%s", status_text);
+    raise_error_for_status(text);
 }
 
 struct HttpBuffer
@@ -793,11 +815,19 @@ esp_err_t ota_manager_init()
         return ESP_OK;
     }
 
+    /*
+     * FR-OTA-03: a new image boots as PENDING_VERIFY. It is not marked valid
+     * here any more: ota_manager_health_tick() confirms it once the main loop
+     * has run healthily, otherwise the bootloader rolls back on the next reset.
+     */
     const esp_partition_t* running = esp_ota_get_running_partition();
     esp_ota_img_states_t state;
-    if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY)
+    pending_verify = esp_ota_get_state_partition(running, &state) == ESP_OK &&
+                     state == ESP_OTA_IMG_PENDING_VERIFY;
+    if (pending_verify)
     {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_ota_mark_app_valid_cancel_rollback());
+        ESP_LOGW(TAG, "New firmware on trial: confirming after %u s of healthy running",
+                 static_cast<unsigned>(HEALTH_CONFIRM_MS / 1000));
     }
 
     request_queue = xQueueCreate(4, sizeof(Request));
@@ -880,4 +910,25 @@ void ota_manager_get_status(char* output, std::size_t output_size)
     std::strncpy(output, status_text, output_size - 1);
     output[output_size - 1] = '\0';
     taskEXIT_CRITICAL(&status_lock);
+}
+
+void ota_manager_health_tick(uint64_t now_ms, bool healthy)
+{
+    if (!pending_verify) return;
+    if (!healthy)
+    {
+        healthy_since_ms = 0;
+        return;
+    }
+    if (healthy_since_ms == 0) healthy_since_ms = now_ms == 0 ? 1 : now_ms;
+    if (now_ms - healthy_since_ms < HEALTH_CONFIRM_MS) return;
+
+    pending_verify = false;
+    const esp_err_t result = esp_ota_mark_app_valid_cancel_rollback();
+    ESP_LOGI(TAG, "Health check passed: new firmware confirmed (%s)", esp_err_to_name(result));
+}
+
+bool ota_manager_on_trial()
+{
+    return pending_verify;
 }

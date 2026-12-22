@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include <cstddef>
 #include "esp_err.h"
 
@@ -14,4 +16,12 @@ bool ota_manager_request_start();
 bool ota_manager_request_receive();
 bool ota_manager_request_cancel();
 bool ota_manager_is_busy();
+
+/*
+ * FR-OTA-03: call every main-loop pass. A freshly updated image is confirmed
+ * (rollback cancelled) after 60 s of continuous healthy running; if it crashes
+ * or resets before that, the bootloader boots the previous image and E28 shows.
+ */
+void ota_manager_health_tick(uint64_t now_ms, bool healthy);
+bool ota_manager_on_trial();
 void ota_manager_get_status(char* output, std::size_t output_size);
