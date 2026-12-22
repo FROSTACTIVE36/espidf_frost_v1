@@ -509,15 +509,15 @@ def act(name, body, board):
     if name == "anim_list":
         board.send_line("FROST ANIM LIST")
         return {"ok": True, "output": "Asked the board what it has loaded"}
-    if name == "app_open":
+    if name == "board_app_open":
         return {"ok": True, "name": board.applink.open(body.get("mode"))}
-    if name == "app_close":
+    if name == "board_app_close":
         board.applink.close()
         return {"ok": True}
-    if name == "app_write":
+    if name == "board_app_write":
         board.applink.write(body.get("text"))
         return {"ok": True}
-    if name == "app_read":
+    if name == "board_app_read":
         return {"ok": True, "text": board.applink.read()}
     if name == "fetch":
         out, err, rc = git("fetch", "--prune", "origin", timeout=120)
@@ -922,7 +922,7 @@ def make_handler(board):
                     return self.send(404, {"error": "not found"})
                 name = u.path.rsplit("/", 1)[1]
                 result = act(name, body, board)
-                if not name.startswith(("anim_", "app_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_", "tune_", "sysmon_", "aqua_")):  # board-only actions: skip the slow git refresh
+                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_", "tune_", "sysmon_", "aqua_")):  # board-only actions: skip the slow git refresh
                     _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
                 return self.send(200, result)
             except Exception as exc:

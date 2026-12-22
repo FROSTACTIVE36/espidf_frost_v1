@@ -139,10 +139,10 @@ async function post(name, body) {
 function boardLink(mode) {
   return {
     name: "Aura", connected: true,
-    async open() { this.name = (await post("app_open", { mode })).name; },
-    close() { post("app_close").catch(() => {}); },
-    write: (bytes) => post("app_write", { text: new TextDecoder().decode(bytes) }),
-    read: async () => (await post("app_read")).text,
+    async open() { this.name = (await post("board_app_open", { mode })).name; },
+    close() { post("board_app_close").catch(() => {}); },
+    write: (bytes) => post("board_app_write", { text: new TextDecoder().decode(bytes) }),
+    read: async () => (await post("board_app_read")).text,
   };
 }
 
