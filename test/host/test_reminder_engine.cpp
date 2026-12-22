@@ -254,6 +254,66 @@ static void test_next_reminder_finds_upcoming()
     TEST_ASSERT_EQUAL(fake::make_time(2026, 12, 21, 16, 0), next.due);
 }
 
+static void test_missed_minute_caught_up_within_30_min()
+{
+    reminder_engine_set_config(ReminderType::HYDRATION, standard(9, 0));
+    tick_at(9, 20);   // the 09:00 minute was never seen (reboot, stall)
+    TEST_ASSERT_TRUE(reminder_engine_has_active_reminder());
+    TEST_ASSERT_EQUAL(9 * 60, reminder_engine_get_active_reminder()->sched_minute);
+}
+
+static void test_missed_minute_not_caught_up_after_30_min()
+{
+    reminder_engine_set_config(ReminderType::HYDRATION, standard(9, 0));
+    tick_at(9, 31);
+    TEST_ASSERT_FALSE(reminder_engine_has_active_reminder());
+}
+
+static void test_fired_time_survives_reboot()
+{
+    reminder_engine_set_config(ReminderType::HYDRATION, standard(9, 0));
+    tick_at(9, 0);
+    reminder_engine_acknowledge_active();
+
+    // Reboot: engine state is lost, NVS is kept; the saved config is applied again.
+    reminder_engine_init();
+    reminder_engine_set_config(ReminderType::HYDRATION, standard(9, 0));
+    tick_at(9, 5);
+    TEST_ASSERT_FALSE(reminder_engine_has_active_reminder());
+    TEST_ASSERT_EQUAL(1, triggers);
+}
+
+static void test_config_push_does_not_refire()
+{
+    reminder_engine_set_config(ReminderType::STRETCH, standard(12, 0));
+    tick_at(12, 0);
+    reminder_engine_acknowledge_active();
+    reminder_engine_set_config(ReminderType::STRETCH, standard(12, 0));
+    tick_at(12, 2);
+    TEST_ASSERT_FALSE(reminder_engine_has_active_reminder());
+}
+
+static void test_new_day_fires_again()
+{
+    reminder_engine_set_config(ReminderType::HYDRATION, standard(9, 0));
+    tick_at(9, 0);
+    reminder_engine_acknowledge_active();
+    fake::set_wall_time(fake::make_time(2026, 12, 22, 9, 0));
+    reminder_engine_update(fake::wall_time());
+    TEST_ASSERT_TRUE(reminder_engine_has_active_reminder());
+}
+
+static void test_two_missed_times_both_queued()
+{
+    ReminderConfig c = standard(9, 0);
+    c.absolute_times[1] = {9, 10};
+    c.absolute_time_count = 2;
+    reminder_engine_set_config(ReminderType::EYE, c);
+    tick_at(9, 15);
+    TEST_ASSERT_TRUE(reminder_engine_has_active_reminder());
+    TEST_ASSERT_EQUAL(1, reminder_engine_get_queue_count());
+}
+
 int main()
 {
     setenv("TZ", "UTC0", 1);
@@ -272,5 +332,11 @@ int main()
     RUN_TEST(test_hold_queues_until_released);
     RUN_TEST(test_ack_shows_queued_reminders_as_previews);
     RUN_TEST(test_next_reminder_finds_upcoming);
+    RUN_TEST(test_missed_minute_caught_up_within_30_min);
+    RUN_TEST(test_missed_minute_not_caught_up_after_30_min);
+    RUN_TEST(test_fired_time_survives_reboot);
+    RUN_TEST(test_config_push_does_not_refire);
+    RUN_TEST(test_new_day_fires_again);
+    RUN_TEST(test_two_missed_times_both_queued);
     return UNITY_END();
 }

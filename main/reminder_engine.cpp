@@ -17,39 +17,10 @@ static constexpr std::size_t STANDARD_REMINDER_COUNT = 4;
 static constexpr std::size_t REMINDER_QUEUE_SIZE = 16;
 static constexpr uint32_t ACK_QUEUE_PREVIEW_MS = 5000;
 
-struct StandardReminderRuntime
-{
-    int last_absolute_year = -1;
-    int last_absolute_year_day = -1;
-    int last_absolute_minute = -1;
-};
 
-struct MeditationRuntime
-{
-    int last_trigger_year = -1;
-    int last_trigger_year_day = -1;
-    int last_trigger_minute = -1;
-};
 
-struct MedicationDoseRuntime
-{
-    int last_trigger_year = -1;
-    int last_trigger_year_day = -1;
-    int last_trigger_minute = -1;
-};
 
-struct BottleCleanRuntime
-{
-    int last_trigger_year = -1;
-    int last_trigger_year_day = -1;
-};
 
-struct CustomEventRuntime
-{
-    int last_trigger_year = -1;
-    int last_trigger_year_day = -1;
-    int last_trigger_minute = -1;
-};
 
 struct QueuedReminder
 {
@@ -79,38 +50,100 @@ static std::array<
     STANDARD_REMINDER_COUNT
 > standard_configs;
 
-static std::array<
-    StandardReminderRuntime,
-    STANDARD_REMINDER_COUNT
-> standard_runtime;
 
 static MeditationConfig meditation_config;
-static MeditationRuntime meditation_runtime;
 
 static MedicationConfig medication_config;
 
-static MedicationDoseRuntime
-medication_runtime[MAX_MEDICINES][MAX_DOSES_PER_MEDICINE];
 
 static CustomReminderConfig custom_config;
 
 static BottleCleanConfig bottle_clean_config;
-static BottleCleanRuntime bottle_clean_runtime;
 
-static CustomEventRuntime
-custom_runtime[MAX_CUSTOM_EVENTS];
 
 static SadhanaConfig sadhana_config;
 
-struct SadhanaRuntime
-{
-    int last_trigger_year = -1;
-    int last_trigger_year_day = -1;
-};
 
-static SadhanaRuntime sadhana_runtime[MAX_SADHANAS];
 
 static ActiveReminder active_reminder;
+
+/* ---------- Fired ledger (FR-REM-02) ----------
+ * Every scheduled time has a slot that records the minute it last fired for,
+ * today. It is saved in NVS ("frost_fired"), so a reboot does not fire a time
+ * again, and a time whose minute was missed (reboot, a stalled loop) is still
+ * fired up to CATCHUP_MINUTES late. A new day clears it. */
+static constexpr int CATCHUP_MINUTES = 30;
+static constexpr int SLOT_STANDARD = 0;
+static constexpr int SLOT_MEDITATION = SLOT_STANDARD + STANDARD_REMINDER_COUNT * MAX_ABSOLUTE_TIMES;
+static constexpr int SLOT_MEDICATION = SLOT_MEDITATION + MAX_ABSOLUTE_TIMES;
+static constexpr int SLOT_CUSTOM = SLOT_MEDICATION + MAX_MEDICINES * MAX_DOSES_PER_MEDICINE;
+static constexpr int SLOT_BOTTLE = SLOT_CUSTOM + MAX_CUSTOM_EVENTS * MAX_ABSOLUTE_TIMES;
+static constexpr int SLOT_SADHANA = SLOT_BOTTLE + 1;
+static constexpr int SLOT_COUNT = SLOT_SADHANA + MAX_SADHANAS;
+static constexpr uint16_t SLOT_NONE = 0xFFFF;
+constexpr const char* FIRED_NVS_NAMESPACE = "frost_fired";
+constexpr const char* FIRED_NVS_KEY = "v1";
+
+struct FiredLedger
+{
+    int32_t day = -1;                 // yyyymmdd the minutes belong to
+    uint16_t minute[SLOT_COUNT];      // minute of the day fired for, SLOT_NONE = not yet
+};
+static FiredLedger fired_ledger;
+static bool fired_ledger_loaded = false;
+
+static int32_t ledger_day(const std::tm& d)
+{
+    return (d.tm_year + 1900) * 10000 + (d.tm_mon + 1) * 100 + d.tm_mday;
+}
+
+static void ledger_clear(int32_t day)
+{
+    fired_ledger.day = day;
+    std::fill(std::begin(fired_ledger.minute), std::end(fired_ledger.minute), SLOT_NONE);
+}
+
+static void ledger_roll(const std::tm& d)
+{
+    const int32_t day = ledger_day(d);
+    if (!fired_ledger_loaded && d.tm_year + 1900 >= 2025)
+    {
+        fired_ledger_loaded = true;
+        FiredLedger saved;
+        size_t len = sizeof(saved);
+        nvs_handle_t h;
+        if (nvs_open(FIRED_NVS_NAMESPACE, NVS_READONLY, &h) == ESP_OK)
+        {
+            if (nvs_get_blob(h, FIRED_NVS_KEY, &saved, &len) == ESP_OK &&
+                len == sizeof(saved) && saved.day == day)
+            {
+                fired_ledger = saved;
+                ESP_LOGI(TAG, "Fired times of today restored");
+            }
+            nvs_close(h);
+        }
+    }
+    if (fired_ledger.day != day) ledger_clear(day);
+}
+
+static void ledger_save()
+{
+    if (fired_ledger.day / 10000 < 2025) return;   // clock not set yet
+    nvs_handle_t h;
+    if (nvs_open(FIRED_NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_blob(h, FIRED_NVS_KEY, &fired_ledger, sizeof(fired_ledger)) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+}
+
+/* A time is due if its minute has come today, at most CATCHUP_MINUTES ago,
+ * and its slot has not fired for that minute yet. */
+static bool slot_due(int slot, int due_minute, int current_minute)
+{
+    return slot >= 0 && slot < SLOT_COUNT &&
+           due_minute <= current_minute &&
+           current_minute - due_minute <= CATCHUP_MINUTES &&
+           fired_ledger.minute[slot] != static_cast<uint16_t>(due_minute);
+}
 
 static ReminderTriggerCallback trigger_callback = nullptr;
 static ReminderFinishedCallback finished_callback = nullptr;
@@ -639,6 +672,19 @@ static bool enqueue_reminder(
     return true;
 }
 
+/* Queue a scheduled time and record it in the ledger. A copy already queued
+ * or on screen counts as fired; a full queue is tried again next tick. */
+static void fire_slot(int slot, int due_minute, QueuedReminder reminder)
+{
+    reminder.sched_minute = due_minute;
+    if (enqueue_reminder(reminder) ||
+        queue_contains(reminder.type, reminder.item_index, reminder.schedule_index))
+    {
+        fired_ledger.minute[slot] = static_cast<uint16_t>(due_minute);
+        ledger_save();
+    }
+}
+
 static bool dequeue_reminder(
     QueuedReminder& reminder
 )
@@ -887,7 +933,6 @@ static void update_standard_reminder(ReminderType type, const std::tm& time_info
     const int index = standard_type_to_index(type);
     if (index < 0) return;
     const ReminderConfig& config = standard_configs[index];
-    StandardReminderRuntime& runtime = standard_runtime[index];
     if (!config.enabled || !day_allowed(config.day_mask, time_info.tm_wday) ||
         !valid_date(config.start_date) || !valid_date(config.end_date) ||
         !date_inside_range(time_info, config.start_date, config.end_date))
@@ -899,24 +944,15 @@ static void update_standard_reminder(ReminderType type, const std::tm& time_info
     for (std::size_t i = 0; i < config.absolute_time_count; ++i)
     {
         const ReminderTime& time = config.absolute_times[i];
-        if (current_minute != minutes_from_midnight(time.hour, time.minute))
-            continue;
-        if (runtime.last_absolute_year == time_info.tm_year &&
-            runtime.last_absolute_year_day == time_info.tm_yday &&
-            runtime.last_absolute_minute == current_minute)
-            return;
+        const int due = minutes_from_midnight(time.hour, time.minute);
+        const int slot = SLOT_STANDARD + index * static_cast<int>(MAX_ABSOLUTE_TIMES) + static_cast<int>(i);
+        if (!slot_due(slot, due, current_minute)) continue;
         QueuedReminder reminder;
         reminder.type = type;
         reminder.display_ms = config.display_ms;
         reminder.require_ack = config.require_ack;
         reminder.schedule_index = static_cast<int>(i);
-        if (enqueue_reminder(reminder))
-        {
-            runtime.last_absolute_year = time_info.tm_year;
-            runtime.last_absolute_year_day = time_info.tm_yday;
-            runtime.last_absolute_minute = current_minute;
-        }
-        return;
+        fire_slot(slot, due, reminder);
     }
 }
 
@@ -934,25 +970,15 @@ static void update_meditation(const std::tm& time_info)
     for (std::size_t i = 0; i < meditation_config.time_count; ++i)
     {
         const MeditationWindow& window = meditation_config.times[i];
-        if (current_minute != minutes_from_midnight(
-                window.start.hour, window.start.minute))
-            continue;
-        if (meditation_runtime.last_trigger_year == time_info.tm_year &&
-            meditation_runtime.last_trigger_year_day == time_info.tm_yday &&
-            meditation_runtime.last_trigger_minute == current_minute)
-            return;
+        const int due = minutes_from_midnight(window.start.hour, window.start.minute);
+        const int slot = SLOT_MEDITATION + static_cast<int>(i);
+        if (!slot_due(slot, due, current_minute)) continue;
         QueuedReminder reminder;
         reminder.type = ReminderType::MEDITATION;
         reminder.schedule_index = static_cast<int>(i);
         reminder.display_ms = meditation_config.display_ms;
         reminder.require_ack = meditation_config.require_ack;
-        if (enqueue_reminder(reminder))
-        {
-            meditation_runtime.last_trigger_year = time_info.tm_year;
-            meditation_runtime.last_trigger_year_day = time_info.tm_yday;
-            meditation_runtime.last_trigger_minute = current_minute;
-        }
-        return;
+        fire_slot(slot, due, reminder);
     }
 }
 
@@ -1019,65 +1045,22 @@ static void update_medication(
                 medicine.doses[dose_index];
 
             const int dose_minute =
-                minutes_from_midnight(
-                    dose.hour,
-                    dose.minute
-                );
-
-            if (dose_minute != current_minute)
-            {
-                continue;
-            }
-
-            MedicationDoseRuntime& runtime =
-                medication_runtime[
-                    medicine_index
-                ][dose_index];
-
-            const bool already_fired =
-                runtime.last_trigger_year ==
-                    time_info.tm_year &&
-                runtime.last_trigger_year_day ==
-                    time_info.tm_yday &&
-                runtime.last_trigger_minute ==
-                    current_minute;
-
-            if (already_fired)
+                minutes_from_midnight(dose.hour, dose.minute);
+            const int slot = SLOT_MEDICATION +
+                static_cast<int>(medicine_index * MAX_DOSES_PER_MEDICINE + dose_index);
+            if (!slot_due(slot, dose_minute, current_minute))
             {
                 continue;
             }
 
             QueuedReminder reminder;
-
-            reminder.type =
-                ReminderType::MEDICATION;
-
-            reminder.item_index =
-                static_cast<int>(medicine_index);
-
-            reminder.schedule_index =
-                static_cast<int>(dose_index);
-
-            reminder.display_ms =
-                medication_config.display_ms;
-
-            reminder.require_ack =
-                medication_config.require_ack;
-
-            reminder.snooze_min =
-                medication_config.snooze_min;
-
-            if (enqueue_reminder(reminder))
-            {
-                runtime.last_trigger_year =
-                    time_info.tm_year;
-
-                runtime.last_trigger_year_day =
-                    time_info.tm_yday;
-
-                runtime.last_trigger_minute =
-                    current_minute;
-            }
+            reminder.type = ReminderType::MEDICATION;
+            reminder.item_index = static_cast<int>(medicine_index);
+            reminder.schedule_index = static_cast<int>(dose_index);
+            reminder.display_ms = medication_config.display_ms;
+            reminder.require_ack = medication_config.require_ack;
+            reminder.snooze_min = medication_config.snooze_min;
+            fire_slot(slot, dose_minute, reminder);
         }
     }
 }
@@ -1108,19 +1091,8 @@ static void update_bottle_clean(const std::tm& time_info)
                            bottle_clean_config.end_date))
         return;
 
-    if (
-        time_info.tm_hour != bottle_clean_config.time.hour ||
-        time_info.tm_min != bottle_clean_config.time.minute
-    )
-    {
-        return;
-    }
-
-    const bool already_fired =
-        bottle_clean_runtime.last_trigger_year == time_info.tm_year &&
-        bottle_clean_runtime.last_trigger_year_day == time_info.tm_yday;
-
-    if (already_fired)
+    const int due = minutes_from_midnight(bottle_clean_config.time.hour, bottle_clean_config.time.minute);
+    if (!slot_due(SLOT_BOTTLE, due, minutes_from_midnight(time_info.tm_hour, time_info.tm_min)))
     {
         return;
     }
@@ -1143,11 +1115,7 @@ static void update_bottle_clean(const std::tm& time_info)
     reminder.display_ms = bottle_clean_config.display_ms;
     reminder.require_ack = bottle_clean_config.require_ack;
 
-    if (enqueue_reminder(reminder))
-    {
-        bottle_clean_runtime.last_trigger_year = time_info.tm_year;
-        bottle_clean_runtime.last_trigger_year_day = time_info.tm_yday;
-    }
+    fire_slot(SLOT_BOTTLE, due, reminder);
 }
 
 static void update_custom(const std::tm& time_info)
@@ -1166,26 +1134,17 @@ static void update_custom(const std::tm& time_info)
         for (std::size_t i = 0; i < event.time_count; ++i)
         {
             const ReminderTime& time = event.times[i];
-            if (current_minute != minutes_from_midnight(time.hour, time.minute))
-                continue;
-            CustomEventRuntime& runtime = custom_runtime[event_index];
-            if (runtime.last_trigger_year == time_info.tm_year &&
-                runtime.last_trigger_year_day == time_info.tm_yday &&
-                runtime.last_trigger_minute == current_minute)
-                break;
+            const int due = minutes_from_midnight(time.hour, time.minute);
+            const int slot = SLOT_CUSTOM +
+                static_cast<int>(event_index * MAX_ABSOLUTE_TIMES + i);
+            if (!slot_due(slot, due, current_minute)) continue;
             QueuedReminder reminder;
             reminder.type = ReminderType::CUSTOM;
             reminder.item_index = static_cast<int>(event_index);
             reminder.schedule_index = static_cast<int>(i);
             reminder.display_ms = custom_config.display_ms;
             reminder.require_ack = custom_config.require_ack;
-            if (enqueue_reminder(reminder))
-            {
-                runtime.last_trigger_year = time_info.tm_year;
-                runtime.last_trigger_year_day = time_info.tm_yday;
-                runtime.last_trigger_minute = current_minute;
-            }
-            break;
+            fire_slot(slot, due, reminder);
         }
     }
 }
@@ -1228,16 +1187,11 @@ static void update_sadhana(const std::tm& time_info, std::time_t now)
     for (std::size_t i = 0; i < sadhana_config.count; ++i)
     {
         const SadhanaItem& s = sadhana_config.items[i];
-        if (time_info.tm_hour != s.time.hour || time_info.tm_min != s.time.minute) continue;
-        SadhanaRuntime& runtime = sadhana_runtime[i];
-        if (runtime.last_trigger_year == time_info.tm_year && runtime.last_trigger_year_day == time_info.tm_yday)
-            continue;
+        const int due = minutes_from_midnight(s.time.hour, s.time.minute);
+        const int slot = SLOT_SADHANA + static_cast<int>(i);
+        if (!slot_due(slot, due, minutes_from_midnight(time_info.tm_hour, time_info.tm_min))) continue;
         if (!sadhana_due_on(s, static_cast<int>(i), time_info, now)) continue;
-        if (enqueue_reminder(sadhana_reminder(static_cast<int>(i))))
-        {
-            runtime.last_trigger_year = time_info.tm_year;
-            runtime.last_trigger_year_day = time_info.tm_yday;
-        }
+        fire_slot(slot, due, sadhana_reminder(static_cast<int>(i)));
     }
 }
 
@@ -1418,30 +1372,24 @@ std::size_t reminder_engine_today_dots(std::time_t now, DayDot* out, std::size_t
 void reminder_engine_init()
 {
     standard_configs = {};
-    standard_runtime = {};
 
     meditation_config = {};
-    meditation_runtime = {};
 
     medication_config = {};
 
-    std::memset(
-        medication_runtime,
-        0xFF,
-        sizeof(medication_runtime)
-    );
 
     custom_config = {};
 
     bottle_clean_config = {};
-    bottle_clean_runtime = {};
 
-    std::memset(custom_runtime, 0xFF, sizeof(custom_runtime));
 
     sadhana_config = {};
-    for (SadhanaRuntime& r : sadhana_runtime) r = SadhanaRuntime{};
 
     active_reminder = {};
+
+    /* FR-REM-02: reloaded from NVS on the first update with a valid clock. */
+    fired_ledger_loaded = false;
+    ledger_clear(-1);
 
     queue_head = 0;
     queue_tail = 0;
@@ -1488,7 +1436,6 @@ bool reminder_engine_set_config(
     }
 
     standard_configs[index] = config;
-    standard_runtime[index] = {};
 
     return true;
 }
@@ -1514,7 +1461,6 @@ void reminder_engine_set_meditation_config(
 )
 {
     meditation_config = config;
-    meditation_runtime = {};
 }
 
 const MeditationConfig*
@@ -1555,7 +1501,6 @@ void reminder_engine_chakra_finished()
 void reminder_engine_set_sadhana_config(const SadhanaConfig& config)
 {
     sadhana_config = config;
-    for (SadhanaRuntime& r : sadhana_runtime) r = SadhanaRuntime{};
     sadhana_progress_apply_config(sadhana_config);
 }
 
@@ -1588,11 +1533,6 @@ void reminder_engine_set_medication_config(
 {
     medication_config = config;
 
-    std::memset(
-        medication_runtime,
-        0xFF,
-        sizeof(medication_runtime)
-    );
 }
 
 const MedicationConfig*
@@ -1607,7 +1547,6 @@ void reminder_engine_set_custom_config(
 {
     custom_config = config;
 
-    std::memset(custom_runtime, 0xFF, sizeof(custom_runtime));
 }
 
 const CustomReminderConfig*
@@ -1621,7 +1560,6 @@ void reminder_engine_set_bottle_clean_config(
 )
 {
     bottle_clean_config = config;
-    bottle_clean_runtime = {};
 }
 
 const BottleCleanConfig*
@@ -1777,6 +1715,8 @@ void reminder_engine_update(
         &current_time,
         &time_info
     );
+
+    ledger_roll(time_info);
 
     update_standard_reminder(
         ReminderType::HYDRATION,
