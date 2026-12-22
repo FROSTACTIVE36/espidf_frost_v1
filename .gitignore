@@ -79,3 +79,8 @@ Desktop.ini
 
 # Claude Code personal settings (dashboard hooks)
 .claude/settings.local.json
+
+# NFR-SEC-02: firmware signing keys never go in git (kept on Raj's PC only)
+secure/*.pem
+*signing_key*.pem
+*.pem
