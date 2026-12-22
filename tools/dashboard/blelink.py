@@ -4,7 +4,12 @@ The firmware has one GATT service with one characteristic (read + write):
   service  DEBC9A78-5634-12EF-CDAB-89674523F14A
   command  4AF12345-6789-ABCD-EF12-3456789ABCDE
 The app writes a command (at most 127 bytes) and reads the characteristic to get the
-reply (last_ble_status). There are no notifications and no pairing.
+reply (last_ble_status). There are no notifications.
+
+Pairing (NFR-SEC-01, Frost_Spiritual): the board bonds with Just Works (no code).
+Commands that change settings need an encrypted link; on a plain link the board
+replies ERROR:NOT_ENCRYPTED. This link pairs right after connecting and, if a
+command still gets ERROR:NOT_ENCRYPTED, pairs and sends it once more.
 
 Uses bleak (pip install bleak into the console's Python). bleak is asyncio based, so
 the link runs its own event loop in a background thread and offers plain blocking
@@ -93,8 +98,17 @@ class BleLink:
         client = BleakClient(dev, disconnected_callback=lambda _c: self.state.update(connected=False))
         await client.connect(timeout=20)
         self.client = client
+        await self._pair()
         self.state.update(connected=True, name=adv.local_name or dev.name, address=dev.address, rssi=adv.rssi)
         return dict(self.state)
+
+    async def _pair(self):
+        """Bond with the board (Just Works). Older firmware without pairing ignores it."""
+        try:
+            await self.client.pair()
+            self.state.update(paired=True)
+        except Exception as exc:  # noqa: BLE001
+            self.state.update(paired=False, pair_error=str(exc) or type(exc).__name__)
 
     def disconnect(self):
         if self.client:
@@ -123,8 +137,16 @@ class BleLink:
         with self.lock:
             sent = time.time()
             self.write(command)
+            retried = False
             while True:
                 r = self.read()
+                if r.startswith("ERROR:NOT_ENCRYPTED") and not retried:
+                    retried = True
+                    self._run(self._pair(), 30)
+                    time.sleep(0.5)
+                    sent = time.time()
+                    self.write(command)
+                    continue
                 if accept is None or r.startswith("ERROR:BUSY") or accept(r):
                     return r, time.time() - sent
                 if time.time() - sent > timeout:
