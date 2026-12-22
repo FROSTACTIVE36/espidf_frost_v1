@@ -209,6 +209,35 @@ static void transition_system_state(
     state_entered_ms = current_ms;
 }
 
+/*
+ * FR-REM-06: while something else owns the display (OTA, audio upload, bottle
+ * calibration, onboarding, the consumption result screen, a service error),
+ * reminders that come due are queued, not lost, and shown once it ends. One on
+ * screen when the hold starts goes back to the front of the queue.
+ */
+static bool reminder_hold_wanted(uint64_t now_ms)
+{
+    return ota_manager_is_busy() ||
+           audio_upload_is_busy() ||
+           bottle_calibration_is_active() ||
+           onboarding_is_required() ||
+           // A reminder already on screen outranks the drink result, as before.
+           (consumption_tracker_screen_active() && !reminder_engine_has_active_reminder()) ||
+           (service_error != 0 && !service_bypass_active(now_ms));
+}
+
+static void update_reminder_hold(uint64_t now_ms)
+{
+    static bool held = false;
+    const bool hold = reminder_hold_wanted(now_ms);
+    if (hold != held)
+    {
+        held = hold;
+        if (hold && reminder_engine_has_active_reminder()) aura_ui_note_outcome(AuraOutcome::CANCEL);
+        reminder_engine_set_hold(hold);
+    }
+}
+
 static SystemState determine_system_state()
 {
     if (service_error != 0 && !service_bypass_active(application_millis())) return SystemState::SERVICE_ERROR;
@@ -2267,6 +2296,11 @@ extern "C" void app_main()
         if (service_error != 0 && !service_bypass_active(check_ms))
         {
             // Hardware recovery is checked above; no other screen may replace this one.
+            // FR-REM-06: reminders that come due meanwhile are queued for later.
+            engine_lock_take();
+            update_reminder_hold(check_ms);
+            reminder_engine_update(now);
+            engine_lock_give();
             vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_PERIOD_MS));
             continue;
         }
@@ -2449,20 +2483,7 @@ extern "C" void app_main()
             }
         }
 
-        /*
-         * OTA (priority 1) and audio upload (priority 2) own the display: a reminder that
-         * comes due meanwhile is queued and shown once they finish; one on screen is requeued.
-         */
-        {
-            static bool transfer_hold = false;
-            const bool hold = ota_manager_is_busy() || audio_upload_is_busy();
-            if (hold != transfer_hold)
-            {
-                transfer_hold = hold;
-                if (hold && reminder_engine_has_active_reminder()) aura_ui_note_outcome(AuraOutcome::CANCEL);
-                reminder_engine_set_hold(hold);
-            }
-        }
+        update_reminder_hold(check_ms);
 
         /*
          * Resolve the current state before state-specific work.
@@ -2486,6 +2507,7 @@ extern "C" void app_main()
 
             case SystemState::ONBOARDING:
             {
+                reminder_engine_update(now);   // FR-REM-06: queued, shown after setup
                 if (!onboarding_is_required())
                 {
                     transition_system_state(
@@ -2510,6 +2532,7 @@ extern "C" void app_main()
                 consumption_tracker_set_enabled(false);
 
                 bottle_calibration_update();
+                reminder_engine_update(now);   // FR-REM-06: queued, shown after calibration
 
                 if (!bottle_calibration_is_active())
                 {
@@ -2654,6 +2677,7 @@ extern "C" void app_main()
                 consumption_tracker_set_enabled(true);
                 consumption_tracker_set_docked(dock_reported_state);
                 consumption_tracker_update();
+                reminder_engine_update(now);   // FR-REM-06: queued, shown after this screen
 
                 if (consumption_tracker_screen_active())
                 {
