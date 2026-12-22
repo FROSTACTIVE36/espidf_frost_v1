@@ -48,8 +48,23 @@ static PomodoroState last_rendered_state =
 
 static bool redraw_required = false;
 
-/* -1 means no lap session is running. */
+/* -1 means no lap session is running; POMODORO_INSTANT_LAP is an app-started session. */
 static int active_lap_index = -1;
+static uint8_t instant_cycles = 1;
+
+static uint8_t active_lap_cycles()
+{
+    if (active_lap_index == POMODORO_INSTANT_LAP)
+    {
+        return instant_cycles;
+    }
+    if (active_lap_index >= 0 &&
+        static_cast<std::size_t>(active_lap_index) < pomodoro_config.lap_count)
+    {
+        return pomodoro_config.laps[active_lap_index].cycles;
+    }
+    return 1;
+}
 static int last_started_date[MAX_POMODORO_LAPS] = {};
 
 static int calendar_date(const std::tm& clock)
@@ -127,7 +142,7 @@ static void begin_stage(
             current_cycle
         ),
         static_cast<unsigned>(
-            pomodoro_config.laps[active_lap_index].cycles
+            active_lap_cycles()
         ),
         static_cast<unsigned long>(
             duration_seconds
@@ -256,6 +271,27 @@ const PomodoroConfig& pomodoro_get_config()
     return pomodoro_config;
 }
 
+bool pomodoro_start_instant(uint8_t cycles)
+{
+    /*
+     * FR-POM-03: an instant session started from the app. It uses the
+     * configured focus/break lengths and runs even when scheduled laps are
+     * switched off ("enabled" gates the schedule only). A running session
+     * is replaced.
+     */
+    if (pomodoro_running)
+    {
+        pomodoro_stop();
+    }
+    instant_cycles = cycles == 0 ? 1 : cycles;
+    active_lap_index = POMODORO_INSTANT_LAP;
+    pomodoro_running = true;
+    current_cycle = 1;
+    ESP_LOGI(TAG, "Instant Pomodoro: %u cycles", static_cast<unsigned>(instant_cycles));
+    begin_stage(PomodoroState::FOCUS, minutes_to_seconds(pomodoro_config.focus_min));
+    return true;
+}
+
 bool pomodoro_start()
 {
     if (!pomodoro_config.enabled || active_lap_index < 0 ||
@@ -352,7 +388,7 @@ void pomodoro_update()
      * Disabled means fully disabled for both manual and scheduled paths.
      * This guard also self-recovers any inconsistent runtime/audio state.
      */
-    if (!pomodoro_config.enabled)
+    if (!pomodoro_config.enabled && active_lap_index != POMODORO_INSTANT_LAP)
     {
         active_lap_index = -1;
 
@@ -367,7 +403,8 @@ void pomodoro_update()
     // Each lap starts once at its exact local clock minute on an allowed day.
     const std::time_t wall_time = std::time(nullptr);
     std::tm clock = {};
-    if (localtime_r(&wall_time, &clock) != nullptr && scheduled_day(clock))
+    if (pomodoro_config.enabled &&
+        localtime_r(&wall_time, &clock) != nullptr && scheduled_day(clock))
     {
         const int today = calendar_date(clock);
         for (std::size_t index = 0; index < pomodoro_config.lap_count; ++index)
@@ -454,7 +491,7 @@ void pomodoro_update()
             return;
         }
 
-        if (current_cycle >= pomodoro_config.laps[active_lap_index].cycles)
+        if (current_cycle >= active_lap_cycles())
         {
             ESP_LOGI(TAG, "Pomodoro lap completed after %u cycles",
                      static_cast<unsigned>(current_cycle));

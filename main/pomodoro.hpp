@@ -68,6 +68,14 @@ void pomodoro_set_config(
 const PomodoroConfig& pomodoro_get_config();
 
 bool pomodoro_start();
+
+/*
+ * FR-POM-03: start a session now from the app (BLE POMO:START[:cycles]).
+ * cycles = focus+break rounds (1..12, 0 = 1). Stop with pomodoro_stop()
+ * (BLE POMO:STOP). Works with scheduled laps switched off.
+ */
+static constexpr int POMODORO_INSTANT_LAP = -2;
+bool pomodoro_start_instant(uint8_t cycles);
 void pomodoro_stop();
 void pomodoro_toggle();
 
@@ -94,7 +102,8 @@ void pomodoro_force_redraw();
 /*
  * Lap-mode status helpers.
  *
- * Active lap index is -1 when no lap session is running.
+ * Active lap index is -1 when no lap session is running and
+ * POMODORO_INSTANT_LAP (-2) for a session started from the app.
  */
 bool pomodoro_is_lap_mode_enabled();
 int pomodoro_get_active_lap_index();

@@ -2304,6 +2304,15 @@ extern "C" void app_main()
         {
             snooze_current_reminder();
         }
+        if (bluetooth_take_pomodoro_stop_request())
+        {
+            ESP_LOGI(TAG, "Pomodoro stopped from the app");
+            pomodoro_stop();
+        }
+        if (const int cycles = bluetooth_take_pomodoro_start_request())
+        {
+            pomodoro_start_instant(static_cast<uint8_t>(cycles));
+        }
         if (bluetooth_take_chakra_start_request())
         {
             ESP_LOGI(TAG, "Chakra session requested: %s",

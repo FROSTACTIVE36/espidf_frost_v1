@@ -63,6 +63,9 @@ bool bluetooth_take_bind_reset_request(void);
 bool bluetooth_take_reminder_ack_request(void);
 bool bluetooth_take_reminder_snooze_request(void);
 bool bluetooth_take_chakra_start_request(void);
+/* FR-POM-03: cycles of an instant Pomodoro asked for by the app (0 = none), and a stop. */
+int bluetooth_take_pomodoro_start_request(void);
+bool bluetooth_take_pomodoro_stop_request(void);
 /* Sadhana: SADHANA:START[:n] (*index = n, or -1 for the first enabled) and SADHANA:RESET. */
 bool bluetooth_take_sadhana_start_request(int* index);
 bool bluetooth_take_sadhana_reset_request(void);

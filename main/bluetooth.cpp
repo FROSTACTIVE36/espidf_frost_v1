@@ -169,6 +169,9 @@ static std::atomic_bool bind_ok_requested{false};
 static std::atomic_bool reminder_ack_requested{false};
 static std::atomic_bool reminder_snooze_requested{false};
 static std::atomic_bool chakra_start_requested{false};
+/* FR-POM-03: 0 = none, else the cycle count of an instant Pomodoro to start. */
+static std::atomic_int pomodoro_start_requested{0};
+static std::atomic_bool pomodoro_stop_requested{false};
 static std::atomic_int sadhana_start_requested{-2};   // -2 none, -1 the first enabled, n = config index
 static std::atomic_bool sadhana_reset_requested{false};
 static std::atomic_bool bind_reset_requested{false};
@@ -944,6 +947,39 @@ static bool process_ble_command_unlocked(
     {
         reminder_ack_requested.store(true);
         set_ble_status("OK:REMINDER_ACK");
+        return true;
+    }
+
+    /*
+     * FR-POM-03: Pomodoro from the app only. POMO:START starts one focus+break
+     * round now, POMO:START:<n> runs n rounds (1..12); POMO:STOP ends any
+     * session, scheduled or instant. The main loop does the work.
+     */
+    if (strcmp(command, "POMO:START") == 0 || strncmp(command, "POMO:START:", 11) == 0)
+    {
+        int cycles = 1;
+        if (command[10] == ':')
+        {
+            char* end = nullptr;
+            const long value = strtol(command + 11, &end, 10);
+            if (end == command + 11 || *end != '\0' || value < 1 || value > 12)
+            {
+                set_ble_status("ERROR:POMO_CYCLES");
+                return false;
+            }
+            cycles = static_cast<int>(value);
+        }
+        pomodoro_stop_requested.store(false);
+        pomodoro_start_requested.store(cycles);
+        set_ble_status("OK:POMO_START");
+        return true;
+    }
+
+    if (strcmp(command, "POMO:STOP") == 0)
+    {
+        pomodoro_start_requested.store(0);
+        pomodoro_stop_requested.store(true);
+        set_ble_status("OK:POMO_STOP");
         return true;
     }
 
@@ -1739,9 +1775,11 @@ static bool process_ble_command_unlocked(
             response,
             sizeof(response),
             "POMO_LAP:mode=%s,active=%s,index=%d,laps=%u",
-            pomodoro_is_lap_mode_enabled()
-                ? "lap"
-                : "manual",
+            active_index == POMODORO_INSTANT_LAP
+                ? "instant"
+                : pomodoro_is_lap_mode_enabled()
+                    ? "lap"
+                    : "manual",
             pomodoro_is_running()
                 ? "running"
                 : "idle",
@@ -2569,6 +2607,16 @@ bool bluetooth_take_reminder_ack_request(void)
 bool bluetooth_take_reminder_snooze_request(void)
 {
     return reminder_snooze_requested.exchange(false);
+}
+
+int bluetooth_take_pomodoro_start_request(void)
+{
+    return pomodoro_start_requested.exchange(0);
+}
+
+bool bluetooth_take_pomodoro_stop_request(void)
+{
+    return pomodoro_stop_requested.exchange(false);
 }
 
 bool bluetooth_take_chakra_start_request(void)

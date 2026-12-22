@@ -138,6 +138,49 @@ static void test_zero_minutes_become_one()
     TEST_ASSERT_EQUAL_UINT16(1, pomodoro_get_config().break_min);
 }
 
+static void test_instant_runs_cycles_then_stops()
+{
+    PomodoroConfig c = lap_config(9, 0, 1);
+    c.enabled = false;   // schedule off: an instant session still runs
+    pomodoro_set_config(c);
+    TEST_ASSERT_TRUE(pomodoro_start_instant(2));
+    TEST_ASSERT_TRUE(pomodoro_is_running());
+    TEST_ASSERT_EQUAL(POMODORO_INSTANT_LAP, pomodoro_get_active_lap_index());
+
+    pomodoro_update();   // disabled schedule must not stop it
+    TEST_ASSERT_TRUE(pomodoro_is_running());
+
+    run_minutes(25);
+    run_minutes(5);
+    TEST_ASSERT_EQUAL(2, pomodoro_get_current_cycle());
+    run_minutes(25);
+    run_minutes(5);
+    TEST_ASSERT_FALSE(pomodoro_is_running());
+}
+
+static void test_instant_stop_and_zero_cycles()
+{
+    pomodoro_set_config(lap_config(9, 0, 1));
+    TEST_ASSERT_TRUE(pomodoro_start_instant(0));   // 0 means one round
+    run_minutes(25);
+    run_minutes(5);
+    TEST_ASSERT_FALSE(pomodoro_is_running());
+
+    pomodoro_start_instant(3);
+    pomodoro_stop();
+    TEST_ASSERT_FALSE(pomodoro_is_running());
+    TEST_ASSERT_EQUAL(-1, pomodoro_get_active_lap_index());
+}
+
+static void test_scheduled_lap_does_not_start_when_disabled()
+{
+    PomodoroConfig c = lap_config(9, 0, 1);
+    c.enabled = false;
+    pomodoro_set_config(c);
+    at(9, 0);
+    TEST_ASSERT_FALSE(pomodoro_is_running());
+}
+
 int main()
 {
     setenv("TZ", "UTC0", 1);
@@ -151,5 +194,8 @@ int main()
     RUN_TEST(test_disabled_config_stops_running_session);
     RUN_TEST(test_manual_start_needs_active_lap);
     RUN_TEST(test_zero_minutes_become_one);
+    RUN_TEST(test_instant_runs_cycles_then_stops);
+    RUN_TEST(test_instant_stop_and_zero_cycles);
+    RUN_TEST(test_scheduled_lap_does_not_start_when_disabled);
     return UNITY_END();
 }
