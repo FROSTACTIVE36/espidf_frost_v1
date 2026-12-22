@@ -199,6 +199,7 @@
       <button role="tab" data-tab="anim">Animations</button>
       <button role="tab" data-tab="portal">Animation portal</button>
       <button role="tab" data-tab="reminders">Reminders</button>
+      <button role="tab" data-tab="appsim">App simulator</button>
       <button role="tab" data-tab="voices">Voices</button>
       <button role="tab" data-tab="audiolog">Audio upload log</button>
     </div>
@@ -356,6 +357,15 @@
       <a class="muted" style="font-size:13px" href="/reminders" target="_blank" rel="noopener">Open in its own window ↗</a>
     </div>
     <iframe id="reminders-frame" title="Reminders and habits" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
+  </section>
+
+  <!-- App simulator: the web app's own Bluetooth code against a simulated Aura or the real board (web/appsim.html) -->
+  <section class="panel" id="tab-appsim" hidden>
+    <div class="row" style="justify-content: space-between; margin-bottom: 8px">
+      <span class="muted" style="font-size:13px">Run the web app's own Bluetooth code against a simulated Aura or your board, with any JSON file.</span>
+      <a class="muted" style="font-size:13px" href="/appsim" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="appsim-frame" title="App simulator" style="width:100%;height:calc(100vh - 190px);min-height:620px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
   </section>
 
   <!-- Memory & CPU: heap types, fragmentation, task stacks, CPU per core and task (web/sysmon.html, firmware main/sys_monitor.cpp) -->
@@ -634,7 +644,7 @@ function showTab(name) {
   if (name === 'prompts') loadPrompts(); if (name === 'json') loadJsonList();
   // Load each page once; load it again if the first try failed (Console restarting, PC asleep),
   // which leaves the frame blank or on the browser's error page.
-  for (const n of ['portal', 'reminders', 'voices', 'audiolog', 'eol', 'requirements', 'journey']) if (name === n) loadFrame($('#' + n + '-frame'), '/' + n);
+  for (const n of ['portal', 'reminders', 'appsim', 'voices', 'audiolog', 'eol', 'requirements', 'journey']) if (name === n) loadFrame($('#' + n + '-frame'), '/' + n);
   // Memory & CPU: load while shown, unload when leaving so the board stops reporting (its lease runs out after 30 s).
   if (name === 'macros' && !$('#macros-frame').getAttribute('src')) $('#macros-frame').src = '/macros';
   if (name === 'sysmon' && !$('#sysmon-frame').getAttribute('src')) $('#sysmon-frame').src = '/sysmon';

@@ -35,6 +35,7 @@ from urllib.parse import parse_qs, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import anim  # noqa: E402
+import applink  # noqa: E402
 import checkpoint  # noqa: E402
 import config_sync  # noqa: E402
 import lockcheck  # noqa: E402
@@ -155,6 +156,7 @@ class Board:
         self.ota = ota.OtaPush(self, ROOT)
         self.config = config_sync.ConfigPush(self, os.path.join(HERE, "out"))
         self.lockcheck = lockcheck.LockCheck(self, lambda: self.config.saved().get("config"))
+        self.applink = applink.AppLink(self)
         self.voices = voices.Voices(self, HERE)
         self.bridge = audio_bridge.AudioBridge(self, self.voices)
         self.audiodiag = audiodiag.AudioDiag(self)
@@ -213,6 +215,7 @@ class Board:
             self.last_ble_reply = (time.time(), line.split(": ", 1)[-1].replace("Status: ", "").strip())   # for the Chakra card
         self.audiodiag.on_line(line)
         self.lockcheck.on_line(line)
+        self.applink.on_line(line)
         if "FROST_ANIM:" in line:
             self.uploader.on_line(line)
         if "FROST_BLE:" in line or "JSON configuration" in line or "SCHEDULE " in line:
@@ -506,6 +509,16 @@ def act(name, body, board):
     if name == "anim_list":
         board.send_line("FROST ANIM LIST")
         return {"ok": True, "output": "Asked the board what it has loaded"}
+    if name == "app_open":
+        return {"ok": True, "name": board.applink.open(body.get("mode"))}
+    if name == "app_close":
+        board.applink.close()
+        return {"ok": True}
+    if name == "app_write":
+        board.applink.write(body.get("text"))
+        return {"ok": True}
+    if name == "app_read":
+        return {"ok": True, "text": board.applink.read()}
     if name == "fetch":
         out, err, rc = git("fetch", "--prune", "origin", timeout=120)
     elif name == "commit":
@@ -768,6 +781,14 @@ def make_handler(board):
                     with open(os.path.join(HERE, "web", "reminders.html"), encoding="utf-8") as fh:
                         html = fh.read().replace("__FROST_TOKEN__", TOKEN)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/appsim":
+                    # App simulator: the web app's own Bluetooth code against a simulated Aura or the real board.
+                    with open(os.path.join(HERE, "web", "appsim.html"), encoding="utf-8") as fh:
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path in ("/app_clients.js", "/app_checks.js", "/aura_sim.js"):
+                    with open(os.path.join(HERE, "web", u.path[1:]), "rb") as fh:
+                        return self.send(200, fh.read(), "text/javascript; charset=utf-8")
                 if u.path == "/voices":
                     # Voice prompts: Google Text-to-Speech -> DFPlayer SD voice pack. The API key stays on the server.
                     with open(os.path.join(HERE, "web", "voices.html"), encoding="utf-8") as fh:
@@ -901,7 +922,7 @@ def make_handler(board):
                     return self.send(404, {"error": "not found"})
                 name = u.path.rsplit("/", 1)[1]
                 result = act(name, body, board)
-                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_", "tune_", "sysmon_", "aqua_")):  # board-only actions: skip the slow git refresh
+                if not name.startswith(("anim_", "app_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_", "tune_", "sysmon_", "aqua_")):  # board-only actions: skip the slow git refresh
                     _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
                 return self.send(200, result)
             except Exception as exc:

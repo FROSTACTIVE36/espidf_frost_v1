@@ -19,6 +19,7 @@ python tools/dashboard/install_hooks.py   # once: prompt history + checkpoints f
 | Changes & GitHub | Uncommitted files, commit all, fetch, push the current branch with your own git login. |
 | Prompts & checkpoints | Every Claude Code prompt with a snapshot of the files before it, and a Restore button. Manual checkpoints too. |
 | JSON files | Latest JSON files in the repo (generated data, configs, build/*.json), newest first. |
+| App simulator | Runs the web app's own Bluetooth code (`web/app_clients.js`, made from the app's repository by `build_app_clients.mjs`) against a simulated Aura (`web/aura_sim.js`) or the real board over Bluetooth or USB. Shows what the user would see, every message on the link, the JSON that arrived, and checks linked to requirements for each app version. |
 | Voices | Spoken prompts for the DFPlayer SD card: en-IN female voices from Google Cloud Text-to-Speech, Listen, an editable phrase per reminder (`voice_phrases.json`), Build voice pack (`NN/NNN.mp3` + README into a zip under `out/voice_packs/` and the SD card), Play on board (`VOICE:PLAY`) and Use this voice on board (`VOICE:SET`). Needs `GOOGLE_TTS_API_KEY` in the environment (setup steps on the tab and in `main/FROST_Firmware_README.txt` 2a); ffmpeg on PATH adds 300 ms lead-in and levels loudness. Audio cache in `voice_cache/` (gitignored). |
 
 The server listens on 127.0.0.1 only and every button needs a token that only
