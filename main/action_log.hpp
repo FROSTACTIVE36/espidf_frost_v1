@@ -33,6 +33,8 @@ void action_log_show_bottle(
     const char* message,
     uint32_t duration_ms = 2500
 );
+/* Removes this bottle message, on screen or waiting its turn; any other notification stays. */
+void action_log_hide_bottle(const char* message);
 
 void action_log_show_bluetooth(
     bool connected,

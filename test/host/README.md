@@ -1,7 +1,7 @@
 # Host unit tests (NFR-QA-01)
 
-Unity tests for the reminder engine, Pomodoro and the configuration JSON
-parser. They build the firmware sources in `main/` unchanged with the PC
+Unity tests for the reminder engine, Pomodoro, the configuration JSON parser
+and the bottle-away prompt (FR-HYD-15). They build the firmware sources in `main/` unchanged with the PC
 compiler; `stubs/` stands in for ESP-IDF (log, timer, NVS) and for the
 display, audio and statistics modules. No board or ESP-IDF install needed.
 

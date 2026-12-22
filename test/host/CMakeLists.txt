@@ -1,4 +1,5 @@
-# Host unit tests (NFR-QA-01): reminder engine, Pomodoro and config parser,
+# Host unit tests (NFR-QA-01): reminder engine, Pomodoro, config parser and
+# the bottle-away prompt (FR-HYD-15),
 # built with the PC compiler and the Unity test framework. No ESP-IDF needed.
 #
 #   cmake -S test/host -B build-host-tests -G Ninja
@@ -45,13 +46,15 @@ add_library(frost_logic STATIC
     ${FW}/reminder_engine.cpp
     ${FW}/pomodoro.cpp
     ${FW}/config_parser.cpp
+    ${FW}/bottle_away.cpp
+    ${FW}/action_log.cpp
     stubs/stubs.cpp)
 target_include_directories(frost_logic PUBLIC stubs ${FW})
 target_link_libraries(frost_logic PUBLIC cjson_lib)
 target_compile_options(frost_logic PRIVATE -Wall -Wno-unused-function -Wno-unused-variable)
 
 enable_testing()
-foreach(name test_reminder_engine test_pomodoro test_config_parser)
+foreach(name test_reminder_engine test_pomodoro test_config_parser test_bottle_away)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE frost_logic unity_lib)
     # time() in the firmware sources reads the fake clock in stubs.cpp.

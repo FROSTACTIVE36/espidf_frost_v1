@@ -33,6 +33,7 @@
 #include "sd_share.hpp"
 #include "audio_upload.hpp"
 #include "dfplayer.hpp"
+#include "bottle_away.hpp"
 #include "bottle_calibration.hpp"
 #include "consumption_tracker.hpp"
 #include "statistics_history.hpp"
@@ -758,66 +759,6 @@ static bool update_shared_ir_dock_state()
     );
 
     return true;
-}
-
-/* =========================================================
- * Bottle away from the dock (FR-HYD-15)
- *
- * Bottle off the dock for 45 min: a gentle island notification (no sound,
- * no full-screen card), shown again once every 15 min until the bottle is
- * back. Docking clears it: the "Docked" island replaces the text at once.
- * ========================================================= */
-
-#ifdef FROST_BOTTLE_AWAY_FAST
-// Bench builds only: seconds instead of minutes, to test the flow quickly.
-static constexpr uint64_t BOTTLE_AWAY_UNIT_MS = 1000ULL;
-#else
-static constexpr uint64_t BOTTLE_AWAY_UNIT_MS = 60ULL * 1000ULL;
-#endif
-static constexpr uint64_t BOTTLE_AWAY_PROMPT_MIN = 45;   // first prompt after this long off the dock
-static constexpr uint64_t BOTTLE_AWAY_REPEAT_MIN = 15;   // then once every this long while still away
-static constexpr uint32_t BOTTLE_AWAY_SHOW_MS = 8000;    // each prompt stays this long
-static constexpr const char* BOTTLE_AWAY_TEXT = "Bottle away. Put it back on the dock";
-
-static uint64_t bottle_away_since_ms = 0;   // 0 = on the dock (or state not known yet)
-static uint32_t bottle_away_prompts = 0;
-
-static void update_bottle_away(uint64_t now_ms)
-{
-    if (!dock_filter_initialized) return;   // dock state not known yet
-    if (dock_reported_state)
-    {
-        if (bottle_away_prompts > 0)
-        {
-            ESP_LOGI(TAG, "BOTTLE_AWAY: cleared (docked) after %u prompt(s)", static_cast<unsigned>(bottle_away_prompts));
-        }
-        bottle_away_since_ms = 0;
-        bottle_away_prompts = 0;
-        return;
-    }
-    if (bottle_away_since_ms == 0)
-    {
-        bottle_away_since_ms = now_ms;
-        bottle_away_prompts = 0;
-        return;
-    }
-    // Calibration owns the screen and moves the bottle on and off on purpose.
-    if (bottle_calibration_is_active()) return;
-    // No prompt over a Chakra, meditation or Sadhana session: it shows once the session ends.
-    if (reminder_engine_has_active_reminder())
-    {
-        const ReminderType t = reminder_engine_get_active_type();
-        if (t == ReminderType::MEDITATION || t == ReminderType::SADHANA) return;
-    }
-
-    const uint64_t due_ms = (BOTTLE_AWAY_PROMPT_MIN + BOTTLE_AWAY_REPEAT_MIN * bottle_away_prompts) * BOTTLE_AWAY_UNIT_MS;
-    const uint64_t away_ms = now_ms - bottle_away_since_ms;
-    if (away_ms < due_ms) return;
-
-    ++bottle_away_prompts;
-    ESP_LOGI(TAG, "BOTTLE_AWAY: prompt %u after %u min", static_cast<unsigned>(bottle_away_prompts),
-             static_cast<unsigned>(away_ms / BOTTLE_AWAY_UNIT_MS));
-    action_log_show_bottle(BOTTLE_AWAY_TEXT, BOTTLE_AWAY_SHOW_MS);   // dropped while OTA / audio upload owns the island
 }
 
 /* =========================================================
@@ -2443,7 +2384,13 @@ extern "C" void app_main()
             action_log_update();
             acknowledgement_input_update();
             dock_state_changed = update_shared_ir_dock_state();
-            update_bottle_away(application_millis());
+            // FR-HYD-15: the prompt shows only over the home clock or Pomodoro, never over a card or a session.
+            if (dock_filter_initialized)
+            {
+                const SystemState screen_state = determine_system_state();
+                bottle_away_update(application_millis(), dock_reported_state,
+                                   screen_state == SystemState::IDLE || screen_state == SystemState::POMODORO);
+            }
 
             // Good morning: first lift of the day 04:00-11:59, only over the idle screen.
             if (dock_state_changed && !dock_reported_state && system_state == SystemState::IDLE)

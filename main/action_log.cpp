@@ -172,6 +172,25 @@ void action_log_show_bottle(const char* text, uint32_t duration_ms)
     taskEXIT_CRITICAL(&lock);
 }
 
+void action_log_hide_bottle(const char* text)
+{
+    if (!initialized || text == nullptr) return;
+    taskENTER_CRITICAL(&lock);
+    size_t kept = 0;
+    for (size_t i = 0; i < queued; ++i)
+    {
+        if (queue[i].source == ActionLogSource::BOTTLE && std::strcmp(queue[i].text, text) == 0) continue;
+        if (kept != i) queue[kept] = queue[i];
+        ++kept;
+    }
+    queued = kept;
+    if (visible && source == ActionLogSource::BOTTLE && std::strcmp(message, text) == 0)
+    {
+        expires_at_ms = now_ms();   // the next action_log_update() closes it and shows what waits
+    }
+    taskEXIT_CRITICAL(&lock);
+}
+
 void action_log_show_bluetooth(bool connected, uint32_t duration_ms)
 {
     if (!initialized) action_log_init();
