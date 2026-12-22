@@ -127,6 +127,11 @@ void user_statistics_record_miss(ReminderType type, const char*)
     ++fake::counters.stats_miss[static_cast<int>(type)];
 }
 void user_statistics_record_medication_snooze(const char*) { ++fake::counters.stats_snooze; }
+void user_statistics_undo_miss(ReminderType type, const char*)
+{
+    unsigned& m = fake::counters.stats_miss[static_cast<int>(type)];
+    if (m > 0) --m;
+}
 
 /* ---- sadhana progress (not under test here) ---- */
 void sadhana_progress_apply_config(const SadhanaConfig&) {}

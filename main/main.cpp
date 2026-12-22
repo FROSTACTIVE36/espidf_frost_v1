@@ -62,6 +62,14 @@ static const char* TAG = "FROST_MAIN";
 #define FROST_ENABLE_DEMO_MODE 1
 #endif
 
+/*
+ * FR-REM-05: reminders are answered by a logged sip or "Done" in the app.
+ * Set to 1 to let an IR tap acknowledge a reminder again (bench only).
+ */
+#ifndef FROST_IR_ACKNOWLEDGES
+#define FROST_IR_ACKNOWLEDGES 0
+#endif
+
 /* Set to 1 to allow an idle IR double tap to toggle Pomodoro. */
 #ifndef FROST_ENABLE_IR_DOUBLE_TAP
 #define FROST_ENABLE_IR_DOUBLE_TAP 0
@@ -1351,7 +1359,11 @@ static void on_acknowledgement_input()
     if (reminder_engine_has_active_reminder())
     {
         reset_ir_tap_gesture();
+#if FROST_IR_ACKNOWLEDGES
         acknowledge_current_reminder();
+#else
+        ESP_LOGI(TAG, "IR tap ignored: answer with a sip or Done in the app");
+#endif
         return;
     }
 
@@ -2338,6 +2350,36 @@ extern "C" void app_main()
         {
             snooze_current_reminder();
         }
+        /*
+         * FR-REM-05: a logged sip answers the reminder on screen, whatever
+         * its type. FR-REM-04: with none on screen, a sip within 10 minutes
+         * of one that ended unanswered still counts it as done.
+         */
+        if (consumption_tracker_take_sip())
+        {
+            if (reminder_engine_has_active_reminder())
+            {
+                ESP_LOGI(TAG, "Sip logged: answering the reminder on screen");
+                acknowledge_current_reminder();
+            }
+            else
+            {
+                reminder_engine_answer_recent_miss();
+            }
+        }
+        {
+            uint32_t pause_minutes = 0;
+            if (bluetooth_take_pause_request(&pause_minutes))
+            {
+                if (pause_minutes > 0 && reminder_engine_has_active_reminder() &&
+                    reminder_engine_get_active_type() != ReminderType::MEDICATION)
+                {
+                    aura_ui_note_outcome(AuraOutcome::CANCEL);
+                    reminder_engine_cancel_active();
+                }
+                reminder_engine_pause(pause_minutes);
+            }
+        }
         if (bluetooth_take_pomodoro_stop_request())
         {
             ESP_LOGI(TAG, "Pomodoro stopped from the app");
@@ -2600,6 +2642,11 @@ extern "C" void app_main()
                  */
                 reminder_engine_update(now);
                 aura_ui_reminder_update();
+
+                /* FR-REM-05: keep weighing the bottle so a sip can answer this reminder. */
+                consumption_tracker_set_enabled(true);
+                consumption_tracker_set_docked(dock_reported_state);
+                consumption_tracker_update();
 
                 if (!reminder_engine_has_active_reminder())
                 {

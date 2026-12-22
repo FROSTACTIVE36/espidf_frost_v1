@@ -384,6 +384,30 @@ void user_statistics_record_miss(ReminderType type, const char* token_id)
     save();
 }
 
+void user_statistics_undo_miss(ReminderType type, const char* token_id)
+{
+    /* FR-REM-04 grace: a late sip turns the last miss into an acknowledgement. */
+    if (!initialized) return;
+    ensure_current_day();
+
+    if (BasicCounter* counter = basic_counter(type))
+    {
+        if (counter->missed > 0) --counter->missed;
+    }
+    else if (type == ReminderType::MEDICATION)
+    {
+        TokenCounter* record = find_or_create(statistics_data.medicines, token_id);
+        if (record != nullptr && record->missed > 0) --record->missed;
+    }
+    else if (type == ReminderType::CUSTOM)
+    {
+        TokenCounter* record = find_or_create(statistics_data.custom_events, token_id);
+        if (record != nullptr && record->missed > 0) --record->missed;
+    }
+
+    save();
+}
+
 void user_statistics_record_medication_snooze(const char* token_id)
 {
     if (!initialized) return;

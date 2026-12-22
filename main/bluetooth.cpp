@@ -172,6 +172,8 @@ static std::atomic_bool chakra_start_requested{false};
 /* FR-POM-03: 0 = none, else the cycle count of an instant Pomodoro to start. */
 static std::atomic_int pomodoro_start_requested{0};
 static std::atomic_bool pomodoro_stop_requested{false};
+/* FR-REM-04: pause minutes asked for by the app; -1 = none, 0 = end the pause. */
+static std::atomic_int pause_requested{-1};
 static std::atomic_int sadhana_start_requested{-2};   // -2 none, -1 the first enabled, n = config index
 static std::atomic_bool sadhana_reset_requested{false};
 static std::atomic_bool bind_reset_requested{false};
@@ -972,6 +974,32 @@ static bool process_ble_command_unlocked(
         pomodoro_stop_requested.store(false);
         pomodoro_start_requested.store(cycles);
         set_ble_status("OK:POMO_START");
+        return true;
+    }
+
+    /*
+     * FR-REM-04: PAUSE:<minutes> (1..240; the app offers 30, 60 and 120)
+     * pauses every reminder except medication; PAUSE:OFF ends it.
+     */
+    if (strcmp(command, "PAUSE:OFF") == 0)
+    {
+        pause_requested.store(0);
+        set_ble_status("OK:PAUSE_OFF");
+        return true;
+    }
+    if (strncmp(command, "PAUSE:", 6) == 0)
+    {
+        char* end = nullptr;
+        const long minutes = strtol(command + 6, &end, 10);
+        if (end == command + 6 || *end != '\0' || minutes < 1 || minutes > 240)
+        {
+            set_ble_status("ERROR:PAUSE_MINUTES");
+            return false;
+        }
+        pause_requested.store(static_cast<int>(minutes));
+        char reply[24];
+        snprintf(reply, sizeof(reply), "OK:PAUSE_%ld", minutes);
+        set_ble_status(reply);
         return true;
     }
 
@@ -2607,6 +2635,14 @@ bool bluetooth_take_reminder_ack_request(void)
 bool bluetooth_take_reminder_snooze_request(void)
 {
     return reminder_snooze_requested.exchange(false);
+}
+
+bool bluetooth_take_pause_request(uint32_t* minutes)
+{
+    const int value = pause_requested.exchange(-1);
+    if (value < 0) return false;
+    if (minutes != nullptr) *minutes = static_cast<uint32_t>(value);
+    return true;
 }
 
 int bluetooth_take_pomodoro_start_request(void)

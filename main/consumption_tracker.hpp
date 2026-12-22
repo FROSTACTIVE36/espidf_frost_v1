@@ -26,6 +26,8 @@ bool consumption_tracker_is_busy();
 bool consumption_tracker_is_measuring();
 /* True once after a refill was detected (the bottle came back heavier). */
 bool consumption_tracker_take_refill();
+/* FR-REM-05: true once after a sip (consumption) was logged. */
+bool consumption_tracker_take_sip();
 /* The bottle is calibrated (capacity and empty weight learned). */
 bool consumption_tracker_bottle_learned();
 bool consumption_tracker_screen_active();

@@ -192,7 +192,7 @@ static void test_medication_snooze_requeues_after_delay()
     TEST_ASSERT_EQUAL(ReminderType::MEDICATION, reminder_engine_get_active_type());
 }
 
-static void test_snooze_ignored_for_non_medication()
+static void test_snooze_ignored_when_snooze_off()
 {
     reminder_engine_set_config(ReminderType::HYDRATION, standard(9, 0));
     tick_at(9, 0);
@@ -337,6 +337,79 @@ static void test_interval_times_fire()
     TEST_ASSERT_EQUAL(39, reminder_engine_get_active_reminder()->schedule_index);
 }
 
+static void test_snooze_works_for_any_type_with_snooze_on()
+{
+    ReminderConfig c = standard(9, 0);
+    c.snooze_min = 5;
+    reminder_engine_set_config(ReminderType::STRETCH, c);
+    tick_at(9, 0);
+    reminder_engine_snooze_active();
+    TEST_ASSERT_FALSE(reminder_engine_has_active_reminder());
+    TEST_ASSERT_EQUAL(0, fake::counters.stats_snooze);   // stats only for medication
+
+    fake::advance_ms(5ULL * 60ULL * 1000ULL);
+    reminder_engine_update(fake::wall_time());
+    TEST_ASSERT_TRUE(reminder_engine_has_active_reminder());
+    TEST_ASSERT_EQUAL(ReminderType::STRETCH, reminder_engine_get_active_type());
+}
+
+static void test_late_sip_within_grace_counts_as_done()
+{
+    reminder_engine_set_config(ReminderType::HYDRATION, standard(9, 0));
+    tick_at(9, 0);
+    fake::advance_ms(10000);
+    reminder_engine_update(fake::wall_time());
+    TEST_ASSERT_EQUAL(1, fake::counters.stats_miss[static_cast<int>(ReminderType::HYDRATION)]);
+
+    fake::advance_ms(9ULL * 60ULL * 1000ULL);
+    TEST_ASSERT_TRUE(reminder_engine_answer_recent_miss());
+    TEST_ASSERT_EQUAL(0, fake::counters.stats_miss[static_cast<int>(ReminderType::HYDRATION)]);
+    TEST_ASSERT_EQUAL(1, fake::counters.stats_ack[static_cast<int>(ReminderType::HYDRATION)]);
+    TEST_ASSERT_FALSE(reminder_engine_answer_recent_miss());   // only once
+}
+
+static void test_late_sip_after_grace_stays_missed()
+{
+    reminder_engine_set_config(ReminderType::STRETCH, standard(9, 0));
+    tick_at(9, 0);
+    fake::advance_ms(10000);
+    reminder_engine_update(fake::wall_time());
+    fake::advance_ms(11ULL * 60ULL * 1000ULL);
+    TEST_ASSERT_FALSE(reminder_engine_answer_recent_miss());
+    TEST_ASSERT_EQUAL(1, fake::counters.stats_miss[static_cast<int>(ReminderType::STRETCH)]);
+}
+
+static void test_pause_skips_all_but_medication()
+{
+    reminder_engine_set_config(ReminderType::HYDRATION, standard(9, 0));
+    reminder_engine_set_medication_config(medication(9, 1));
+    reminder_engine_pause(30);
+    TEST_ASSERT_TRUE(reminder_engine_pause_remaining_s() > 29U * 60U);
+
+    tick_at(9, 0);
+    TEST_ASSERT_FALSE(reminder_engine_has_active_reminder());
+    tick_at(9, 1);
+    TEST_ASSERT_EQUAL(ReminderType::MEDICATION, reminder_engine_get_active_type());
+}
+
+static void test_pause_ends_and_off_resumes()
+{
+    reminder_engine_set_config(ReminderType::HYDRATION, standard(9, 0));
+    reminder_engine_set_config(ReminderType::STRETCH, standard(9, 40));
+    reminder_engine_pause(30);
+    tick_at(9, 0);
+    TEST_ASSERT_FALSE(reminder_engine_has_active_reminder());
+
+    fake::advance_ms(31ULL * 60ULL * 1000ULL);
+    TEST_ASSERT_EQUAL(0, reminder_engine_pause_remaining_s());
+    tick_at(9, 40);
+    TEST_ASSERT_EQUAL(ReminderType::STRETCH, reminder_engine_get_active_type());
+
+    reminder_engine_pause(60);
+    reminder_engine_pause(0);
+    TEST_ASSERT_EQUAL(0, reminder_engine_pause_remaining_s());
+}
+
 int main()
 {
     setenv("TZ", "UTC0", 1);
@@ -350,7 +423,12 @@ int main()
     RUN_TEST(test_acknowledge_records_ack);
     RUN_TEST(test_medication_jumps_the_queue);
     RUN_TEST(test_medication_snooze_requeues_after_delay);
-    RUN_TEST(test_snooze_ignored_for_non_medication);
+    RUN_TEST(test_snooze_ignored_when_snooze_off);
+    RUN_TEST(test_snooze_works_for_any_type_with_snooze_on);
+    RUN_TEST(test_late_sip_within_grace_counts_as_done);
+    RUN_TEST(test_late_sip_after_grace_stays_missed);
+    RUN_TEST(test_pause_skips_all_but_medication);
+    RUN_TEST(test_pause_ends_and_off_resumes);
     RUN_TEST(test_dnd_skips_all_but_medication);
     RUN_TEST(test_hold_queues_until_released);
     RUN_TEST(test_ack_shows_queued_reminders_as_previews);

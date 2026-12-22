@@ -64,6 +64,8 @@ struct ReminderConfig
     // FR-REM-01 interval mode: every interval_min minutes from interval_start to interval_end
     // (0 = no interval). Kept for logs; the times above already include it.
     uint16_t interval_min = 0;
+    // FR-REM-05: snooze from the app (0 = off, 1..120 min). Medication has its own.
+    uint16_t snooze_min = 0;
     ReminderTime interval_start = {};
     ReminderTime interval_end = {};
 
@@ -202,6 +204,7 @@ struct CustomReminderConfig
     bool require_ack = true;
     CustomEvent events[MAX_CUSTOM_EVENTS] = {};
     std::size_t event_count = 0;
+    uint16_t snooze_min = 0;   // FR-REM-05: 0 = off
 };
 
 /*
@@ -219,6 +222,7 @@ struct BottleCleanConfig
 
     // User sound: /mp3/NNNN.mp3 uploaded by the app (1000..9999), 0 = built-in tone.
     uint16_t sound = 0;
+    uint16_t snooze_min = 0;   // FR-REM-05: 0 = off
 };
 
 /*

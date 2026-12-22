@@ -67,6 +67,22 @@ static SadhanaConfig sadhana_config;
 
 static ActiveReminder active_reminder;
 
+/* FR-REM-04 grace: the last reminder that ended unanswered, for a late sip. */
+static constexpr uint64_t GRACE_MS = 10ULL * 60ULL * 1000ULL;
+struct RecentMiss
+{
+    bool valid = false;
+    ReminderType type = ReminderType::HYDRATION;
+    int item_index = -1;
+    int sched_minute = -1;
+    bool counted = false;     // a miss was recorded in the statistics
+    uint64_t ended_ms = 0;
+};
+static RecentMiss recent_miss;
+
+/* FR-REM-04 pause: until this time only medication reminders are queued. */
+static uint64_t pause_until_ms = 0;
+
 /* ---------- Fired ledger (FR-REM-02) ----------
  * Every scheduled time has a slot that records the minute it last fired for,
  * today. It is saved in NVS ("frost_fired"), so a reboot does not fire a time
@@ -632,6 +648,14 @@ static bool enqueue_reminder(
         return true;
     }
 
+    if (reminder.type != ReminderType::MEDICATION && pause_until_ms != 0 &&
+        current_millis() < pause_until_ms)
+    {
+        /* Like DND: a paused time counts as consumed and does not fire later. */
+        ESP_LOGI(TAG, "Paused: skipped %s", reminder_type_name(reminder.type));
+        return true;
+    }
+
     if (queue_count >= REMINDER_QUEUE_SIZE)
     {
         ESP_LOGW(
@@ -992,6 +1016,7 @@ static void update_standard_reminder(ReminderType type, const std::tm& time_info
         reminder.type = type;
         reminder.display_ms = config.display_ms;
         reminder.require_ack = config.require_ack;
+        reminder.snooze_min = config.snooze_min;
         reminder.schedule_index = static_cast<int>(i);
         fire_slot(slot, due, reminder);
     }
@@ -1155,6 +1180,7 @@ static void update_bottle_clean(const std::tm& time_info)
     reminder.type = ReminderType::BOTTLE_CLEAN;
     reminder.display_ms = bottle_clean_config.display_ms;
     reminder.require_ack = bottle_clean_config.require_ack;
+    reminder.snooze_min = bottle_clean_config.snooze_min;
 
     fire_slot(SLOT_BOTTLE, due, reminder);
 }
@@ -1185,6 +1211,7 @@ static void update_custom(const std::tm& time_info)
             reminder.schedule_index = static_cast<int>(i);
             reminder.display_ms = custom_config.display_ms;
             reminder.require_ack = custom_config.require_ack;
+            reminder.snooze_min = custom_config.snooze_min;
             fire_slot(slot, due, reminder);
         }
     }
@@ -1738,6 +1765,13 @@ void reminder_engine_update(
                 );
             }
 
+            recent_miss.valid = true;
+            recent_miss.type = active_reminder.type;
+            recent_miss.item_index = active_reminder.item_index;
+            recent_miss.sched_minute = active_reminder.sched_minute;
+            recent_miss.counted = active_reminder.require_ack;
+            recent_miss.ended_ms = now_ms;
+
             finish_active_reminder();
         }
     }
@@ -1879,35 +1913,32 @@ void reminder_engine_snooze_active()
     }
 
     /*
-     * Snooze is supported only for medication reminders.
-     * Every other reminder ignores the snooze command.
+     * FR-REM-05: snooze works for medication and for any reminder whose
+     * config has snooze_min > 0 (sent from the app only). Others ignore it.
      */
-    if (active_reminder.type != ReminderType::MEDICATION)
+    if (active_reminder.snooze_min == 0)
     {
         ESP_LOGW(
             TAG,
-            "Snooze rejected for %s; only medication supports snooze",
+            "Snooze rejected for %s; snooze is off for it",
             reminder_type_name(active_reminder.type)
         );
         return;
     }
 
-    if (active_reminder.snooze_min == 0)
+    if (active_reminder.type == ReminderType::MEDICATION)
     {
-        ESP_LOGW(TAG, "Medication snooze duration is zero");
-        return;
+        user_statistics_record_medication_snooze(
+            statistics_token_id(
+                active_reminder.type,
+                active_reminder.item_index
+            )
+        );
     }
-
-    user_statistics_record_medication_snooze(
-        statistics_token_id(
-            active_reminder.type,
-            active_reminder.item_index
-        )
-    );
 
     QueuedReminder reminder;
 
-    reminder.type = ReminderType::MEDICATION;
+    reminder.type = active_reminder.type;
     reminder.item_index = active_reminder.item_index;
     reminder.schedule_index = active_reminder.schedule_index;
     reminder.sched_minute = active_reminder.sched_minute;   // a snoozed dose still fills its own dot
@@ -1930,7 +1961,8 @@ void reminder_engine_snooze_active()
 
     ESP_LOGI(
         TAG,
-        "Medication snoozed for %u minutes",
+        "%s snoozed for %u minutes",
+        reminder_type_name(active_reminder.type),
         static_cast<unsigned>(active_reminder.snooze_min)
     );
 
@@ -1978,4 +2010,62 @@ void reminder_engine_cancel_active()
 {
     finish_active_reminder();
     start_next_queued_reminder();
+}
+
+bool reminder_engine_answer_recent_miss()
+{
+    /*
+     * FR-REM-04 grace: a sip up to GRACE_MS after a reminder ended unanswered
+     * still counts as done: the miss becomes an acknowledgement.
+     */
+    if (!recent_miss.valid || current_millis() - recent_miss.ended_ms > GRACE_MS)
+    {
+        recent_miss.valid = false;
+        return false;
+    }
+    const RecentMiss m = recent_miss;
+    recent_miss.valid = false;
+
+    const char* token = statistics_token_id(m.type, m.item_index);
+    if (m.counted) user_statistics_undo_miss(m.type, token);
+    user_statistics_record_ack(m.type, token);
+    if (m.type == ReminderType::HYDRATION) reminder_engine_note_drink(std::time(nullptr));
+    type_note_ack(m.type);
+    done_today_add(m.type, m.sched_minute);
+    ESP_LOGI(TAG, "Late sip within grace: %s counted as done", reminder_type_name(m.type));
+    return true;
+}
+
+void reminder_engine_pause(uint32_t minutes)
+{
+    if (minutes == 0)
+    {
+        pause_until_ms = 0;
+        ESP_LOGI(TAG, "Pause ended");
+        return;
+    }
+    pause_until_ms = current_millis() + static_cast<uint64_t>(minutes) * 60000ULL;
+
+    /* Drop waiting non-medication reminders, like DND. */
+    QueuedReminder kept[REMINDER_QUEUE_SIZE] = {};
+    std::size_t kept_count = 0;
+    for (std::size_t i = 0; i < queue_count; ++i)
+    {
+        const QueuedReminder& q = reminder_queue[(queue_head + i) % REMINDER_QUEUE_SIZE];
+        if (q.type == ReminderType::MEDICATION) kept[kept_count++] = q;
+    }
+    queue_head = 0;
+    queue_tail = kept_count % REMINDER_QUEUE_SIZE;
+    queue_count = kept_count;
+    for (std::size_t i = 0; i < kept_count; ++i) reminder_queue[i] = kept[i];
+    ack_preview_active = false;
+    ack_preview_remaining = 0;
+    ESP_LOGI(TAG, "Paused for %u minutes (medication still shown)", static_cast<unsigned>(minutes));
+}
+
+uint32_t reminder_engine_pause_remaining_s()
+{
+    const uint64_t now = current_millis();
+    if (pause_until_ms == 0 || now >= pause_until_ms) return 0;
+    return static_cast<uint32_t>((pause_until_ms - now + 999) / 1000);
 }

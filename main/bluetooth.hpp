@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 
@@ -66,6 +67,8 @@ bool bluetooth_take_chakra_start_request(void);
 /* FR-POM-03: cycles of an instant Pomodoro asked for by the app (0 = none), and a stop. */
 int bluetooth_take_pomodoro_start_request(void);
 bool bluetooth_take_pomodoro_stop_request(void);
+/* FR-REM-04: a pause from the app (minutes 1..240, 0 = end it). */
+bool bluetooth_take_pause_request(uint32_t* minutes);
 /* Sadhana: SADHANA:START[:n] (*index = n, or -1 for the first enabled) and SADHANA:RESET. */
 bool bluetooth_take_sadhana_start_request(int* index);
 bool bluetooth_take_sadhana_reset_request(void);

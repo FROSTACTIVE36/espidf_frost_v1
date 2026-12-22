@@ -240,6 +240,17 @@ static void test_interval_capped_and_invalid_ignored()
     TEST_ASSERT_FALSE(reminder_engine_get_config(ReminderType::WALK)->enabled);   // end before start
 }
 
+static void test_snooze_min_parsed_and_clamped()
+{
+    TEST_ASSERT_TRUE(apply(R"({"reminders":{"stretch":{
+        "enabled":true,"start_date":"2026-01-01","end_date":"2027-12-31",
+        "abs":{"times":[{"h":9,"m":0}]},"snooze_min":500},
+        "hydration":{"enabled":true,"start_date":"2026-01-01","end_date":"2027-12-31",
+        "abs":{"times":[{"h":9,"m":0}]}}}})"));
+    TEST_ASSERT_EQUAL_UINT16(120, reminder_engine_get_config(ReminderType::STRETCH)->snooze_min);
+    TEST_ASSERT_EQUAL_UINT16(0, reminder_engine_get_config(ReminderType::HYDRATION)->snooze_min);
+}
+
 int main()
 {
     setenv("TZ", "UTC0", 1);
@@ -262,5 +273,6 @@ int main()
     RUN_TEST(test_interval_expands_to_times);
     RUN_TEST(test_interval_merges_with_fixed_times);
     RUN_TEST(test_interval_capped_and_invalid_ignored);
+    RUN_TEST(test_snooze_min_parsed_and_clamped);
     return UNITY_END();
 }

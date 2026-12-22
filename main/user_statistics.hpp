@@ -19,6 +19,12 @@ void user_statistics_record_miss(
     const char* token_id = nullptr
 );
 
+/* FR-REM-04 grace: take back one miss of this type (or medicine/event token). */
+void user_statistics_undo_miss(
+    ReminderType type,
+    const char* token_id = nullptr
+);
+
 void user_statistics_record_medication_snooze(
     const char* token_id
 );

@@ -71,6 +71,7 @@ enum class TrackerState : uint8_t
 
 TrackerState state = TrackerState::IDLE;
 bool refill_pending = false;
+bool sip_pending = false;
 bool initialized = false;
 bool daily_loaded = false;
 bool tracking_enabled = true;
@@ -411,6 +412,7 @@ void process_weight(float total_grams)
         daily_consumed_ml += last_consumed_ml;
         reminder_engine_note_drink(std::time(nullptr));
         user_statistics_add_hydration_ml(last_consumed_ml);
+        sip_pending = true;   // FR-REM-05: main.cpp answers the reminder on screen
         save_daily();
 
         ESP_LOGI(
@@ -733,6 +735,13 @@ bool consumption_tracker_is_measuring()
     if (!initialized || !tracking_enabled) return false;
     if (state != TrackerState::SETTLING && state != TrackerState::MEASURING) return false;
     return consumption_tracker_bottle_learned();
+}
+
+bool consumption_tracker_take_sip()
+{
+    const bool sip = sip_pending;
+    sip_pending = false;
+    return sip;
 }
 
 bool consumption_tracker_take_refill()

@@ -451,6 +451,15 @@ static void parse_interval(const cJSON* reminder_json, ReminderConfig& config)
     }
 }
 
+/* FR-REM-05: optional "snooze_min" (0 = off, 1..120); out-of-range values are clamped. */
+static uint16_t get_snooze_min(const cJSON* object)
+{
+    int value = get_int(object, "snooze_min", 0);
+    if (value < 0) value = 0;
+    if (value > 120) value = 120;
+    return static_cast<uint16_t>(value);
+}
+
 static ReminderConfig parse_standard_config(const cJSON* reminder_json)
 {
     ReminderConfig config;
@@ -459,6 +468,7 @@ static ReminderConfig parse_standard_config(const cJSON* reminder_json)
         get_int(reminder_json, "display_ms", 10000));
     config.require_ack = get_bool(reminder_json, "require_ack", true);
     config.sound = get_sound(reminder_json);
+    config.snooze_min = get_snooze_min(reminder_json);
     config.day_mask = parse_day_mask(reminder_json, "days");
     const bool valid_range = parse_date_range(
         reminder_json, config.start_date, config.end_date);
@@ -497,6 +507,7 @@ static BottleCleanConfig parse_bottle_clean_config(
     config.display_ms = static_cast<uint32_t>(display_ms);
 
     config.require_ack = get_bool(bottle_clean_json, "require_ack", true);
+    config.snooze_min = get_snooze_min(bottle_clean_json);
     config.sound = get_sound(bottle_clean_json);
     if (!valid_range || !valid_time)
     {
@@ -837,6 +848,7 @@ static CustomReminderConfig parse_custom_config(
         );
 
     config.require_ack = get_bool(custom_json, "require_ack", true);
+    config.snooze_min = get_snooze_min(custom_json);
     config.display_ms = static_cast<uint32_t>(
         get_int(custom_json, "display_ms", 60000));
 const cJSON* events =

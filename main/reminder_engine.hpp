@@ -106,3 +106,17 @@ const SadhanaConfig* reminder_engine_get_sadhana_config();
 int reminder_engine_start_sadhana_now(int index);
 bool reminder_engine_meditation_is_chakra();
 void reminder_engine_chakra_finished();
+
+/*
+ * FR-REM-04 grace period: call when a sip is logged and no reminder is on
+ * screen. If a reminder ended unanswered at most 10 minutes ago, it counts as
+ * done instead of missed. Returns true when one was credited.
+ */
+bool reminder_engine_answer_recent_miss();
+
+/*
+ * FR-REM-04 pause from the app: for `minutes` only medication reminders are
+ * queued; others due meanwhile are skipped (like DND). 0 ends the pause.
+ */
+void reminder_engine_pause(uint32_t minutes);
+uint32_t reminder_engine_pause_remaining_s();
