@@ -74,7 +74,7 @@ static ActiveReminder active_reminder;
  * fired up to CATCHUP_MINUTES late. A new day clears it. */
 static constexpr int CATCHUP_MINUTES = 30;
 static constexpr int SLOT_STANDARD = 0;
-static constexpr int SLOT_MEDITATION = SLOT_STANDARD + STANDARD_REMINDER_COUNT * MAX_ABSOLUTE_TIMES;
+static constexpr int SLOT_MEDITATION = SLOT_STANDARD + STANDARD_REMINDER_COUNT * MAX_STANDARD_TIMES;
 static constexpr int SLOT_MEDICATION = SLOT_MEDITATION + MAX_ABSOLUTE_TIMES;
 static constexpr int SLOT_CUSTOM = SLOT_MEDICATION + MAX_MEDICINES * MAX_DOSES_PER_MEDICINE;
 static constexpr int SLOT_BOTTLE = SLOT_CUSTOM + MAX_CUSTOM_EVENTS * MAX_ABSOLUTE_TIMES;
@@ -685,6 +685,47 @@ static void fire_slot(int slot, int due_minute, QueuedReminder reminder)
     }
 }
 
+/*
+ * A config sent while running (not the saved one applied at boot, which comes
+ * before the first update) must not fire times that already passed today: mark
+ * them as fired. At boot the ledger is not loaded yet, so a time missed during
+ * a reboot still catches up.
+ */
+static void ledger_mark_past_times()
+{
+    if (!fired_ledger_loaded) return;
+    const std::time_t now = std::time(nullptr);
+    std::tm d = {};
+    localtime_r(&now, &d);
+    ledger_roll(d);
+    const int current = minutes_from_midnight(d.tm_hour, d.tm_min);
+    const auto mark = [current](int slot, int due) {
+        if (due <= current) fired_ledger.minute[slot] = static_cast<uint16_t>(due);
+    };
+    for (std::size_t t = 0; t < STANDARD_REMINDER_COUNT; ++t)
+        for (std::size_t i = 0; i < standard_configs[t].absolute_time_count; ++i)
+            mark(SLOT_STANDARD + static_cast<int>(t * MAX_STANDARD_TIMES + i),
+                 minutes_from_midnight(standard_configs[t].absolute_times[i].hour,
+                                       standard_configs[t].absolute_times[i].minute));
+    for (std::size_t i = 0; i < meditation_config.time_count; ++i)
+        mark(SLOT_MEDITATION + static_cast<int>(i),
+             minutes_from_midnight(meditation_config.times[i].start.hour, meditation_config.times[i].start.minute));
+    for (std::size_t m = 0; m < medication_config.medicine_count; ++m)
+        for (std::size_t i = 0; i < medication_config.medicines[m].dose_count; ++i)
+            mark(SLOT_MEDICATION + static_cast<int>(m * MAX_DOSES_PER_MEDICINE + i),
+                 minutes_from_midnight(medication_config.medicines[m].doses[i].hour,
+                                       medication_config.medicines[m].doses[i].minute));
+    for (std::size_t e = 0; e < custom_config.event_count; ++e)
+        for (std::size_t i = 0; i < custom_config.events[e].time_count; ++i)
+            mark(SLOT_CUSTOM + static_cast<int>(e * MAX_ABSOLUTE_TIMES + i),
+                 minutes_from_midnight(custom_config.events[e].times[i].hour, custom_config.events[e].times[i].minute));
+    mark(SLOT_BOTTLE, minutes_from_midnight(bottle_clean_config.time.hour, bottle_clean_config.time.minute));
+    for (std::size_t i = 0; i < sadhana_config.count; ++i)
+        mark(SLOT_SADHANA + static_cast<int>(i),
+             minutes_from_midnight(sadhana_config.items[i].time.hour, sadhana_config.items[i].time.minute));
+    ledger_save();
+}
+
 static bool dequeue_reminder(
     QueuedReminder& reminder
 )
@@ -945,7 +986,7 @@ static void update_standard_reminder(ReminderType type, const std::tm& time_info
     {
         const ReminderTime& time = config.absolute_times[i];
         const int due = minutes_from_midnight(time.hour, time.minute);
-        const int slot = SLOT_STANDARD + index * static_cast<int>(MAX_ABSOLUTE_TIMES) + static_cast<int>(i);
+        const int slot = SLOT_STANDARD + index * static_cast<int>(MAX_STANDARD_TIMES) + static_cast<int>(i);
         if (!slot_due(slot, due, current_minute)) continue;
         QueuedReminder reminder;
         reminder.type = type;
@@ -1436,6 +1477,7 @@ bool reminder_engine_set_config(
     }
 
     standard_configs[index] = config;
+    ledger_mark_past_times();
 
     return true;
 }
@@ -1461,6 +1503,7 @@ void reminder_engine_set_meditation_config(
 )
 {
     meditation_config = config;
+    ledger_mark_past_times();
 }
 
 const MeditationConfig*
@@ -1502,6 +1545,7 @@ void reminder_engine_set_sadhana_config(const SadhanaConfig& config)
 {
     sadhana_config = config;
     sadhana_progress_apply_config(sadhana_config);
+    ledger_mark_past_times();
 }
 
 const SadhanaConfig* reminder_engine_get_sadhana_config()
@@ -1532,7 +1576,7 @@ void reminder_engine_set_medication_config(
 )
 {
     medication_config = config;
-
+    ledger_mark_past_times();
 }
 
 const MedicationConfig*
@@ -1546,7 +1590,7 @@ void reminder_engine_set_custom_config(
 )
 {
     custom_config = config;
-
+    ledger_mark_past_times();
 }
 
 const CustomReminderConfig*
@@ -1560,6 +1604,7 @@ void reminder_engine_set_bottle_clean_config(
 )
 {
     bottle_clean_config = config;
+    ledger_mark_past_times();
 }
 
 const BottleCleanConfig*

@@ -4,6 +4,10 @@
 #include <cstdint>
 
 static constexpr std::size_t MAX_ABSOLUTE_TIMES = 24;   // hourly all day
+// Hydration, stretch, eye and walk: fixed times plus interval times (FR-REM-01), e.g. every 30 min all day.
+static constexpr std::size_t MAX_STANDARD_TIMES = 48;
+static constexpr uint16_t MIN_INTERVAL_MIN = 15;
+static constexpr uint16_t MAX_INTERVAL_MIN = 720;
 
 static constexpr std::size_t MAX_MEDICINES = 8;
 static constexpr std::size_t MAX_DOSES_PER_MEDICINE = 8;
@@ -54,8 +58,14 @@ struct ReminderConfig
     ReminderDate start_date = {};
     ReminderDate end_date = {};
 
-    ReminderTime absolute_times[MAX_ABSOLUTE_TIMES] = {};
+    // Sorted fixed times, including the ones an interval expands to.
+    ReminderTime absolute_times[MAX_STANDARD_TIMES] = {};
     std::size_t absolute_time_count = 0;
+    // FR-REM-01 interval mode: every interval_min minutes from interval_start to interval_end
+    // (0 = no interval). Kept for logs; the times above already include it.
+    uint16_t interval_min = 0;
+    ReminderTime interval_start = {};
+    ReminderTime interval_end = {};
 
     // User sound: /mp3/NNNN.mp3 uploaded by the app (1000..9999), 0 = built-in tone.
     uint16_t sound = 0;

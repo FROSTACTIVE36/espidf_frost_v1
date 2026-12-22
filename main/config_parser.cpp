@@ -398,6 +398,59 @@ static void parse_absolute_times(
     }
 }
 
+/*
+ * FR-REM-01 interval mode, next to (or instead of) "abs":
+ *   "interval": {"every_min": 60, "start": {"h": 8, "m": 0}, "end": {"h": 20, "m": 0}}
+ * fires at start, start + every_min, ... up to end (same day). every_min is
+ * 15..720. The times are merged with the fixed ones, sorted, duplicates
+ * dropped, at most MAX_STANDARD_TIMES in all. A bad interval is ignored.
+ */
+static void parse_interval(const cJSON* reminder_json, ReminderConfig& config)
+{
+    const cJSON* interval = cJSON_GetObjectItemCaseSensitive(reminder_json, "interval");
+    if (!cJSON_IsObject(interval)) return;
+    const int every = get_int(interval, "every_min", 0);
+    ReminderTime start = {}, end = {};
+    if (every < MIN_INTERVAL_MIN || every > MAX_INTERVAL_MIN ||
+        !parse_reminder_time(cJSON_GetObjectItemCaseSensitive(interval, "start"), start) ||
+        !parse_reminder_time(cJSON_GetObjectItemCaseSensitive(interval, "end"), end))
+    {
+        ESP_LOGW(TAG, "Ignoring invalid interval (every_min %d..%d, start and end times)",
+                 MIN_INTERVAL_MIN, MAX_INTERVAL_MIN);
+        return;
+    }
+    const int first = start.hour * 60 + start.minute;
+    const int last = end.hour * 60 + end.minute;
+    if (last < first)
+    {
+        ESP_LOGW(TAG, "Ignoring interval: end is before start");
+        return;
+    }
+    config.interval_min = static_cast<uint16_t>(every);
+    config.interval_start = start;
+    config.interval_end = end;
+
+    bool used[24 * 60] = {};
+    for (std::size_t i = 0; i < config.absolute_time_count; ++i)
+        used[config.absolute_times[i].hour * 60 + config.absolute_times[i].minute] = true;
+    for (int m = first; m <= last; m += every) used[m] = true;
+
+    config.absolute_time_count = 0;
+    for (int m = 0; m < 24 * 60; ++m)
+    {
+        if (!used[m]) continue;
+        if (config.absolute_time_count >= MAX_STANDARD_TIMES)
+        {
+            ESP_LOGW(TAG, "Interval gives more than %u times; later ones dropped",
+                     static_cast<unsigned>(MAX_STANDARD_TIMES));
+            break;
+        }
+        config.absolute_times[config.absolute_time_count].hour = static_cast<uint8_t>(m / 60);
+        config.absolute_times[config.absolute_time_count].minute = static_cast<uint8_t>(m % 60);
+        ++config.absolute_time_count;
+    }
+}
+
 static ReminderConfig parse_standard_config(const cJSON* reminder_json)
 {
     ReminderConfig config;
@@ -410,6 +463,7 @@ static ReminderConfig parse_standard_config(const cJSON* reminder_json)
     const bool valid_range = parse_date_range(
         reminder_json, config.start_date, config.end_date);
     parse_absolute_times(reminder_json, config);
+    parse_interval(reminder_json, config);
     if (!valid_range || config.absolute_time_count == 0)
     {
         config.enabled = false;

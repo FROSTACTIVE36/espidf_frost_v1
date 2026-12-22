@@ -303,6 +303,14 @@ static void test_new_day_fires_again()
     TEST_ASSERT_TRUE(reminder_engine_has_active_reminder());
 }
 
+static void test_new_config_does_not_fire_past_times()
+{
+    tick_at(9, 15);   // engine running (ledger loaded); config arrives at 09:15
+    reminder_engine_set_config(ReminderType::HYDRATION, standard(9, 10));
+    tick_at(9, 20);   // 09:10 is in the past for this new config
+    TEST_ASSERT_FALSE(reminder_engine_has_active_reminder());
+}
+
 static void test_two_missed_times_both_queued()
 {
     ReminderConfig c = standard(9, 0);
@@ -312,6 +320,21 @@ static void test_two_missed_times_both_queued()
     tick_at(9, 15);
     TEST_ASSERT_TRUE(reminder_engine_has_active_reminder());
     TEST_ASSERT_EQUAL(1, reminder_engine_get_queue_count());
+}
+
+static void test_interval_times_fire()
+{
+    ReminderConfig c = standard(8, 0);
+    for (int i = 0; i < 40; ++i) c.absolute_times[i] = {static_cast<uint8_t>(8 + i / 4), static_cast<uint8_t>((i % 4) * 15)};
+    c.absolute_time_count = 40;   // more than the 24 fixed-time limit
+    reminder_engine_set_config(ReminderType::HYDRATION, c);
+    tick_at(17, 44);
+    TEST_ASSERT_TRUE(reminder_engine_has_active_reminder());   // 17:15 and 17:30 caught up at boot
+    reminder_engine_acknowledge_active();
+    reminder_engine_acknowledge_active();
+    tick_at(17, 45);   // index 39, beyond the 24 fixed-time limit
+    TEST_ASSERT_TRUE(reminder_engine_has_active_reminder());
+    TEST_ASSERT_EQUAL(39, reminder_engine_get_active_reminder()->schedule_index);
 }
 
 int main()
@@ -338,5 +361,7 @@ int main()
     RUN_TEST(test_config_push_does_not_refire);
     RUN_TEST(test_new_day_fires_again);
     RUN_TEST(test_two_missed_times_both_queued);
+    RUN_TEST(test_new_config_does_not_fire_past_times);
+    RUN_TEST(test_interval_times_fire);
     return UNITY_END();
 }

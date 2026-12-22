@@ -195,6 +195,51 @@ static void test_default_config_file_applies()
     TEST_ASSERT_TRUE(reminder_engine_get_config(ReminderType::HYDRATION)->enabled);
 }
 
+static void test_interval_expands_to_times()
+{
+    TEST_ASSERT_TRUE(apply(R"({"reminders":{"hydration":{
+        "enabled":true,"start_date":"2026-01-01","end_date":"2027-12-31",
+        "interval":{"every_min":60,"start":{"h":8,"m":0},"end":{"h":20,"m":0}}}}})"));
+    const ReminderConfig* c = reminder_engine_get_config(ReminderType::HYDRATION);
+    TEST_ASSERT_TRUE(c->enabled);
+    TEST_ASSERT_EQUAL(13, c->absolute_time_count);
+    TEST_ASSERT_EQUAL_UINT8(8, c->absolute_times[0].hour);
+    TEST_ASSERT_EQUAL_UINT8(20, c->absolute_times[12].hour);
+    TEST_ASSERT_EQUAL_UINT16(60, c->interval_min);
+}
+
+static void test_interval_merges_with_fixed_times()
+{
+    TEST_ASSERT_TRUE(apply(R"({"reminders":{"stretch":{
+        "enabled":true,"start_date":"2026-01-01","end_date":"2027-12-31",
+        "abs":{"times":[{"h":7,"m":15},{"h":10,"m":0}]},
+        "interval":{"every_min":120,"start":{"h":8,"m":0},"end":{"h":12,"m":0}}}}})"));
+    const ReminderConfig* c = reminder_engine_get_config(ReminderType::STRETCH);
+    // 07:15, 08:00, 10:00 (once), 12:00
+    TEST_ASSERT_EQUAL(4, c->absolute_time_count);
+    TEST_ASSERT_EQUAL_UINT8(7, c->absolute_times[0].hour);
+    TEST_ASSERT_EQUAL_UINT8(15, c->absolute_times[0].minute);
+    TEST_ASSERT_EQUAL_UINT8(12, c->absolute_times[3].hour);
+}
+
+static void test_interval_capped_and_invalid_ignored()
+{
+    TEST_ASSERT_TRUE(apply(R"({"reminders":{"eye":{
+        "enabled":true,"start_date":"2026-01-01","end_date":"2027-12-31",
+        "interval":{"every_min":15,"start":{"h":0,"m":0},"end":{"h":23,"m":45}}}}})"));
+    TEST_ASSERT_EQUAL(MAX_STANDARD_TIMES, reminder_engine_get_config(ReminderType::EYE)->absolute_time_count);
+
+    TEST_ASSERT_TRUE(apply(R"({"reminders":{"walk":{
+        "enabled":true,"start_date":"2026-01-01","end_date":"2027-12-31",
+        "interval":{"every_min":5,"start":{"h":8,"m":0},"end":{"h":9,"m":0}}}}})"));
+    TEST_ASSERT_FALSE(reminder_engine_get_config(ReminderType::WALK)->enabled);   // no valid times
+
+    TEST_ASSERT_TRUE(apply(R"({"reminders":{"walk":{
+        "enabled":true,"start_date":"2026-01-01","end_date":"2027-12-31",
+        "interval":{"every_min":60,"start":{"h":18,"m":0},"end":{"h":9,"m":0}}}}})"));
+    TEST_ASSERT_FALSE(reminder_engine_get_config(ReminderType::WALK)->enabled);   // end before start
+}
+
 int main()
 {
     setenv("TZ", "UTC0", 1);
@@ -214,5 +259,8 @@ int main()
     RUN_TEST(test_pomodoro_bad_dates_disable_it);
     RUN_TEST(test_audio_voice_limits);
     RUN_TEST(test_default_config_file_applies);
+    RUN_TEST(test_interval_expands_to_times);
+    RUN_TEST(test_interval_merges_with_fixed_times);
+    RUN_TEST(test_interval_capped_and_invalid_ignored);
     return UNITY_END();
 }
