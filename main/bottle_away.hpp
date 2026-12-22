@@ -17,13 +17,14 @@
 #ifdef FROST_BOTTLE_AWAY_FAST
 // Bench builds only: seconds instead of minutes, to test the flow quickly.
 inline constexpr uint64_t BOTTLE_AWAY_UNIT_MS = 1000ULL;
+inline constexpr uint64_t BOTTLE_AWAY_SHOW_MS = 10 * 1000ULL;                 // long enough to read, shorter than the repeat
 #else
 inline constexpr uint64_t BOTTLE_AWAY_UNIT_MS = 60ULL * 1000ULL;
+inline constexpr uint64_t BOTTLE_AWAY_SHOW_MS = 2 * BOTTLE_AWAY_UNIT_MS;      // each prompt stays this long
 #endif
 inline constexpr uint64_t BOTTLE_AWAY_PROMPT_MS = 45 * BOTTLE_AWAY_UNIT_MS;   // first prompt after this long off the dock
 inline constexpr uint64_t BOTTLE_AWAY_REPEAT_MS = 15 * BOTTLE_AWAY_UNIT_MS;   // then once every this long while still away
-inline constexpr uint64_t BOTTLE_AWAY_SHOW_MS = 2 * BOTTLE_AWAY_UNIT_MS;      // each prompt stays this long
-inline constexpr const char* BOTTLE_AWAY_TEXT = "Bottle away. Put it back on the dock";
+inline constexpr const char* BOTTLE_AWAY_TEXT = "No bottle on dock";
 
 /*
  * Call on every main loop pass once the dock state is known.
