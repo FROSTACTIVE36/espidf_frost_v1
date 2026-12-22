@@ -1,5 +1,6 @@
 #include "audio_manager.hpp"
 #include "frost_tune.hpp"
+#include "aura_ui.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -20,6 +21,10 @@
 namespace
 {
 const char* TAG = "AUDIO_MANAGER";
+
+/* FR-AUD-03: volume last sent to the DFPlayer, and whether it is night now. */
+uint8_t applied_volume = 255;
+bool night_now = false;
 
 /*
  * These defaults are used only when JSON has not supplied playlists.
@@ -947,7 +952,7 @@ void audio_manager_set_config(
     audio_config.volume =
         std::min<uint8_t>(audio_config.volume, 30);
 
-    dfplayer_set_volume(audio_config.volume);
+    applied_volume = 255;   // audio_manager_update() applies day or night volume
 
     background_mode = AudioBackgroundMode::NONE;
     playlist_index = 0;
@@ -996,8 +1001,16 @@ bool audio_manager_set_volume(uint8_t volume)
 
     audio_config.volume = volume;
 
+    if (night_now && audio_config.night_volume <= 30)
+    {
+        ESP_LOGI(TAG, "Day volume saved as %u; night volume %u stays until morning",
+                 static_cast<unsigned>(volume), static_cast<unsigned>(audio_config.night_volume));
+        return true;
+    }
+
     const esp_err_t result =
         dfplayer_set_volume(volume);
+    if (result == ESP_OK) applied_volume = volume;
 
     if (result != ESP_OK)
     {
@@ -1026,8 +1039,43 @@ uint8_t audio_manager_get_volume()
     return audio_config.volume;
 }
 
+bool audio_manager_set_night_volume(uint8_t volume)
+{
+    if (volume > 30 && volume != AUDIO_NIGHT_VOLUME_OFF) return false;
+    audio_config.night_volume = volume;
+    applied_volume = 255;   // re-applied on the next update
+    return true;
+}
+
+uint8_t audio_manager_get_night_volume()
+{
+    return audio_config.night_volume;
+}
+
+uint8_t audio_manager_get_effective_volume()
+{
+    return (night_now && audio_config.night_volume <= 30) ? audio_config.night_volume : audio_config.volume;
+}
+
 void audio_manager_update(time_t now)
 {
+    /* FR-AUD-03: switch between day and night volume at the window edges. */
+    night_now = aura_ui_is_night(now);
+    {
+        static int64_t last_attempt_us = 0;
+        const uint8_t wanted = audio_manager_get_effective_volume();
+        const int64_t now_us = esp_timer_get_time();
+        if (wanted != applied_volume && now_us - last_attempt_us >= 5000000 &&
+            (last_attempt_us = now_us, dfplayer_set_volume(wanted) == ESP_OK))
+        {
+            if (applied_volume != 255)
+            {
+                ESP_LOGI(TAG, "%s volume %u", night_now ? "Night" : "Day", static_cast<unsigned>(wanted));
+            }
+            applied_volume = wanted;
+        }
+    }
+
     if (eol_tone_request.exchange(false))
     {
         ESP_LOGI(TAG, "EOL speaker test");

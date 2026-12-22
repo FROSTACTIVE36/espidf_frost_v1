@@ -63,6 +63,7 @@ static const char *TAG = "FROST_BLE";
 
 static constexpr char VOLUME_NVS_NAMESPACE[] = "frost_audio";
 static constexpr char VOLUME_NVS_KEY[] = "volume";
+static constexpr char NIGHT_VOLUME_NVS_KEY[] = "night_vol";   // FR-AUD-03, 255 = off
 
 void bluetooth_restore_saved_volume(void)
 {
@@ -73,6 +74,12 @@ void bluetooth_restore_saved_volume(void)
     {
         ESP_LOGW(TAG, "Cannot open saved volume: %s", esp_err_to_name(err));
         return;
+    }
+
+    uint8_t night_volume = AUDIO_NIGHT_VOLUME_OFF;
+    if (nvs_get_u8(handle, NIGHT_VOLUME_NVS_KEY, &night_volume) == ESP_OK)
+    {
+        audio_manager_set_night_volume(night_volume);
     }
 
     uint8_t volume = 0;
@@ -89,6 +96,17 @@ void bluetooth_restore_saved_volume(void)
     {
         ESP_LOGW(TAG, "Could not restore saved volume %u", static_cast<unsigned>(volume));
     }
+}
+
+static esp_err_t save_night_volume(uint8_t volume)
+{
+    nvs_handle_t handle = 0;
+    esp_err_t err = nvs_open(VOLUME_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(handle, NIGHT_VOLUME_NVS_KEY, volume);
+    if (err == ESP_OK) err = nvs_commit(handle);
+    nvs_close(handle);
+    return err;
 }
 
 static esp_err_t save_volume(uint8_t volume)
@@ -971,6 +989,47 @@ static bool process_ble_command_unlocked(
      * FR-REM-04: PAUSE:<minutes> (1..240; the app offers 30, 60 and 120)
      * pauses every reminder except medication; PAUSE:OFF ends it.
      */
+    /*
+     * FR-AUD-03: VOLUME:NIGHT:<0..30> sets the volume used outside the Aura
+     * wake..sleep window; VOLUME:NIGHT:OFF uses the day volume all the time.
+     * VOLUME:NIGHT:GET reads it. Saved in NVS.
+     */
+    if (strncmp(command, "VOLUME:NIGHT:", 13) == 0)
+    {
+        const char* arg = command + 13;
+        char reply[40];
+        if (strcmp(arg, "GET") == 0)
+        {
+            const uint8_t v = audio_manager_get_night_volume();
+            if (v > 30) snprintf(reply, sizeof(reply), "OK:NIGHT_VOLUME_OFF");
+            else snprintf(reply, sizeof(reply), "OK:NIGHT_VOLUME_%u", static_cast<unsigned>(v));
+            set_ble_status(reply);
+            return true;
+        }
+        uint8_t value = AUDIO_NIGHT_VOLUME_OFF;
+        if (strcmp(arg, "OFF") != 0)
+        {
+            char* end = nullptr;
+            const long v = strtol(arg, &end, 10);
+            if (end == arg || *end != '\0' || v < 0 || v > 30)
+            {
+                set_ble_status("ERROR:VOLUME_RANGE");
+                return false;
+            }
+            value = static_cast<uint8_t>(v);
+        }
+        audio_manager_set_night_volume(value);
+        if (save_night_volume(value) != ESP_OK)
+        {
+            set_ble_status("ERROR:VOLUME_SAVE");
+            return false;
+        }
+        if (value > 30) snprintf(reply, sizeof(reply), "OK:NIGHT_VOLUME_OFF");
+        else snprintf(reply, sizeof(reply), "OK:NIGHT_VOLUME_%u", static_cast<unsigned>(value));
+        set_ble_status(reply);
+        return true;
+    }
+
     if (strcmp(command, "PAUSE:OFF") == 0)
     {
         pause_requested.store(0);

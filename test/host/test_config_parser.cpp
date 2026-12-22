@@ -8,6 +8,7 @@
 #include <ctime>
 
 #include "config_parser.hpp"
+#include "audio_manager.hpp"
 #include "pomodoro.hpp"
 #include "reminder_engine.hpp"
 #include "test_support.hpp"
@@ -251,6 +252,14 @@ static void test_snooze_min_parsed_and_clamped()
     TEST_ASSERT_EQUAL_UINT16(0, reminder_engine_get_config(ReminderType::HYDRATION)->snooze_min);
 }
 
+static void test_night_volume_parsed()
+{
+    TEST_ASSERT_TRUE(apply(R"({"reminders":{},"audio":{"volume":20,"night_volume":6}})"));
+    TEST_ASSERT_EQUAL_UINT8(6, audio_manager_get_config().night_volume);
+    TEST_ASSERT_TRUE(apply(R"({"reminders":{},"audio":{"volume":20,"night_volume":-1}})"));
+    TEST_ASSERT_EQUAL_UINT8(AUDIO_NIGHT_VOLUME_OFF, audio_manager_get_config().night_volume);
+}
+
 int main()
 {
     setenv("TZ", "UTC0", 1);
@@ -274,5 +283,6 @@ int main()
     RUN_TEST(test_interval_merges_with_fixed_times);
     RUN_TEST(test_interval_capped_and_invalid_ignored);
     RUN_TEST(test_snooze_min_parsed_and_clamped);
+    RUN_TEST(test_night_volume_parsed);
     return UNITY_END();
 }

@@ -1219,6 +1219,13 @@ static AudioManagerConfig parse_audio_config(
     config.volume =
         static_cast<uint8_t>(volume);
 
+    /* FR-AUD-03: "night_volume": 0..30, or -1 for off (same as day). */
+    if (cJSON_GetObjectItemCaseSensitive(audio_json, "night_volume") != nullptr)
+    {
+        const int night = get_int(audio_json, "night_volume", -1);
+        config.night_volume = (night < 0) ? AUDIO_NIGHT_VOLUME_OFF : static_cast<uint8_t>(night > 30 ? 30 : night);
+    }
+
     config.pomodoro =
         parse_audio_playlist(
             cJSON_GetObjectItemCaseSensitive(

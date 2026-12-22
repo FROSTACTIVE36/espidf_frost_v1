@@ -43,7 +43,13 @@ struct AudioManagerConfig
 
     HealingScheduleConfig healing_schedules[MAX_HEALING_SCHEDULES] = {};
     std::size_t healing_schedule_count = 0;
+
+    // FR-AUD-03: volume during the night (outside the Aura wake..sleep window),
+    // 0..30; AUDIO_NIGHT_VOLUME_OFF = same as the day volume.
+    uint8_t night_volume = 255;
 };
+
+constexpr uint8_t AUDIO_NIGHT_VOLUME_OFF = 255;
 
 enum class AudioBackgroundMode : uint8_t
 {
@@ -64,6 +70,12 @@ const AudioManagerConfig& audio_manager_get_config();
 
 bool audio_manager_set_volume(uint8_t volume);
 uint8_t audio_manager_get_volume();
+
+/* FR-AUD-03: night volume 0..30, or AUDIO_NIGHT_VOLUME_OFF. Applied by audio_manager_update(). */
+bool audio_manager_set_night_volume(uint8_t volume);
+uint8_t audio_manager_get_night_volume();
+/* Volume the speaker is set to right now (day or night). */
+uint8_t audio_manager_get_effective_volume();
 
 void audio_manager_start_pomodoro();
 void audio_manager_start_pomodoro_focus();

@@ -44,6 +44,9 @@ void aura_ui_reminder_finished(ReminderType type, int item_index, int schedule_i
 /* Call right before acknowledging, snoozing or cancelling the active reminder. */
 void aura_ui_note_outcome(AuraOutcome outcome);
 
+/* True outside the Aura wake..sleep window (FR-AUD-03 night volume uses it). */
+bool aura_ui_is_night(std::time_t now);
+
 /* REMINDER state: animate the current reminder. */
 void aura_ui_reminder_update();
 

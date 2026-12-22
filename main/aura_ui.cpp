@@ -406,6 +406,11 @@ bool is_night(std::time_t now)
 
 /* ================================================================ public */
 
+bool aura_ui_is_night(std::time_t now)
+{
+    return is_night(now);
+}
+
 void aura_ui_init()
 {
     rem = Reminder{};

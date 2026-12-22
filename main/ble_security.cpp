@@ -43,6 +43,7 @@ bool ble_command_is_read_only(const char* command)
         "MODULES:GET",
         "LOG:GET",
         "LOG:NEXT",
+        "VOLUME:NIGHT:GET",
     };
     for (const char* entry : READ_ONLY)
     {
