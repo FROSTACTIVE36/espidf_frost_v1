@@ -38,6 +38,7 @@
 #include "aura_face.hpp"
 #include "display_mirror.hpp"
 #include "frost_errors.hpp"
+#include "onboarding.hpp"
 
 
 static const char *TAG = "FROST_DISPLAY";
@@ -2305,6 +2306,25 @@ void display_show_home(const HomeScreenState& s)
         const int mx = badge ? 80 : 120;
         screen.fillSmoothCircle(mx, 30, 8, TFT_WHITE);
         screen.fillSmoothCircle(mx + 5, 27, 8, home_rgb(0x041828));
+    }
+
+    /*
+     * FR-CON-06: settings gear while the app has not paired yet (setup
+     * pending). Top centre when free, otherwise to the right.
+     */
+    if (!onboarding_is_bound())
+    {
+        const int gx = (badge || s.dnd) ? 160 : 120;
+        const int gy = 30;
+        const uint32_t gear = home_rgb(0x8FB0B8);
+        for (int i = 0; i < 8; ++i)
+        {
+            const float a = static_cast<float>(i) * 0.785398f;   // 45 degree steps
+            screen.fillSmoothCircle(gx + static_cast<int>(lroundf(8.0f * cosf(a))),
+                                    gy + static_cast<int>(lroundf(8.0f * sinf(a))), 2, gear);
+        }
+        screen.fillSmoothCircle(gx, gy, 7, gear);
+        screen.fillSmoothCircle(gx, gy, 3, home_rgb(0x041828));
     }
 
     draw_ota_full_screen_progress_arc();   // the island itself is drawn by present_screen_frame

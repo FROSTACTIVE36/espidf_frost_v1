@@ -223,12 +223,27 @@ static void transition_system_state(
  * reminders that come due are queued, not lost, and shown once it ends. One on
  * screen when the hold starts goes back to the front of the queue.
  */
+/*
+ * FR-CON-06: no QR screen and no onboarding block. An unpaired Aura runs on
+ * the factory default settings straight away and shows a small settings icon
+ * at the top of the home screen until the app pairs (BIND:OK).
+ * Set FROST_ONBOARDING_BLOCKS=1 to bring back the old QR screen block.
+ */
+#ifndef FROST_ONBOARDING_BLOCKS
+#define FROST_ONBOARDING_BLOCKS 0
+#endif
+
+static bool onboarding_blocks()
+{
+    return FROST_ONBOARDING_BLOCKS && onboarding_is_required();
+}
+
 static bool reminder_hold_wanted(uint64_t now_ms)
 {
     return ota_manager_is_busy() ||
            audio_upload_is_busy() ||
            bottle_calibration_is_active() ||
-           onboarding_is_required() ||
+           onboarding_blocks() ||
            // A reminder already on screen outranks the drink result, as before.
            (consumption_tracker_screen_active() && !reminder_engine_has_active_reminder()) ||
            (service_error != 0 && !service_bypass_active(now_ms));
@@ -250,7 +265,7 @@ static SystemState determine_system_state()
 {
     if (service_error != 0 && !service_bypass_active(application_millis())) return SystemState::SERVICE_ERROR;
 
-    if (onboarding_is_required())
+    if (onboarding_blocks())
     {
         return SystemState::ONBOARDING;
     }
@@ -2068,7 +2083,7 @@ extern "C" void app_main()
     vTaskDelay(pdMS_TO_TICKS(2500));
 
     /* Show onboarding only after logo + welcome on an unbound device. */
-    if (onboarding_is_required())
+    if (onboarding_blocks())
     {
         display_show_onboarding_qr();
     }
@@ -2269,7 +2284,7 @@ extern "C" void app_main()
             last_idle_display_ms = 0;
             if (service_error)
             {
-                if (onboarding_is_required()) display_show_onboarding_qr();
+                if (onboarding_blocks()) display_show_onboarding_qr();
                 else display_show_home_clock(now);
             }
         }
@@ -2340,7 +2355,9 @@ extern "C" void app_main()
         {
             if (onboarding_reset_binding() == ESP_OK)
             {
-                display_show_onboarding_qr();
+                errors_raise(err::NOT_PAIRED, "binding reset");
+                if (onboarding_blocks()) display_show_onboarding_qr();
+                else last_idle_display_ms = 0;   // redraw home with the settings icon
             }
         }
 
@@ -2348,7 +2365,8 @@ extern "C" void app_main()
         {
             if (onboarding_confirm_binding() == ESP_OK)
             {
-                last_idle_display_ms = 0;
+                errors_clear(err::NOT_PAIRED);
+                last_idle_display_ms = 0;   // redraw home without the settings icon
             }
         }
 
@@ -2460,7 +2478,7 @@ extern "C" void app_main()
         }
 
         const bool onboarding_active =
-            onboarding_is_required();
+            onboarding_blocks();
 
         /*
          * Lightweight common services.
@@ -2560,7 +2578,7 @@ extern "C" void app_main()
             case SystemState::ONBOARDING:
             {
                 reminder_engine_update(now);   // FR-REM-06: queued, shown after setup
-                if (!onboarding_is_required())
+                if (!onboarding_blocks())
                 {
                     transition_system_state(
                         determine_system_state(),

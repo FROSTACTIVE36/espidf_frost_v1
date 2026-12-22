@@ -58,7 +58,7 @@ static const ErrInfo CATALOGUE[] = {
     {err::TARE_DRIFT,         ErrClass::BADGE, "Scale drift",       "Re-tare scale"},
     {err::WEIGHT_MOVING,      ErrClass::TOAST, "Bottle moving",     "Keep bottle still"},
     /* App and connection */
-    {err::NOT_PAIRED,         ErrClass::APP,   "Not paired",        "Scan QR with the app"},
+    {err::NOT_PAIRED,         ErrClass::APP,   "Not paired",        "Pair in the FROST app"},
     {err::SYNC_FAILED,        ErrClass::TOAST, "Sync failed",       "Sync again"},
     {err::WIFI_JOIN,          ErrClass::TOAST, "Wi-Fi failed",      "Check Wi-Fi in app"},
     {err::OTA_SERVER,         ErrClass::APP,   "Update server",     "Try later"},
