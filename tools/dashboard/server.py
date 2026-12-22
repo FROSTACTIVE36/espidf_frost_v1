@@ -37,6 +37,7 @@ sys.path.insert(0, HERE)
 import anim  # noqa: E402
 import checkpoint  # noqa: E402
 import config_sync  # noqa: E402
+import lockcheck  # noqa: E402
 import eol  # noqa: E402
 import generate  # noqa: E402
 import mirror  # noqa: E402
@@ -191,6 +192,7 @@ class Board:
         self.mirror = mirror.Mirror(self)
         self.ota = ota.OtaPush(self, ROOT)
         self.config = config_sync.ConfigPush(self, os.path.join(HERE, "out"))
+        self.lockcheck = lockcheck.LockCheck(self, lambda: self.config.saved().get("config"))
         self.voices = voices.Voices(self, HERE)
         self.bridge = audio_bridge.AudioBridge(self, self.voices)
         self.audiodiag = audiodiag.AudioDiag(self)
@@ -248,6 +250,7 @@ class Board:
         if "FROST_BLE: Status:" in line or "Chakra session requested" in line or "Sadhana session requested" in line:
             self.last_ble_reply = (time.time(), line.split(": ", 1)[-1].replace("Status: ", "").strip())   # for the Chakra card
         self.audiodiag.on_line(line)
+        self.lockcheck.on_line(line)
         if "FROST_ANIM:" in line:
             self.uploader.on_line(line)
         if "FROST_BLE:" in line or "JSON configuration" in line or "SCHEDULE " in line:
@@ -664,6 +667,10 @@ def act(name, body, board):
         return {"ok": True, "output": board.sysmon.start(body.get("period"))}
     elif name == "sysmon_off":
         return {"ok": True, "output": board.sysmon.stop()}
+    elif name == "lockcheck":
+        if body.get("config"):
+            board.config.save(body["config"])   # check with the schedule on screen
+        return {"ok": True, "output": board.lockcheck.start(body.get("check", "all"), body.get("transport", "usb"), body.get("ble_name"))}
     elif name == "config_send":
         return {"ok": True, "output": board.config.start(body.get("config"), body.get("clock"))}
     elif name == "default_config_save":
@@ -898,7 +905,7 @@ def make_handler(board):
                 if u.path == "/api/default_config":
                     return self.send(200, default_config_read())
                 if u.path == "/api/config":
-                    return self.send(200, {**board.config.saved(), "push": dict(board.config.state),
+                    return self.send(200, {**board.config.saved(), "push": dict(board.config.state), "lockcheck": board.lockcheck.state,
                                            "attached": board.ser is not None, "port": board.port})
                 if u.path == "/api/mirror":
                     q = parse_qs(u.query)

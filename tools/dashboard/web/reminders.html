@@ -147,6 +147,25 @@
         <div class="state" id="pushState" role="status" aria-live="polite"></div>
         <ul class="sched" id="sched" hidden></ul>
       </div>
+      <div class="card" style="display:grid;gap:8px" id="lockCard">
+        <h2>Firmware lock checks</h2>
+        <p class="note">Tests the engine lock (NFR-CON-01) on the board over USB, through the same command handler the app uses over Bluetooth. Uses the schedule on this page; "Under load" briefly shows a Chakra reminder and sets nothing else. "Clock" sets the board clock to this PC's time.</p>
+        <div class="toolbar">
+          <label class="note" style="display:flex;gap:6px;align-items:center">Send over
+            <select id="lockTransport"><option value="usb">USB serial (FROST BLE bridge)</option><option value="ble">Bluetooth (like the web app)</option></select>
+          </label>
+          <input id="lockBleName" placeholder="BLE name (blank = the board on USB)" style="min-width:220px" hidden>
+        </div>
+        <p class="note" id="lockBleNote" hidden>Bluetooth: this PC connects to the board's FROST service, writes each command and reads the reply, exactly like the web app. Disconnect the phone app first (the board takes one connection). The USB log stays attached to catch reboots and the "applied" line; the PC disconnects when the checks finish.</p>
+        <div class="toolbar">
+          <button class="btn blue sm" type="button" data-check="all">Run all 4</button>
+          <button class="btn sm" type="button" data-check="config">Config upload</button>
+          <button class="btn sm" type="button" data-check="stats">STATS</button>
+          <button class="btn sm" type="button" data-check="load">Under load</button>
+          <button class="btn sm" type="button" data-check="clock">Clock + calibration</button>
+        </div>
+        <ul class="checks" id="lockResults"></ul>
+      </div>
       <div class="card" style="display:grid;gap:8px">
         <h2>Checks</h2>
         <ul class="checks" id="checks"></ul>
@@ -597,9 +616,11 @@ async function poll() {
   else st.textContent = "";
   const sc = $("#sched"); sc.hidden = !(p.schedule && p.schedule.length);
   if (p.schedule) sc.replaceChildren(...p.schedule.map((x) => el("li", {}, x)));
+  renderLockChecks(j.lockcheck || {});
   $("#bSend").disabled = PUSH.busy || checks().some(([k]) => k === "e");
   $("#bSend").textContent = PUSH.busy ? "Syncing…" : "Sync to device";
-  clearTimeout(PUSH.timer); PUSH.timer = setTimeout(poll, PUSH.busy ? 400 : 3000);
+  const lockBusy = !!(j.lockcheck && j.lockcheck.running);
+  clearTimeout(PUSH.timer); PUSH.timer = setTimeout(poll, PUSH.busy || lockBusy ? 400 : 3000);
   return j;
 }
 function clockNow() { const d = new Date(); return ymd(d) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); }
@@ -608,6 +629,32 @@ $("#bSend").onclick = async () => {
   try { const j = await post("config_send", { config: C, clock: $("#setClock").checked ? clockNow() : null }); toast(j.output); PUSH.busy = true; poll(); }
   catch (e) { toast(e.message, true); }
 };
+// ---------------------------------------------------------------- firmware lock checks (NFR-CON-01)
+const LOCK_NAMES = { config: "Config upload", stats: "STATS read", load: "Under load (reminder + upload + STATS)", clock: "Clock + calibration" };
+function renderLockChecks(lc) {
+  const res = lc.results || {};
+  const busy = !!lc.running;
+  document.querySelectorAll("#lockCard [data-check]").forEach((b) => { b.disabled = busy || PUSH.busy; });
+  $("#lockResults").replaceChildren(...Object.keys(LOCK_NAMES).filter((k) => res[k]).map((k) => {
+    const r = res[k];
+    const cls = r.status === "pass" ? "ok" : r.status === "fail" ? "e" : "w";
+    const label = { pass: "PASS", fail: "FAIL", running: "running…", waiting: "waiting" }[r.status] || r.status;
+    const via = r.transport === "ble" ? " (Bluetooth)" : r.transport === "usb" ? " (USB)" : "";
+    const li = el("li", { className: cls }, el("b", {}, `${LOCK_NAMES[k]}${via}: ${label}`), r.detail ? " " + r.detail : "");
+    if (r.lines && r.lines.length) li.append(el("details", {}, el("summary", {}, "Board replies"), el("pre", { className: "json" }, r.lines.join("\n"))));
+    return li;
+  }));
+}
+$("#lockTransport").onchange = () => { const ble = $("#lockTransport").value === "ble"; $("#lockBleName").hidden = !ble; $("#lockBleNote").hidden = !ble; };
+document.querySelectorAll("#lockCard [data-check]").forEach((b) => {
+  b.onclick = async () => {
+    try {
+      const j = await post("lockcheck", { check: b.dataset.check, config: C, transport: $("#lockTransport").value, ble_name: $("#lockBleName").value.trim() || null });
+      toast(j.output); poll();
+    }
+    catch (e) { toast(e.message, true); }
+  };
+});
 $("#bAttach").onclick = async () => { try { await post("monitor", { on: true }); setTimeout(poll, 800); } catch (e) { toast(e.message, true); } };
 $("#bOpen").onclick = () => $("#file").click();
 $("#file").onchange = async (e) => {
