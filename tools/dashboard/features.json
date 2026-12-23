@@ -214,8 +214,8 @@
         "display.cpp",
         "main.cpp"
       ],
-      "tested": "none",
-      "todo": "Raj, 23 Dec (every focus lap). Built on Aura_Code and Frost_Spiritual, 23 Dec; not on a board yet."
+      "tested": "unit",
+      "todo": "Unit tests added 23 Dec (aecbe4f); not on a board yet."
     },
     {
       "id": "FR-POM-06",
@@ -227,8 +227,8 @@
         "display.cpp",
         "audio_manager.cpp"
       ],
-      "tested": "none",
-      "todo": "Raj, 23 Dec. Built on Aura_Code and Frost_Spiritual, 23 Dec; not on a board yet."
+      "tested": "unit",
+      "todo": "Unit tests added 23 Dec (aecbe4f); not on a board yet."
     },
     {
       "id": "FR-AUD-01",
@@ -350,7 +350,7 @@
     {
       "id": "FR-DSP-04",
       "area": "Display",
-      "name": "Dynamic island messages: Bluetooth connected or disconnected, Syncing then Habits loaded or Sync failed, Docked or Undocked, audio upload and update steps",
+      "name": "Dynamic island messages: Bluetooth connected or disconnected, Syncing then Habits loaded, Sync failed or Sync cancelled, Docked or Undocked, audio upload and update steps",
       "status": "implemented",
       "modules": [
         "action_log.cpp"
@@ -516,13 +516,13 @@
       "id": "FR-CON-06",
       "area": "Connectivity",
       "name": "No QR code on the screen and no onboarding block: Aura starts with default settings on the first power-on and works straight away. A settings icon at the top of the display shows that setup is pending until the app has paired and sent settings. The app QR code is printed on the manual and the sticker.",
-      "status": "partial",
+      "status": "implemented",
       "modules": [
         "main.cpp",
         "onboarding.cpp"
       ],
       "tested": "none",
-      "todo": "Review 16 Dec: the factory default config is applied on first power-on. Still to do: the QR screen and the ONBOARDING block remain until bound, and there is no settings icon."
+      "todo": "Built 22 and 23 Dec: no QR screen or onboarding block; the gear stays until the app has paired and sent settings. The settings part is not checked on the board."
     },
     {
       "id": "FR-CON-04",
@@ -551,20 +551,20 @@
     {
       "id": "FR-APP-01",
       "area": "Connectivity",
-      "name": "App first use: installed from the QR code on the manual or sticker, skippable \"how it works\" screens, connect to Aura over Bluetooth, set up the habits needed (app to follow)",
-      "status": "proposed",
+      "name": "App first use: installed from the QR code on the manual or sticker, skippable \"how it works\" screens, connect to Aura over Bluetooth, set up the habits needed",
+      "status": "partial",
       "modules": [],
       "tested": "none",
-      "todo": "App side (no firmware work)."
+      "todo": "22 Dec (web app PR 2 in Frost-Web-App-new-Design-): address /start for the QR code, three skippable screens, connect, choose habits, send. Pairs without a code. Tested off the board only; still to check with a real phone and Aura, and to put live. Still to do in the Android app."
     },
     {
       "id": "FR-APP-02",
       "area": "Connectivity",
-      "name": "App messages in plain words, never protocol terms: \"Successfully connected\", \"Device updated for habits\", \"Bottle saved\", \"New sounds saved\", \"Aura needs attention\" (app to follow)",
-      "status": "proposed",
+      "name": "App messages in plain words, never protocol terms: \"Successfully connected\", \"Device updated for habits\", \"Bottle saved\", \"New sounds saved\", \"Aura needs attention\"",
+      "status": "partial",
       "modules": [],
       "tested": "none",
-      "todo": "App side (no firmware work)."
+      "todo": "22 Dec (web app PR 2 in Frost-Web-App-new-Design-): every device reply is turned into plain words, including bottle setup, adding sounds and \"Aura needs attention\". Tested off the board only. Still to do in the Android app."
     },
     {
       "id": "NFR-SEC-01",
@@ -969,7 +969,7 @@
     {
       "id": "FR-SAD-01",
       "area": "Sadhana and Chakra (Frost_Spiritual)",
-      "name": "Sadhana config: up to 8 items in reminders.sadhana, each with id, label, time, days, start and end date, mantra_track (1\u20139999, 0 = silent, default 86), duration_min (1\u2013120, default 10), picture (one of the 7 chakras, unknown = Sahasrara), repeat (1\u20131008, default 108) and streak_days (0\u2013365, 0 = never ends, default 21).",
+      "name": "Sadhana config: up to 8 items in reminders.sadhana, each with id, label, time, days, start and end date, mantra_track (1–9999, 0 = silent, default 86), duration_min (1–120, default 10), picture (one of the 7 chakras, unknown = Sahasrara), repeat (1–1008, default 108) and streak_days (0–365, 0 = never ends, default 21).",
       "status": "implemented",
       "modules": [
         "config_parser.cpp",
@@ -1006,7 +1006,7 @@
     {
       "id": "FR-SAD-04",
       "area": "Sadhana and Chakra (Frost_Spiritual)",
-      "name": "Mantra repetitions spread evenly over the session (repetition k at k \u00d7 duration / repeat), at most one every 4 s; repetitions that do not fit are dropped and logged, and the Console warns.",
+      "name": "Mantra repetitions spread evenly over the session (repetition k at k × duration / repeat), at most one every 4 s; repetitions that do not fit are dropped and logged, and the Console warns.",
       "status": "implemented",
       "modules": [
         "aura_ui.cpp",
@@ -1152,7 +1152,7 @@
     {
       "id": "FR-CHK-03",
       "area": "Sadhana and Chakra (Frost_Spiritual)",
-      "name": "Each chakra lasts as long as its recording (tracks 0081\u20130087, played once per chakra), with 30 s rests between them: about 5.3 min in all.",
+      "name": "Each chakra lasts as long as its recording (tracks 0081–0087, played once per chakra), with 30 s rests between them: about 5.3 min in all.",
       "status": "implemented",
       "modules": [
         "reminder_types.hpp",
@@ -1160,7 +1160,7 @@
         "audio_manager.cpp"
       ],
       "tested": "hw_pass",
-      "todo": "21 Dec: chakras 1\u20135 and their rests timed to within 0.1 s; session 319.8 s, back to idle at the end."
+      "todo": "21 Dec: chakras 1–5 and their rests timed to within 0.1 s; session 319.8 s, back to idle at the end."
     },
     {
       "id": "APP-SAD-01",
@@ -1238,6 +1238,237 @@
       ],
       "tested": "none",
       "todo": "App side."
+    },
+    {
+      "id": "FR-DSP-07",
+      "area": "User journey",
+      "name": "On power-on the FROST logo shows, then cross-fades to the home screen.",
+      "status": "implemented",
+      "modules": [
+        "display.cpp"
+      ],
+      "tested": "none",
+      "todo": "Journey stage 1. Already in the firmware on Frost_Spiritual; not checked on the bench board."
+    },
+    {
+      "id": "FR-CAL-05",
+      "area": "User journey",
+      "name": "Bottle setup shows one screen per step with the ring, then a Done screen with the learned capacity. A step not finished within 3 minutes says \"Time is up, try again\".",
+      "status": "implemented",
+      "modules": [
+        "bottle_calibration.cpp"
+      ],
+      "tested": "none",
+      "todo": "Journey stage 3. The screens were already there; the time-up message is new (aecbe4f)."
+    },
+    {
+      "id": "FR-REM-09",
+      "area": "User journey",
+      "name": "Do Not Disturb, set from the app, holds every reminder except medication. It is kept after a restart and shows as a moon on the home screen.",
+      "status": "implemented",
+      "modules": [
+        "reminder_engine.cpp"
+      ],
+      "tested": "none",
+      "todo": "Journey stages 4 and 6. Already in the firmware on Frost_Spiritual; not checked on the bench board."
+    },
+    {
+      "id": "FR-HYD-16",
+      "area": "User journey",
+      "name": "After a counted drink a result screen shows the ml of the drink and today's total for 5 s.",
+      "status": "implemented",
+      "modules": [
+        "consumption_tracker.cpp"
+      ],
+      "tested": "none",
+      "todo": "Journey stage 7. Already in the firmware on Frost_Spiritual; not checked on the bench board."
+    },
+    {
+      "id": "FR-OTA-04",
+      "area": "User journey",
+      "name": "A firmware update shows a progress ring, then \"Update complete\" or the failure.",
+      "status": "implemented",
+      "modules": [
+        "ota_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": "Journey stage 9. Already in the firmware on Frost_Spiritual; not checked on the bench board."
+    },
+    {
+      "id": "APP-BOT-01",
+      "area": "User journey, app",
+      "name": "Add your bottle: each setup step with a picture, and \"Bottle saved\" only when Aura has saved it.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 3."
+    },
+    {
+      "id": "APP-HOM-01",
+      "area": "User journey, app",
+      "name": "The app's home shows today's progress, the habits and how much was drunk today.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stages 4 and 7."
+    },
+    {
+      "id": "APP-REM-04",
+      "area": "User journey, app",
+      "name": "Turn Do Not Disturb on and off.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 4."
+    },
+    {
+      "id": "APP-DAY-01",
+      "area": "User journey, app",
+      "name": "Set the wake-up time and bedtime.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 5. The firmware already reads them (aura.wake and aura.sleep in the settings)."
+    },
+    {
+      "id": "APP-REM-01",
+      "area": "User journey, app",
+      "name": "Answer a reminder with \"Done\" in the app.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 6."
+    },
+    {
+      "id": "APP-REM-02",
+      "area": "User journey, app",
+      "name": "Snooze a reminder from the app: medication, and any reminder with snooze turned on.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 6."
+    },
+    {
+      "id": "APP-REM-05",
+      "area": "User journey, app",
+      "name": "Choose how long a medication reminder snoozes.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 6. The firmware already reads it (snooze_min, 1 to 120)."
+    },
+    {
+      "id": "APP-BOT-02",
+      "area": "User journey, app",
+      "name": "Tell the user that a drink counts only when the bottle goes back on Aura.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 7. Covers the design limit in FR-HYD-13."
+    },
+    {
+      "id": "APP-POM-01",
+      "area": "User journey, app",
+      "name": "Start and stop a Pomodoro at once from the app.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 8."
+    },
+    {
+      "id": "APP-POM-02",
+      "area": "User journey, app",
+      "name": "Set the focus and break times.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 8."
+    },
+    {
+      "id": "APP-HAB-04",
+      "area": "User journey, app",
+      "name": "Schedule regular Pomodoro, meditation and healing sessions.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 8."
+    },
+    {
+      "id": "APP-SND-05",
+      "area": "User journey, app",
+      "name": "Pick the music for Pomodoro, meditation and healing.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 8."
+    },
+    {
+      "id": "APP-UPD-02",
+      "area": "User journey, app",
+      "name": "Start a firmware update from the app and show how it went.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 9."
+    },
+    {
+      "id": "APP-SND-03",
+      "area": "User journey, app",
+      "name": "Add new sounds from the phone, with the progress in percent, \"New sounds saved\", or the reason it failed.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 9."
+    },
+    {
+      "id": "APP-MSG-02",
+      "area": "User journey, app",
+      "name": "Say when Aura needs attention, and what to do.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 10."
+    },
+    {
+      "id": "APP-MSG-03",
+      "area": "User journey, app",
+      "name": "\"Got it\" marks a problem as seen, and its badge leaves the home screen.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. Journey stage 10. The firmware command is ERRORS:ACK."
     }
   ],
   "issues": [
