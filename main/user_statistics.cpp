@@ -5,7 +5,9 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <new>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "nvs.h"
 #include "consumption_tracker.hpp"
@@ -108,9 +110,9 @@ void save()
     }
 }
 
-DailyStatisticsRecord make_history_record(const StoredStatistics& source)
+/* Fills a zeroed record. The caller owns it, so it never sits on the main task's stack. */
+void make_history_record(const StoredStatistics& source, DailyStatisticsRecord& record)
 {
-    DailyStatisticsRecord record = {};
     record.version = 1;
     record.yyyymmdd = source.yyyymmdd;
     record.hydration_goal_ml = consumption_tracker_daily_goal_ml();
@@ -152,8 +154,6 @@ DailyStatisticsRecord make_history_record(const StoredStatistics& source)
         output.last_ack_timestamp = input.last_ack_timestamp;
         output.last_miss_timestamp = input.last_miss_timestamp;
     }
-
-    return record;
 }
 
 void archive_completed_day_if_valid(const StoredStatistics& completed)
@@ -170,8 +170,20 @@ void archive_completed_day_if_valid(const StoredStatistics& completed)
         return;
     }
 
-    const DailyStatisticsRecord record = make_history_record(completed);
-    if (statistics_history_append(record))
+    void* memory = heap_caps_calloc(1, sizeof(DailyStatisticsRecord), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (memory == nullptr) memory = heap_caps_calloc(1, sizeof(DailyStatisticsRecord), MALLOC_CAP_8BIT);
+    if (memory == nullptr)
+    {
+        ESP_LOGE(TAG, "No memory to archive statistics day %lu",
+                 static_cast<unsigned long>(completed.yyyymmdd));
+        return;
+    }
+    DailyStatisticsRecord& record = *new (memory) DailyStatisticsRecord();
+    make_history_record(completed, record);
+    const bool archived = statistics_history_append(record);
+    heap_caps_free(memory);
+
+    if (archived)
     {
         ESP_LOGI(TAG, "Archived statistics day %lu",
                  static_cast<unsigned long>(completed.yyyymmdd));
@@ -193,8 +205,8 @@ void ensure_current_day()
 
     if (statistics_data.yyyymmdd != today)
     {
-        const StoredStatistics completed = statistics_data;
-        archive_completed_day_if_valid(completed);
+        /* Archived in place, before it is cleared: a copy is 1.4 KB of stack. */
+        archive_completed_day_if_valid(statistics_data);
         clear_for_day(today);
         save();
         ESP_LOGI(TAG, "Started statistics day %lu", static_cast<unsigned long>(today));
@@ -297,19 +309,18 @@ esp_err_t user_statistics_init()
     const esp_err_t open_error = nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle);
     if (open_error == ESP_OK)
     {
-        StoredStatistics stored = {};
-        std::size_t size = sizeof(stored);
-        const esp_err_t read_error = nvs_get_blob(handle, NVS_KEY, &stored, &size);
+        /* Read in place (a copy is 1.4 KB of stack); an older day is kept, ensure_current_day() archives it. */
+        std::size_t size = sizeof(statistics_data);
+        const esp_err_t read_error = nvs_get_blob(handle, NVS_KEY, &statistics_data, &size);
         nvs_close(handle);
 
         if (
-            read_error == ESP_OK &&
-            size == sizeof(stored) &&
-            stored.version == STORED_VERSION
+            read_error != ESP_OK ||
+            size != sizeof(statistics_data) ||
+            statistics_data.version != STORED_VERSION
         )
         {
-            /* Load even an older day. ensure_current_day() archives it first. */
-            statistics_data = stored;
+            clear_for_day(current_yyyymmdd());
         }
     }
 

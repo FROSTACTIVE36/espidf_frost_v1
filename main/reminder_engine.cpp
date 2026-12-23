@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 #include "esp_log.h"
 #include "nvs.h"
@@ -1437,23 +1438,32 @@ std::size_t reminder_engine_today_dots(std::time_t now, DayDot* out, std::size_t
     return n;
 }
 
+/* Resets to the defaults in place. "x = {}" builds a temporary first, and for all these
+ * configs together that is 2.8 KB of the main task's 8 KB stack. */
+template <typename T>
+static void reset_in_place(T& object)
+{
+    object.~T();
+    new (&object) T();
+}
+
 void reminder_engine_init()
 {
-    standard_configs = {};
+    reset_in_place(standard_configs);
 
-    meditation_config = {};
+    reset_in_place(meditation_config);
 
-    medication_config = {};
-
-
-    custom_config = {};
-
-    bottle_clean_config = {};
+    reset_in_place(medication_config);
 
 
-    sadhana_config = {};
+    reset_in_place(custom_config);
 
-    active_reminder = {};
+    reset_in_place(bottle_clean_config);
+
+
+    reset_in_place(sadhana_config);
+
+    reset_in_place(active_reminder);
 
     /* FR-REM-02: reloaded from NVS on the first update with a valid clock. */
     fired_ledger_loaded = false;
@@ -1466,7 +1476,7 @@ void reminder_engine_init()
     ack_preview_remaining = 0;
     ack_preview_active = false;
 
-    snoozed_reminder = {};
+    reset_in_place(snoozed_reminder);
 
     medication_only_activation = false;
     dnd_enabled = false;

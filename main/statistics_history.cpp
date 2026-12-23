@@ -1,5 +1,6 @@
 #include "statistics_history.hpp"
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <new>
@@ -39,13 +40,14 @@ int selected_physical_index = -1;
 
 uint32_t calculate_checksum(const DailyStatisticsRecord& input)
 {
-    DailyStatisticsRecord copy = input;
-    copy.checksum = 0;
-    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&copy);
+    /* Hashed in place with the checksum field read as 0: a copy is 1.4 KB of stack. */
+    constexpr std::size_t CHECKSUM_AT = offsetof(DailyStatisticsRecord, checksum);
+    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&input);
     uint32_t hash = 2166136261u;
-    for (std::size_t i = 0; i < sizeof(copy); ++i)
+    for (std::size_t i = 0; i < sizeof(input); ++i)
     {
-        hash ^= bytes[i];
+        const bool in_checksum = i >= CHECKSUM_AT && i < CHECKSUM_AT + sizeof(input.checksum);
+        hash ^= in_checksum ? 0u : bytes[i];
         hash *= 16777619u;
     }
     return hash;
