@@ -9,9 +9,13 @@
 #include "cJSON.h"
 #include "esp_log.h"
 
+#include "frost_errors.hpp"
 #include "reminder_engine.hpp"
 
 static const char* TAG = "CONFIG_PARSER";
+
+/* Raise by one when the app must send something this parser would ignore. */
+static constexpr int SUPPORTED_CONFIG_VERSION = 1;
 
 static bool set_error(
     char* destination,
@@ -1644,6 +1648,21 @@ bool reminder_config_parse_and_apply(
             error_message_size,
             "Invalid JSON"
         );
+    }
+
+    /*
+     * E25 (FR-ERR-06): "config_version" says which settings format the app
+     * wrote; without it the format is 1. Newer settings are still applied as
+     * far as this firmware knows them, so nothing is lost, and the app can see
+     * E25 and offer the update.
+     */
+    const int config_version = get_int(root, "config_version", 1);
+    if (config_version > SUPPORTED_CONFIG_VERSION)
+    {
+        char detail[48];
+        std::snprintf(detail, sizeof(detail), "settings version %d, firmware knows %d",
+                      config_version, SUPPORTED_CONFIG_VERSION);
+        errors_raise(err::CONFIG_TOO_NEW, detail);
     }
 
     const cJSON* reminders =

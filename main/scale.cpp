@@ -270,6 +270,17 @@ bool scale_read_weight_g(float& weight_g)
     return true;
 }
 
+bool scale_last_weight_g(float& weight_g)
+{
+    portENTER_CRITICAL(&hist_mux);
+    const bool fresh = history_count > 0 && now_ms() - last_ok_ms <= NO_DATA_MS;
+    const int32_t raw = history[(history_head - 1 + HISTORY) % HISTORY];
+    portEXIT_CRITICAL(&hist_mux);
+    if (!fresh) return false;
+    weight_g = scale_raw_to_grams(raw);
+    return true;
+}
+
 ScaleHealth scale_health()
 {
     ScaleHealth h;

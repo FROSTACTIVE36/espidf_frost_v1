@@ -66,6 +66,7 @@ StableWindow window;
 ScaleCalibration working_calibration = {};
 ScaleCalibration previous_calibration = {};
 bool setup_running = false;
+bool wait_expired = false;   // cancelled because nobody acted, not by the app
 
 uint64_t now_ms()
 {
@@ -159,7 +160,8 @@ void enter_state(BottleCalibrationState next)
 
         case BottleCalibrationState::CANCELLED:
             restore_previous_calibration("cancelled");
-            display_show_calibration_error("Calibration cancelled");
+            display_show_calibration_error(wait_expired ? "Time is up, try again" : "Calibration cancelled");
+            wait_expired = false;
             break;
 
         case BottleCalibrationState::IDLE:
@@ -333,6 +335,7 @@ bool wait_timed_out()
         return false;
     }
     ESP_LOGW(TAG, "Bottle setup: no action for %lu s; cancelled", static_cast<unsigned long>(WAIT_TIMEOUT_MS / 1000));
+    wait_expired = true;
     enter_state(BottleCalibrationState::CANCELLED);
     return true;
 }

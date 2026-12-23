@@ -38,3 +38,5 @@ bool rtc_ds3231_get_time_string(
     size_t output_size
 );
 bool rtc_ds3231_is_healthy();
+/* E07: the clock stopped without power after it had been set once (flat or missing coin cell). */
+bool rtc_ds3231_power_lost();

@@ -28,3 +28,6 @@ esp_err_t configuration_storage_load(
  * The device will use the default JSON on the next boot.
  */
 esp_err_t configuration_storage_clear();
+
+/* True when settings from the app are saved (FR-CON-06: the settings icon goes away). */
+bool configuration_storage_has_user_config();

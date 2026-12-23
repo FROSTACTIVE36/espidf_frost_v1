@@ -105,7 +105,8 @@ enum class AuraLiveCmd : uint8_t
     NOT_MINE = 0,  // not a FROST ANIM line
     HANDLED,
     PLAY,          // *play_index is set
-    STOP
+    STOP,
+    INVALID        // the uploaded bundle was refused; the faces stay as they were (E29)
 };
 
 using AuraLiveLog = void (*)(const char* msg);

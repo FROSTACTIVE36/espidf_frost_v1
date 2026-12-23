@@ -44,6 +44,8 @@ void scale_adjust_offset(int32_t delta_raw);
 bool scale_read_raw(int32_t& raw_value);
 bool scale_read_raw_wait(int32_t& raw_value, uint32_t timeout_ms);
 bool scale_read_weight_g(float& weight_g);
+/* Weight from the newest raw reading, without a new read. False if it is over 1 s old. */
+bool scale_last_weight_g(float& weight_g);
 
 float scale_raw_to_grams(int32_t raw_value);
 

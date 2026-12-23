@@ -1,5 +1,6 @@
 #include "configuration_storage.hpp"
 
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 
@@ -21,6 +22,8 @@ static constexpr const char* NVS_JSON_KEY =
  */
 static constexpr std::size_t MAX_CONFIG_JSON_SIZE =
     32 * 1024;
+
+static std::atomic_bool has_user_config{false};
 
 esp_err_t configuration_storage_save(
     const char* json_text,
@@ -112,6 +115,7 @@ esp_err_t configuration_storage_save(
     }
 
     nvs_close(handle);
+    has_user_config = true;
 
     ESP_LOGI(
         TAG,
@@ -227,6 +231,7 @@ esp_err_t configuration_storage_load(
     }
 
     buffer[read_size] = '\0';
+    has_user_config = true;
 
     *json_text = buffer;
     *json_length = read_size;
@@ -280,6 +285,7 @@ esp_err_t configuration_storage_clear()
 
     if (error == ESP_OK)
     {
+        has_user_config = false;
         ESP_LOGI(
             TAG,
             "Saved configuration cleared"
@@ -287,4 +293,9 @@ esp_err_t configuration_storage_clear()
     }
 
     return error;
+}
+
+bool configuration_storage_has_user_config()
+{
+    return has_user_config;
 }

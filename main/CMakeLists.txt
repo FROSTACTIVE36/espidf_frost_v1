@@ -43,6 +43,7 @@ idf_component_register(
         "factory_eol.cpp"
         "sys_monitor.cpp"
         "frost_errors.cpp"
+        "fault_detect.cpp"
         "frost_tune.cpp"
         "sd_share.cpp"
         "audio_upload.cpp"

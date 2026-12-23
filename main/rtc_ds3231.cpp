@@ -12,6 +12,7 @@
 
 #include "esp_err.h"
 #include "esp_log.h"
+#include "nvs.h"
 
 
 static const char *TAG = "FROST_RTC";
@@ -36,6 +37,34 @@ static const char *TAG = "FROST_RTC";
 static i2c_master_bus_handle_t i2c_bus_handle = nullptr;
 static i2c_master_dev_handle_t ds3231_handle = nullptr;
 static bool rtc_initialized = false;
+
+/*
+ * E07 (FR-ERR-06). The DS3231 sets its oscillator-stop flag when it had no
+ * power at all. A new unit has the flag too, so it only counts once the clock
+ * has been set on this board (kept in NVS).
+ */
+static constexpr char RTC_NVS_NAMESPACE[] = "frost_rtc";
+static constexpr char RTC_NVS_KEY_SET[] = "was_set";
+static volatile bool oscillator_stopped = false;
+static volatile bool clock_was_set = false;
+
+static void load_clock_was_set()
+{
+    nvs_handle_t handle = 0;
+    if (nvs_open(RTC_NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) return;
+    uint8_t value = 0;
+    if (nvs_get_u8(handle, RTC_NVS_KEY_SET, &value) == ESP_OK) clock_was_set = value != 0;
+    nvs_close(handle);
+}
+
+static void save_clock_was_set()
+{
+    if (clock_was_set) return;
+    nvs_handle_t handle = 0;
+    if (nvs_open(RTC_NVS_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) return;
+    if (nvs_set_u8(handle, RTC_NVS_KEY_SET, 1) == ESP_OK && nvs_commit(handle) == ESP_OK) clock_was_set = true;
+    nvs_close(handle);
+}
 
 
 /* =========================================================
@@ -423,7 +452,13 @@ static esp_err_t ds3231_write_datetime(
         return error;
     }
 
-    return clear_oscillator_stop_flag();
+    error = clear_oscillator_stop_flag();
+    if (error == ESP_OK)
+    {
+        oscillator_stopped = false;
+        save_clock_was_set();
+    }
+    return error;
 }
 
 
@@ -544,6 +579,7 @@ esp_err_t rtc_ds3231_init(void)
     }
 
     rtc_initialized = true;
+    load_clock_was_set();
 
     ESP_LOGI(
         TAG,
@@ -798,5 +834,12 @@ bool rtc_ds3231_is_healthy()
 {
     if (rtc_ds3231_init() != ESP_OK) return false;
     uint8_t status = 0;
-    return ds3231_read_register(DS3231_REG_STATUS, &status) == ESP_OK;
+    if (ds3231_read_register(DS3231_REG_STATUS, &status) != ESP_OK) return false;
+    oscillator_stopped = (status & DS3231_OSF_BIT) != 0;
+    return true;
+}
+
+bool rtc_ds3231_power_lost()
+{
+    return oscillator_stopped && clock_was_set;
 }

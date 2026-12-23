@@ -470,6 +470,7 @@ void handle_console_line(const char* line)
         demo_mode_request(DemoRequest::STOP);
         return;
     }
+    if (anim == AuraLiveCmd::INVALID) errors_raise(err::ANIM_INVALID, "uploaded faces refused");
     if (anim != AuraLiveCmd::NOT_MINE)
     {
         return;
@@ -629,6 +630,7 @@ void demo_mode_init()
     else if (len > 0)
     {
         ESP_LOGW("FROST_ANIM", "ERROR built-in bundle: %s", err);
+        errors_raise(err::ANIM_INVALID, "built-in faces file invalid");
     }
 }
 

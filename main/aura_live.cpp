@@ -409,13 +409,13 @@ AuraLiveCmd aura_live_handle_line(const char* line, int* play_index, AuraLiveLog
         {
             reply(log, "ERROR chunk out of order");
             reset_rx();
-            return AuraLiveCmd::HANDLED;
+            return AuraLiveCmd::INVALID;
         }
         if (!b64_append(end + 1, rx) || rx.size() > rx_expected)
         {
             reply(log, "ERROR bad chunk");
             reset_rx();
-            return AuraLiveCmd::HANDLED;
+            return AuraLiveCmd::INVALID;
         }
         ++rx_next_seq;
         char num[16];
@@ -435,13 +435,13 @@ AuraLiveCmd aura_live_handle_line(const char* line, int* play_index, AuraLiveLog
         {
             reply(log, "ERROR got fewer bytes than BEGIN said");
             reset_rx();
-            return AuraLiveCmd::HANDLED;
+            return AuraLiveCmd::INVALID;
         }
         if (aura_live_crc32(rx.data(), rx.size()) != want)
         {
             reply(log, "ERROR checksum mismatch");
             reset_rx();
-            return AuraLiveCmd::HANDLED;
+            return AuraLiveCmd::INVALID;
         }
         char err[120] = "";
         const bool ok = aura_live_load_json(reinterpret_cast<const char*>(rx.data()), rx.size(), err, sizeof(err));
@@ -449,7 +449,7 @@ AuraLiveCmd aura_live_handle_line(const char* line, int* play_index, AuraLiveLog
         if (!ok)
         {
             reply(log, "ERROR %s", err);
-            return AuraLiveCmd::HANDLED;
+            return AuraLiveCmd::INVALID;
         }
         char num[16];
         snprintf(num, sizeof(num), "%u", static_cast<unsigned>(aura_live_count()));

@@ -1,4 +1,5 @@
 #include "dfplayer.hpp"
+#include "fault_detect.hpp"
 #include "frost_tune.hpp"
 
 #include <algorithm>
@@ -36,6 +37,20 @@ constexpr uint16_t DEVICE_TF_CARD = 0x0002;
 const char* TAG = "DFPLAYER";
 bool initialized = false;
 volatile bool card_available = true;   // false while the ESP32 owns the shared SD card
+
+DfFrameParser rx_parser;
+SdCardCheck card_check;
+BusyLineCheck busy_check;
+
+void handle_frame(uint8_t command, uint16_t parameter)
+{
+    if (command == CMD_QUERY_STATUS || !card_available) return;
+    const bool before = card_check.fault();
+    card_check.on_frame(command, parameter);
+    if (card_check.fault() != before)
+        ESP_LOGW(TAG, "SD card %s (frame 0x%02X parameter %u)", card_check.fault() ? "fault" : "ok", command,
+                 static_cast<unsigned>(parameter));
+}
 
 uint16_t checksum(
     uint8_t command,
@@ -204,6 +219,12 @@ esp_err_t dfplayer_init(uint8_t volume)
         vTaskDelay(pdMS_TO_TICKS(20));
         ESP_LOGW(TAG, "RX pin level with internal pull-up: %d", gpio_get_level(RX_PIN));
         if (n > 0) ESP_LOG_BUFFER_HEX_LEVEL(TAG, boot_bytes, n, ESP_LOG_WARN);
+        for (int i = 0; i < n; ++i)
+        {
+            uint8_t command = 0;
+            uint16_t parameter = 0;
+            if (rx_parser.push(boot_bytes[i], command, parameter)) handle_frame(command, parameter);
+        }
     }
 
     initialized = true;
@@ -237,6 +258,8 @@ esp_err_t dfplayer_init(uint8_t volume)
 void dfplayer_set_card_available(bool available)
 {
     card_available = available;
+    card_check.reset();
+    busy_check.reset();
 }
 
 bool dfplayer_card_available()
@@ -261,6 +284,7 @@ esp_err_t dfplayer_reconnect(uint8_t volume)
         frame[used++] = byte;
         if (used < sizeof(frame)) continue;
         online = frame[3] == 0x3F || frame[3] == 0x3A;
+        if (online) card_check.on_frame(frame[3], static_cast<uint16_t>((frame[5] << 8) | frame[6]));
         used = 0;
     }
     ESP_LOGI(TAG, "Reconnect after SD hand-back: %s", online ? "module online" : "no power-on frame, continuing");
@@ -347,6 +371,12 @@ void dfplayer_update()
     if (length > 0)
     {
         ESP_LOG_BUFFER_HEX_LEVEL(TAG, data, length, ESP_LOG_DEBUG);
+        for (int i = 0; i < length; ++i)
+        {
+            uint8_t command = 0;
+            uint16_t parameter = 0;
+            if (rx_parser.push(data[i], command, parameter)) handle_frame(command, parameter);
+        }
     }
 }
 // Query the module and require a valid reply. UART transmit alone does not
@@ -354,10 +384,10 @@ void dfplayer_update()
 bool dfplayer_is_healthy()
 {
     if (!initialized) return false;
+    dfplayer_update();   // card and error frames that are already waiting (FR-ERR-06)
     uart_flush_input(UART_PORT);
     if (send_command(CMD_QUERY_STATUS, 0) != ESP_OK) return false;
-    uint8_t frame[10] = {};
-    size_t used = 0;
+    DfFrameParser parser;
     uint8_t raw[32] = {};  // diagnostic: every byte received during the query
     size_t raw_used = 0;
     const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(tune_u(TuneId::AUDIO_REPLY_MS));  /* Macros tab (frost_tune) */
@@ -366,19 +396,35 @@ bool dfplayer_is_healthy()
         uint8_t byte = 0;
         if (uart_read_bytes(UART_PORT, &byte, 1, pdMS_TO_TICKS(20)) != 1) continue;
         if (raw_used < sizeof(raw)) raw[raw_used++] = byte;
-        if (used == 0 && byte != 0x7E) continue;
-        frame[used++] = byte;
-        if (used < sizeof(frame)) continue;
-        const uint16_t received = (static_cast<uint16_t>(frame[7]) << 8) | frame[8];
-        const uint16_t parameter = (static_cast<uint16_t>(frame[5]) << 8) | frame[6];
-        if (frame[1] == 0xFF && frame[2] == 0x06 && frame[9] == 0xEF &&
-            received == checksum(frame[3], frame[4], parameter) &&
-            frame[3] == CMD_QUERY_STATUS) return true;
-        used = byte == 0x7E ? 1 : 0;
-        if (used == 1) frame[0] = byte;
+        uint8_t command = 0;
+        uint16_t parameter = 0;
+        if (!parser.push(byte, command, parameter)) continue;
+        if (command != CMD_QUERY_STATUS)
+        {
+            handle_frame(command, parameter);
+            continue;
+        }
+        const uint8_t status = static_cast<uint8_t>(parameter & 0xFFU);   // 0 stopped, 1 playing, 2 paused
+        if (status <= 2)
+        {
+            const bool busy_low = dfplayer_is_playing();
+            busy_check.sample(status == 1, busy_low);
+            if (status == 1 && busy_low) card_check.on_playing();
+        }
+        return true;
     }
     ESP_LOGW(TAG, "Status query: no valid reply, %u raw bytes, BUSY=%d RX level=%d", static_cast<unsigned>(raw_used),
              gpio_get_level(BUSY_PIN), gpio_get_level(RX_PIN));
     if (raw_used > 0) ESP_LOG_BUFFER_HEX_LEVEL(TAG, raw, raw_used, ESP_LOG_WARN);
     return false;
+}
+
+bool dfplayer_card_fault()
+{
+    return card_check.fault();
+}
+
+bool dfplayer_busy_stuck()
+{
+    return busy_check.fault();
 }

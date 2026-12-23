@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -12,6 +13,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "frost_errors.hpp"
 #include "sdkconfig.h"
 
 static const char* TAG = "FROST_SYS";
@@ -65,6 +67,41 @@ static uint32_t find_prev(TaskHandle_t h, bool* found)
     *found = false;
     return 0;
 }
+
+#if CONFIG_FREERTOS_USE_TRACE_FACILITY && CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+/*
+ * E23 (FR-ERR-06): a task has come within STACK_LOW_BYTES of its stack end.
+ * The high-water mark never recovers, so each task is reported once per boot.
+ */
+static constexpr uint32_t STACK_LOW_BYTES = 256;
+static constexpr int64_t STACK_REPORT_GAP_US = 60LL * 1000 * 1000;   // errors_raise() logs one E23 a minute
+
+static void check_stacks(UBaseType_t n)
+{
+    static TaskHandle_t reported[8] = {};
+    static int reported_count = 0;
+    static int64_t last_report_us = 0;
+    if (reported_count >= 8) return;
+    const int64_t now = esp_timer_get_time();
+    if (last_report_us != 0 && now - last_report_us < STACK_REPORT_GAP_US) return;
+    for (UBaseType_t i = 0; i < n; ++i)
+    {
+        const TaskStatus_t& t = status_buf[i];
+        const uint32_t free_bytes = static_cast<uint32_t>(t.usStackHighWaterMark) * sizeof(StackType_t);
+        if (free_bytes >= STACK_LOW_BYTES) continue;
+        bool known = false;
+        for (int k = 0; k < reported_count; ++k) known = known || reported[k] == t.xHandle;
+        if (known) continue;
+        reported[reported_count++] = t.xHandle;
+        last_report_us = now;
+        char detail[48];
+        std::snprintf(detail, sizeof(detail), "task %s: %u bytes left", t.pcTaskName ? t.pcTaskName : "?",
+                      static_cast<unsigned>(free_bytes));
+        errors_raise(err::STACK_LOW, detail);
+        return;
+    }
+}
+#endif
 
 static void report_tasks(bool print)
 {
@@ -135,6 +172,8 @@ static void report_tasks(bool print)
                  cpu);
     }
     }  /* print */
+
+    check_stacks(n);
 
     prev_count = 0;
     for (UBaseType_t i = 0; i < n && prev_count < MAX_TASKS; ++i)

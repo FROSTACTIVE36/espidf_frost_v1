@@ -25,3 +25,7 @@ esp_err_t dfplayer_reconnect(uint8_t volume);
 bool dfplayer_is_playing();
 void dfplayer_update();
 bool dfplayer_is_healthy();
+
+/* FR-ERR-06, from the frames the module sends and its status replies. */
+bool dfplayer_card_fault();    // E08: SD card missing or files not found
+bool dfplayer_busy_stuck();    // E15: BUSY pin does not follow the module

@@ -45,6 +45,7 @@
 #include "aura_ui.hpp"
 #include "sadhana.hpp"
 #include "onboarding.hpp"
+#include "fault_detect.hpp"
 #include "frost_errors.hpp"
 #include "esp_heap_caps.h"
 
@@ -659,6 +660,7 @@ static uint64_t dock_candidate_since_ms = 0;
 static bool ir_activity_pending = false;
 static bool dock_stability_pending = false;
 static bool last_raw_ir_docked = false;
+static uint32_t dock_ir_edges = 0;   // raw sensor changes since boot (FR-ERR-06, E10)
 static uint64_t last_ir_poll_ms = 0;
 
 #define IR_POLL_INTERVAL_MS (tune_u(TuneId::IR_POLL_MS))
@@ -764,6 +766,7 @@ static bool update_shared_ir_dock_state()
     if (sampled_docked != last_raw_ir_docked)
     {
         last_raw_ir_docked = sampled_docked;
+        ++dock_ir_edges;
         ir_activity_pending = true;
     }
 
@@ -1774,6 +1777,27 @@ static void apply_dnd_state(bool enabled)
 
 static bool nvs_was_erased = false;
 
+/* FR-ERR-06: E10 (dock sensor stuck) and E34 (dock sensor and scale disagree). */
+static DockCheck dock_check;
+
+static void update_dock_check(uint64_t now_ms)
+{
+    const ScaleCalibration calibration = scale_get_calibration();
+    float weight_g = 0.0f;
+    if (!dock_filter_initialized || scale_failures != 0 || !calibration.valid ||
+        bottle_calibration_is_active() || !scale_last_weight_g(weight_g))
+    {
+        dock_check.reset();
+        return;
+    }
+    DockSample sample;
+    sample.ir_docked = dock_reported_state;
+    sample.ir_edges = dock_ir_edges;
+    sample.weight_g = weight_g;
+    sample.empty_bottle_g = calibration.empty_bottle_g;
+    dock_check.sample(sample, now_ms);
+}
+
 /*
  * Turn the health counters into error codes (frost_errors) and return the
  * STOP code to show, 0 if none. Called at boot and every SERVICE_CHECK_INTERVAL_MS.
@@ -1789,6 +1813,13 @@ static uint8_t refresh_health_errors()
     /* Badges. Time before 2025 means the clock was never set. */
     errors_set(err::RTC_TIME_INVALID, rtc_failures < RTC_FAIL_LIMIT && time(nullptr) < 1735689600);
     errors_set(err::BOTTLE_NOT_CALIBRATED, scale_failures < SCALE_FAIL_LIMIT && !scale_get_calibration().valid);
+
+    /* FR-ERR-06: parts without a direct self-test. */
+    errors_set(err::RTC_POWER_LOST, rtc_failures == 0 && rtc_ds3231_power_lost(), "clock had no power, coin cell");
+    errors_set(err::SD_CARD, dfplayer_card_fault(), "card missing or files not found");
+    errors_set(err::AUDIO_BUSY_STUCK, dfplayer_busy_stuck(), "BUSY pin does not follow the player");
+    errors_set(err::IR_STUCK, dock_check.sensor_stuck(), "bottle moved, sensor did not change");
+    errors_set(err::DOCK_MISMATCH, dock_check.mismatch(), "dock sensor and scale disagree");
 
     /* Low internal RAM, with hysteresis: raise under 16 KB, clear above 24 KB. */
     const size_t free_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
@@ -2317,6 +2348,9 @@ extern "C" void app_main()
 #else
             audio_failures = audio_good ? 0 : static_cast<uint8_t>(audio_failures < FAIL_COUNT_CAP ? audio_failures + 1 : FAIL_COUNT_CAP);
 #endif
+            // With a fault screen up the dock sensor is not read, so there is nothing to compare.
+            if (service_error != 0 && !service_bypass_active(check_ms)) dock_check.reset();
+            else update_dock_check(check_ms);
             const uint8_t new_error = refresh_health_errors();
             if (new_error != service_error)
             {

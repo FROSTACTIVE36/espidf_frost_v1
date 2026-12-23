@@ -1,6 +1,7 @@
 /*
  * NFR-QA-01: Pomodoro unit tests (lap start at its minute, focus/break
- * cycles, lap end, day mask, disabled config, zero-minute guard).
+ * cycles, lap end, day mask, disabled config, zero-minute guard, and the
+ * bottle that starts and pauses the timer: FR-POM-05, FR-POM-06).
  */
 #include <cstdlib>
 #include <ctime>
@@ -36,6 +37,30 @@ void run_minutes(unsigned minutes)
     fake::advance_ms(static_cast<uint64_t>(minutes) * 60000ULL);
     pomodoro_update();
 }
+
+void dock(bool on)
+{
+    pomodoro_set_dock(true, on);
+    pomodoro_update();
+}
+
+/* FR-POM-05: starts the focus lap that waits on its ready screen. */
+void lift_and_return()
+{
+    TEST_ASSERT_TRUE(pomodoro_is_waiting());
+    dock(false);
+    TEST_ASSERT_TRUE(pomodoro_is_waiting());
+    dock(true);
+    TEST_ASSERT_FALSE(pomodoro_is_waiting());
+}
+
+void check_screen(const char* heading, const char* island)
+{
+    pomodoro_force_redraw();
+    pomodoro_render_if_needed();
+    TEST_ASSERT_EQUAL_STRING(heading, fake::counters.heading);
+    TEST_ASSERT_EQUAL_STRING(island, fake::counters.island);
+}
 }
 
 void setUp()
@@ -43,6 +68,7 @@ void setUp()
     fake::reset();
     reminder_engine_init();   // no active reminder, so breaks end on time
     pomodoro_init();
+    pomodoro_set_dock(true, true);
 }
 
 void tearDown() {}
@@ -64,6 +90,7 @@ static void test_focus_break_cycles_then_stop()
 {
     pomodoro_set_config(lap_config(9, 0, 2));
     at(9, 0);
+    lift_and_return();
 
     run_minutes(25);
     TEST_ASSERT_EQUAL(PomodoroState::BREAK, pomodoro_get_state());
@@ -71,6 +98,7 @@ static void test_focus_break_cycles_then_stop()
     run_minutes(5);
     TEST_ASSERT_EQUAL(PomodoroState::FOCUS, pomodoro_get_state());
     TEST_ASSERT_EQUAL(2, pomodoro_get_current_cycle());
+    lift_and_return();
 
     run_minutes(25);
     TEST_ASSERT_EQUAL(PomodoroState::BREAK, pomodoro_get_state());
@@ -84,6 +112,7 @@ static void test_remaining_seconds_counts_down()
 {
     pomodoro_set_config(lap_config(9, 0, 1));
     at(9, 0);
+    lift_and_return();
     fake::advance_ms(60500);
     pomodoro_update();
     // 25:00 - 1:00.5 = 23:59.5, rounded up to whole seconds.
@@ -150,9 +179,11 @@ static void test_instant_runs_cycles_then_stops()
     pomodoro_update();   // disabled schedule must not stop it
     TEST_ASSERT_TRUE(pomodoro_is_running());
 
+    lift_and_return();
     run_minutes(25);
     run_minutes(5);
     TEST_ASSERT_EQUAL(2, pomodoro_get_current_cycle());
+    lift_and_return();
     run_minutes(25);
     run_minutes(5);
     TEST_ASSERT_FALSE(pomodoro_is_running());
@@ -162,6 +193,7 @@ static void test_instant_stop_and_zero_cycles()
 {
     pomodoro_set_config(lap_config(9, 0, 1));
     TEST_ASSERT_TRUE(pomodoro_start_instant(0));   // 0 means one round
+    lift_and_return();
     run_minutes(25);
     run_minutes(5);
     TEST_ASSERT_FALSE(pomodoro_is_running());
@@ -181,6 +213,91 @@ static void test_scheduled_lap_does_not_start_when_disabled()
     TEST_ASSERT_FALSE(pomodoro_is_running());
 }
 
+/* ---- FR-POM-05: the bottle starts each focus lap ---- */
+
+static void test_ready_screen_waits_for_lift_and_return()
+{
+    pomodoro_set_config(lap_config(9, 0, 1));
+    at(9, 0);
+    run_minutes(10);
+    TEST_ASSERT_TRUE(pomodoro_is_waiting());
+    TEST_ASSERT_EQUAL_UINT32(25 * 60, pomodoro_get_remaining_seconds());
+    TEST_ASSERT_EQUAL_UINT(0, fake::counters.audio_focus);
+    check_screen("", "Lift to start");
+
+    dock(false);
+    TEST_ASSERT_TRUE(pomodoro_is_waiting());
+    check_screen("", "Dock to start");
+
+    dock(true);
+    TEST_ASSERT_FALSE(pomodoro_is_waiting());
+    TEST_ASSERT_EQUAL_UINT(1, fake::counters.audio_focus);
+    check_screen("", "");
+    run_minutes(1);
+    TEST_ASSERT_EQUAL_UINT32(24 * 60, pomodoro_get_remaining_seconds());
+}
+
+static void test_no_bottle_docking_starts()
+{
+    pomodoro_set_dock(true, false);
+    pomodoro_start_instant(1);
+    pomodoro_update();
+    TEST_ASSERT_TRUE(pomodoro_is_waiting());
+    check_screen("", "Dock to start");
+    dock(true);
+    TEST_ASSERT_FALSE(pomodoro_is_waiting());
+    TEST_ASSERT_TRUE(pomodoro_is_running());
+}
+
+static void test_no_start_in_30_min_cancels()
+{
+    pomodoro_start_instant(1);
+    run_minutes(29);
+    TEST_ASSERT_TRUE(pomodoro_is_waiting());
+    run_minutes(1);
+    TEST_ASSERT_FALSE(pomodoro_is_running());
+}
+
+/* ---- FR-POM-06: the timer pauses while the bottle is off the dock ---- */
+
+static void test_lift_pauses_focus_and_break()
+{
+    pomodoro_start_instant(1);
+    lift_and_return();
+    run_minutes(5);
+
+    dock(false);
+    TEST_ASSERT_TRUE(pomodoro_is_paused());
+    check_screen("PAUSED", "Dock bottle");
+    run_minutes(20);
+    TEST_ASSERT_EQUAL_UINT32(20 * 60, pomodoro_get_remaining_seconds());
+    dock(true);
+    TEST_ASSERT_FALSE(pomodoro_is_paused());
+    TEST_ASSERT_EQUAL_UINT(1, fake::counters.audio_resume);
+
+    run_minutes(20);
+    TEST_ASSERT_EQUAL(PomodoroState::BREAK, pomodoro_get_state());
+    TEST_ASSERT_FALSE(pomodoro_is_waiting());   // breaks start by themselves
+    run_minutes(2);
+    dock(false);
+    run_minutes(10);
+    TEST_ASSERT_EQUAL_UINT32(3 * 60, pomodoro_get_remaining_seconds());
+    dock(true);
+    run_minutes(3);
+    TEST_ASSERT_FALSE(pomodoro_is_running());
+}
+
+static void test_paused_over_30_min_cancels()
+{
+    pomodoro_start_instant(1);
+    lift_and_return();
+    dock(false);
+    run_minutes(29);
+    TEST_ASSERT_TRUE(pomodoro_is_paused());
+    run_minutes(1);
+    TEST_ASSERT_FALSE(pomodoro_is_running());
+}
+
 int main()
 {
     setenv("TZ", "UTC0", 1);
@@ -197,5 +314,10 @@ int main()
     RUN_TEST(test_instant_runs_cycles_then_stops);
     RUN_TEST(test_instant_stop_and_zero_cycles);
     RUN_TEST(test_scheduled_lap_does_not_start_when_disabled);
+    RUN_TEST(test_ready_screen_waits_for_lift_and_return);
+    RUN_TEST(test_no_bottle_docking_starts);
+    RUN_TEST(test_no_start_in_30_min_cancels);
+    RUN_TEST(test_lift_pauses_focus_and_break);
+    RUN_TEST(test_paused_over_30_min_cancels);
     return UNITY_END();
 }

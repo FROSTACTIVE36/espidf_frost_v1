@@ -27,14 +27,20 @@ struct Counters
     unsigned stats_snooze;
     unsigned audio_focus;
     unsigned audio_break;
+    unsigned audio_resume;
     unsigned audio_stop;
     unsigned display_focus;
     unsigned display_break;
+    char island[24];    // last Pomodoro screen
+    char heading[24];
     unsigned audio_config_set;
     uint8_t audio_volume;
     uint8_t voice;
 };
 extern Counters counters;
+
+/* Times an error code was raised since reset(). */
+unsigned raised(uint8_t code);
 
 /* Clears counters, the in-memory NVS and sets both clocks to a fixed start. */
 void reset();

@@ -3,6 +3,7 @@
  * Only what reminder_engine.cpp, pomodoro.cpp and config_parser.cpp link
  * against. Display and audio calls are counted, not drawn or played.
  */
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -12,6 +13,7 @@
 #include "audio_manager.hpp"
 #include "display.hpp"
 #include "esp_err.h"
+#include "frost_errors.hpp"
 #include "esp_timer.h"
 #include "nvs.h"
 #include "sadhana.hpp"
@@ -24,6 +26,7 @@ std::time_t g_wall = 0;
 uint64_t g_mono_ms = 0;
 std::map<std::string, std::vector<uint8_t>> g_nvs;
 AudioManagerConfig g_audio_config;
+unsigned g_raised[64];
 }
 
 namespace fake
@@ -56,11 +59,19 @@ void advance_ms(uint64_t ms)
 void reset()
 {
     std::memset(&counters, 0, sizeof(counters));
+    std::memset(g_raised, 0, sizeof(g_raised));
     g_nvs.clear();
     g_audio_config = AudioManagerConfig{};
     g_mono_ms = 1000000;
     g_wall = make_time(2026, 12, 21, 8, 0);   // a Monday
 }
+}
+
+unsigned fake::raised(uint8_t code) { return code < 64 ? g_raised[code] : 0; }
+
+void errors_raise(uint8_t code, const char*)
+{
+    if (code < 64) ++g_raised[code];
 }
 
 /* ---- clocks ---- */
@@ -145,6 +156,7 @@ void audio_manager_set_config(const AudioManagerConfig& config)
     ++fake::counters.audio_config_set;
 }
 const AudioManagerConfig& audio_manager_get_config() { return g_audio_config; }
+void audio_manager_start_pomodoro() { ++fake::counters.audio_resume; }
 void audio_manager_start_pomodoro_focus() { ++fake::counters.audio_focus; }
 void audio_manager_start_pomodoro_break() { ++fake::counters.audio_break; }
 void audio_manager_stop_pomodoro() { ++fake::counters.audio_stop; }
@@ -156,5 +168,15 @@ esp_err_t audio_manager_set_voice(uint8_t voice, bool)
 }
 
 /* ---- display ---- */
-void display_show_pomodoro_focus(uint32_t, uint32_t, const PomodoroCounterStyle&) { ++fake::counters.display_focus; }
-void display_show_pomodoro_break(uint32_t, uint32_t, const PomodoroCounterStyle&) { ++fake::counters.display_break; }
+void display_show_pomodoro_focus(uint32_t, uint32_t, const PomodoroCounterStyle&, const char* island, const char* heading)
+{
+    ++fake::counters.display_focus;
+    std::snprintf(fake::counters.island, sizeof(fake::counters.island), "%s", island ? island : "");
+    std::snprintf(fake::counters.heading, sizeof(fake::counters.heading), "%s", heading ? heading : "");
+}
+void display_show_pomodoro_break(uint32_t, uint32_t, const PomodoroCounterStyle&, const char* island, const char* heading)
+{
+    ++fake::counters.display_break;
+    std::snprintf(fake::counters.island, sizeof(fake::counters.island), "%s", island ? island : "");
+    std::snprintf(fake::counters.heading, sizeof(fake::counters.heading), "%s", heading ? heading : "");
+}

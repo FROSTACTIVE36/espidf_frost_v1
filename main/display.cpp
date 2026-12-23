@@ -38,6 +38,7 @@
 #include "aura_face.hpp"
 #include "display_mirror.hpp"
 #include "frost_errors.hpp"
+#include "configuration_storage.hpp"
 #include "onboarding.hpp"
 
 
@@ -2448,10 +2449,10 @@ void display_show_home(const HomeScreenState& s)
     }
 
     /*
-     * FR-CON-06: settings gear while the app has not paired yet (setup
-     * pending). Top centre when free, otherwise to the right.
+     * FR-CON-06: settings gear until the app has paired and sent settings
+     * (setup pending). Top centre when free, otherwise to the right.
      */
-    if (!onboarding_is_bound())
+    if (!onboarding_is_bound() || !configuration_storage_has_user_config())
     {
         const int gx = (badge || s.dnd) ? 160 : 120;
         const int gy = 30;

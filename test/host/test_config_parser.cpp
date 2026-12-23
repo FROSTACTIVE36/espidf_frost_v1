@@ -9,6 +9,7 @@
 
 #include "config_parser.hpp"
 #include "audio_manager.hpp"
+#include "frost_errors.hpp"
 #include "pomodoro.hpp"
 #include "reminder_engine.hpp"
 #include "test_support.hpp"
@@ -260,6 +261,18 @@ static void test_night_volume_parsed()
     TEST_ASSERT_EQUAL_UINT8(AUDIO_NIGHT_VOLUME_OFF, audio_manager_get_config().night_volume);
 }
 
+/* E25 (FR-ERR-06) */
+static void test_newer_config_version_applied_and_reported()
+{
+    TEST_ASSERT_TRUE(apply(R"({"reminders":{}})"));
+    TEST_ASSERT_TRUE(apply(R"({"config_version":1,"reminders":{}})"));
+    TEST_ASSERT_EQUAL_UINT(0, fake::raised(err::CONFIG_TOO_NEW));
+
+    TEST_ASSERT_TRUE(apply(R"({"config_version":2,"new_block":{},"reminders":{"eye":{"enabled":true,"display_ms":7000}}})"));
+    TEST_ASSERT_EQUAL_UINT(1, fake::raised(err::CONFIG_TOO_NEW));
+    TEST_ASSERT_EQUAL_UINT32(7000, reminder_engine_get_config(ReminderType::EYE)->display_ms);
+}
+
 int main()
 {
     setenv("TZ", "UTC0", 1);
@@ -284,5 +297,6 @@ int main()
     RUN_TEST(test_interval_capped_and_invalid_ignored);
     RUN_TEST(test_snooze_min_parsed_and_clamped);
     RUN_TEST(test_night_volume_parsed);
+    RUN_TEST(test_newer_config_version_applied_and_reported);
     return UNITY_END();
 }
