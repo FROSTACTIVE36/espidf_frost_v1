@@ -927,6 +927,279 @@
       ],
       "tested": "none",
       "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-SAD-01",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Sadhana config: up to 8 items in reminders.sadhana, each with id, label, time, days, start and end date, mantra_track (1\u20139999, 0 = silent, default 86), duration_min (1\u2013120, default 10), picture (one of the 7 chakras, unknown = Sahasrara), repeat (1\u20131008, default 108) and streak_days (0\u2013365, 0 = never ends, default 21).",
+      "status": "implemented",
+      "modules": [
+        "config_parser.cpp",
+        "reminder_types.hpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SAD-02",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "At its time on a scheduled day (between the start and end dates) a ready screen shows the picture, label and \"Lift and return the bottle to begin\"; lifting the bottle and putting it back starts the session. Bottle already off: \"Put the bottle back to begin\", docking starts it. No lift within 30 min: today counts as missed. SADHANA:START starts it at once. DND skips it, it waits during a Pomodoro, a time missed in a reboot is caught up within 30 min (FR-REM-02).",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "reminder_engine.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Bottle-lift start: Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-03",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Session screen: the chosen picture, \"DAY n / N\" at the top (with \"n MISSED\" when days were missed), the label, \"count / repeat\" below the picture, and a lavender ring that fills over the session.",
+      "status": "implemented",
+      "modules": [
+        "display.cpp",
+        "aura_ui.cpp"
+      ],
+      "tested": "none",
+      "todo": "Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-04",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Mantra repetitions spread evenly over the session (repetition k at k \u00d7 duration / repeat), at most one every 4 s; repetitions that do not fit are dropped and logged, and the Console warns.",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SAD-05",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Only a full session counts the day: Joy face with \"Day n of N\" (\"Sadhana done!\" on the last day). Stopping early (REMINDER:ACK, or paused over 10 min) does not count; Rest face \"Ended early\".",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Confirmed by Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-06",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Days done count every full session; a missed day does not reset anything. Days missed = scheduled days since start_date not done (today too once its 30 min wait ran out), shown on the screens. The sadhana is finished when days done reach streak_days; raising streak_days opens it again.",
+      "status": "implemented",
+      "modules": [
+        "sadhana.cpp"
+      ],
+      "tested": "none",
+      "todo": "Missed days counted, no reset: Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-07",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Progress (streak, days done, done today, completed) kept in NVS per item, matched by id: survives a reboot and a config change. A config without \"sadhana\" (e.g. from the app) keeps the board's items and streaks.",
+      "status": "implemented",
+      "modules": [
+        "sadhana.cpp",
+        "config_parser.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SAD-08",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Home screen: the pill shows the next Sadhana (label, meditation icon, lavender); the dots row has a lavender dot per Sadhana scheduled today, filled once it is done today.",
+      "status": "implemented",
+      "modules": [
+        "display.cpp",
+        "reminder_engine.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SAD-09",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Commands (BLE and USB serial): SADHANA:START (first enabled) or SADHANA:START:<n> (item from 0; ERROR:SADHANA_INDEX if out of range), REMINDER:ACK to stop, SADHANA:RESET to clear every streak. Replies OK:SADHANA_START / OK:SADHANA_RESET.",
+      "status": "implemented",
+      "modules": [
+        "bluetooth.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SAD-10",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Sessions are recorded in the habit action log (type SAD, FR-STA-03); a sip during a Sadhana is logged as a drink but does not end it; the bottle-away prompt waits until the session ends (FR-HYD-15).",
+      "status": "implemented",
+      "modules": [
+        "habit_log.cpp",
+        "bottle_away.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-11",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "SADHANA:STATUS: one reply with every item (done=d/N, missed=m, today=done|pending|missed|waiting|running|paused, finished=0|1); SADHANA:STATUS:<n> for one item with its label. Console Board tab has a Status button.",
+      "status": "implemented",
+      "modules": [
+        "bluetooth.cpp",
+        "sadhana.cpp"
+      ],
+      "tested": "none",
+      "todo": "Confirmed by Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-12",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Sadhana pictures come from one table (the 7 chakras and the intro picture, \"intro\"), so new pictures, e.g. from the Animation portal, need one entry in the firmware. Optional \"intro\": true shows the intro picture 3 s, fading into the session picture, before the session.",
+      "status": "implemented",
+      "modules": [
+        "reminder_types.hpp",
+        "display.cpp",
+        "config_parser.cpp"
+      ],
+      "tested": "none",
+      "todo": "Confirmed by Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-13",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Pause by lifting the bottle: the ring and count stop, the mantra stops, the screen says \"Paused, put the bottle back\"; docking resumes from the same point. Paused over 10 min: the session ends early (day not counted).",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": "Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-CHK-01",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Chakra session: a meditation with style \"chakra\" runs it at its time; CHAKRA:START runs one now. A full session acknowledges the meditation.",
+      "status": "implemented",
+      "modules": [
+        "config_parser.cpp",
+        "bluetooth.cpp",
+        "reminder_engine.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "21 Dec: CHAKRA:START on the Chakra Aura (bf55142); home pill showed \"Chakra at 20:36\"."
+    },
+    {
+      "id": "FR-CHK-02",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Chakra intro: a 3 s full-screen intro picture, then a 300 ms crossfade into Muladhara.",
+      "status": "implemented",
+      "modules": [
+        "display.cpp",
+        "aura_ui.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "21 Dec: intro measured 2.98 s."
+    },
+    {
+      "id": "FR-CHK-03",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Each chakra lasts as long as its recording (tracks 0081\u20130087, played once per chakra), with 30 s rests between them: about 5.3 min in all.",
+      "status": "implemented",
+      "modules": [
+        "reminder_types.hpp",
+        "aura_ui.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "21 Dec: chakras 1\u20135 and their rests timed to within 0.1 s; session 319.8 s, back to idle at the end."
+    },
+    {
+      "id": "APP-SAD-01",
+      "area": "Sadhana and Chakra, app",
+      "name": "Sadhana editor in the app: add, edit and remove up to 8, with every field and its limits, including \"Intro picture first\"; warn when the repetitions do not fit (more than one every 4 s).",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    },
+    {
+      "id": "APP-SAD-02",
+      "area": "Sadhana and Chakra, app",
+      "name": "Mantra picker: the chakra recordings by name (0081 LAM, 0082 VAM, 0083 RAM, 0084 YAM, 0085 HAM, 0086 OM, 0087 Sahasrara) plus the user's uploaded tracks (1000 and up), with a preview.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    },
+    {
+      "id": "APP-SAD-03",
+      "area": "Sadhana and Chakra, app",
+      "name": "Picture picker with the 7 chakra thumbnails and the intro picture.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    },
+    {
+      "id": "APP-SAD-04",
+      "area": "Sadhana and Chakra, app",
+      "name": "Sends the Sadhana items in the JSON config (reminders.sadhana). A config without them leaves the board's Sadhana as it is.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    },
+    {
+      "id": "APP-SAD-05",
+      "area": "Sadhana and Chakra, app",
+      "name": "Start now, Stop, Status and Reset buttons (SADHANA:START:<n>, REMINDER:ACK, SADHANA:STATUS, SADHANA:RESET), with a confirm before Reset.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    },
+    {
+      "id": "APP-SAD-06",
+      "area": "Sadhana and Chakra, app",
+      "name": "Shows each Sadhana's days done and missed, today's state and whether it is finished, from SADHANA:STATUS.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. FR-SAD-11 is built in the firmware (23 Dec), so this is unblocked."
+    },
+    {
+      "id": "APP-SAD-07",
+      "area": "Sadhana and Chakra, app",
+      "name": "Chakra: a Start chakra session button (CHAKRA:START) and \"Chakra\" as a meditation style for the scheduled meditation.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
     }
   ],
   "issues": [
