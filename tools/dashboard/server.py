@@ -575,6 +575,9 @@ def act(name, body, board):
             cmd = "FROST BLE REMINDER:ACK"
         elif mode == "reset":
             cmd = "FROST BLE SADHANA:RESET"
+        elif mode == "status":
+            # Days done / missed and today's state: one item (with its label) or all of them.
+            cmd = "FROST BLE SADHANA:STATUS" + (f":{int(index)}" if index is not None else "")
         else:
             raise ValueError("Unknown sadhana mode")
         sent_at = time.time()

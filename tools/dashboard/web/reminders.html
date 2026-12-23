@@ -386,9 +386,10 @@ function meditationCard() {
 }
 
 // Sadhana (Frost_Spiritual firmware, docs/SADHANA.md). Only in the file once one is added, so a config from the
-// web app without it never clears the board's sadhana and streaks.
-const MANTRAS = [[81, "LAM (Muladhara)"], [82, "VAM (Svadhisthana)"], [83, "RAM (Manipura)"], [84, "YAM (Anahata)"], [85, "HAM (Vishuddha)"], [86, "OM (Ajna, Sahasrara)"]];
-const PICTURES = ["muladhara", "svadhisthana", "manipura", "anahata", "vishuddha", "ajna", "sahasrara"];
+// web app without it never clears the board's sadhana and progress.
+const MANTRAS = [[81, "LAM (Muladhara)"], [82, "VAM (Svadhisthana)"], [83, "RAM (Manipura)"], [84, "YAM (Anahata)"], [85, "HAM (Vishuddha)"], [86, "OM (Ajna)"], [87, "OM (Sahasrara)"]];
+// Same order as SADHANA_PICTURE_NAMES in the firmware; "intro" is the meditating figure.
+const PICTURES = ["muladhara", "svadhisthana", "manipura", "anahata", "vishuddha", "ajna", "sahasrara", "intro"];
 const thumbCache = {};
 function thumb(name, size) {
   const c = el("canvas", { width: 240, height: 240, style: `width:${size}px;height:${size}px;border-radius:50%;background:#000;flex:none`, title: name });
@@ -403,7 +404,7 @@ function thumb(name, size) {
 }
 function sadhanaCard() {
   const S = C.reminders.sadhana || { enabled: false, items: [] }; S.items = S.items || [];
-  const body = [el("p", { className: "note" }, "A daily practice on the Frost_Spiritual build: at its time the picture shows with the label, the mantra plays the set number of times across the session and a ring fills. A session that runs to the end counts the day; missing a scheduled day starts the streak again. Reaching the streak completes it.")];
+  const body = [el("p", { className: "note" }, "A daily practice on the Frost_Spiritual build. At its time a ready screen asks to lift the bottle and put it back; then the picture shows with the label, the mantra plays the set number of times across the session and a ring fills. Lifting the bottle pauses it (10 min at most); docking resumes. No lift within 30 min misses the day. A session that runs to the end counts the day; missed days are counted, not reset. It is finished when the days are done.")];
   S.items.forEach((it, i) => {
     const fit = Math.max(1, Math.floor((it.duration_min || 1) * 60 / 4));
     const track = el("select", { "aria-label": "Mantra", onchange: (e) => { if (e.target.value === "other") { it.mantra_track = it.mantra_track >= 1000 ? it.mantra_track : 1000; } else it.mantra_track = Number(e.target.value); render(); } },
@@ -424,14 +425,15 @@ function sadhanaCard() {
       it.repeat > fit ? el("p", { className: "note", style: "color:#F2A65A" }, `${it.repeat} repeats do not fit in ${it.duration_min} min (one per 4 s): the board plays ${fit}.`) : null,
       el("div", { className: "f" }, el("label", {}, "Days"), daysPicker(it, "days")),
       el("div", { className: "f" }, el("label", {}, "Start"), el("input", { type: "date", value: it.start_date || "", "aria-label": "Start date", onchange: (e) => { it.start_date = e.target.value; refresh(); } }),
-        num(it, "streak_days", 0, 365, "Streak (days, 0 = no end)"))));
+        num(it, "streak_days", 0, 365, "Days to do (0 = no end)"),
+        el("label", { className: "in", title: "Show the intro picture for 3 s before the session" }, el("input", { type: "checkbox", checked: it.intro === true, onchange: (e) => { it.intro = e.target.checked; refresh(); } }), "Intro picture first"))));
   });
   body.push(el("div", {}, el("button", { className: "btn sm", type: "button", disabled: S.items.length >= LIMITS.sadhana, onclick: () => {
     let n = S.items.length + 1; while (S.items.some((e) => e.id === "sadhana_" + String(n).padStart(3, "0"))) n++;
     S.items.push({ id: "sadhana_" + String(n).padStart(3, "0"), label: "Morning Japa", enabled: true, time: { h: 6, m: 0 }, days: [], start_date: today(),
-      mantra_track: 86, duration_min: 15, picture: "sahasrara", repeat: 108, streak_days: 40 });
+      mantra_track: 86, duration_min: 15, picture: "sahasrara", repeat: 108, streak_days: 40, intro: false });
     S.enabled = true; C.reminders.sadhana = S; render(); } }, "Add sadhana")));
-  const sum = S.items.length ? S.items.map((x) => `${x.label || "untitled"} ${hm(x.time || { h: 6, m: 0 })}, ${x.duration_min} min, ${x.streak_days ? x.streak_days + " days" : "ongoing"}`).join("; ") : "Mantra, picture, repetitions and a streak";
+  const sum = S.items.length ? S.items.map((x) => `${x.label || "untitled"} ${hm(x.time || { h: 6, m: 0 })}, ${x.duration_min} min, ${x.streak_days ? x.streak_days + " days" : "ongoing"}`).join("; ") : "Mantra, picture, repetitions and days to do";
   return card("sadhana", S.enabled, (v) => { S.enabled = v; C.reminders.sadhana = S; }, sum, body);
 }
 
