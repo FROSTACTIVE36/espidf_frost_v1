@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · App bugs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>App bugs</h1>
+      <p class="note" id="about" style="max-width:760px;margin-top:6px"></p>
+    </div>
+    <div class="row"><button class="blue" type="button" id="add">Add a bug</button></div>
+  </div>
+  <p id="message" role="status" aria-live="polite" hidden></p>
+  <section class="card" aria-label="Bugs">
+    <div class="row" style="justify-content:space-between"><p id="summary"></p>
+      <label class="f">Show<select id="show"><option value="open">Not fixed yet</option><option value="">All</option><option value="nobody">Nobody is fixing it</option></select></label></div>
+    <div class="tablewrap"><table><thead><tr><th>Bug</th><th>Severity</th><th>App</th><th>Status</th><th>Who is fixing it</th><th>In the simulator now</th><th>Edit</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <p class="note">"In the simulator now" runs the matching checks when this tab opens. Android bugs and server bugs cannot be checked there.</p>
+  </section>
+</main>
+
+<script>const TOKEN = "__FROST_TOKEN__";</script>
+<script src="/app_common.js"></script>
+<script src="/app_items.js"></script>
+<script src="/app_clients.js"></script>
+<script src="/aura_sim.js"></script>
+<script src="/app_checks.js"></script>
+<script>
+"use strict";
+let bugs = [], results = null;
+const ORDER = ["High", "Medium", "Low"];
+const editor = itemEditor({ list: "bugs", name: "bug", onSaved: load, fields: [
+  { key: "text", label: "Bug", type: "long", max: 200, required: true },
+  { key: "severity", label: "Severity", type: "select", options: ORDER, initial: "Medium" },
+  { key: "app", label: "App", type: "select", options: ["Web", "Android", "iPhone", "Web and Android", "All"] },
+  { key: "status", label: "Status", type: "select", options: ["Open", "Fix in a pull request", "Fixed"] },
+  { key: "owner", label: "Who is fixing it", type: "text", max: 80 },
+  { key: "note", label: "Details", type: "long", max: 2000 },
+] });
+
+function simulated(bug) {
+  const cell = el("td");
+  if (!bug.checks.length) { cell.textContent = "No check"; cell.className = "note"; return cell; }
+  if (!results) { cell.textContent = "Checking…"; cell.className = "note"; return cell; }
+  for (const [id, version] of Object.entries(APP_CLIENTS)) {
+    const seen = bug.checks.some((name) => !results[name][id].pass);
+    cell.append(el("div", `${version.label}: ${seen ? "still there" : "not seen"}`, seen ? "bad" : "good"));
+  }
+  return cell;
+}
+function render() {
+  const open = bugs.filter((b) => b.status !== "Fixed"), show = $("show").value;
+  $("summary").textContent = `${open.length} not fixed yet: ` + ORDER.map((s) => `${open.filter((b) => b.severity === s).length} ${s.toLowerCase()}`).join(", ") + ".";
+  const shown = bugs.filter((b) => (show === "open" ? b.status !== "Fixed" : show === "nobody" ? b.status !== "Fixed" && !b.owner : true)).sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity));
+  $("rows").replaceChildren(...shown.map((b) => {
+    const text = el("td"); text.append(el("b", b.text), el("span", b.id + (b.updated ? ` · changed ${b.updated}` : ""), "note"));
+    if (b.note) text.append(el("div", b.note, "note"));
+    return tableRow(text, el("span", b.severity, "tag " + b.severity.toLowerCase()), b.app, b.status, el("span", b.owner || "Nobody yet", b.owner ? "" : "bad"), simulated(b), editor.button(b));
+  }));
+}
+async function load() { const data = await getJson("/api/app/bugs"); bugs = data.items; $("about").textContent = data.about; render(); }
+$("add").onclick = () => editor.open();
+$("show").onchange = render;
+load().then(async () => { results = await runAllChecks(); render(); }).catch((error) => message(error.message, true));
+</script>
+</body>
+</html>

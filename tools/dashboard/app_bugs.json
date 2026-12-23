@@ -1,0 +1,87 @@
+{
+ "about": "Known bugs of the FROST Aura app. Found by reading the code and by the simulator, up to 22 Dec 2026.",
+ "items": [
+  {
+   "id": "BUG-01",
+   "text": "The app on main cannot change anything on an Aura with the new firmware",
+   "app": "Web",
+   "severity": "High",
+   "status": "Fix in a pull request",
+   "owner": "Web pull request 2",
+   "checks": [
+    "Connect a new phone and pair"
+   ],
+   "note": "The new firmware needs pairing first. The app on main shows ERROR:NOT_ENCRYPTED and stops. Merge pull request 2 before any Aura gets the new firmware."
+  },
+  {
+   "id": "BUG-02",
+   "text": "The app on main reports a failed sync although Aura took the schedule",
+   "app": "Web",
+   "severity": "High",
+   "status": "Fix in a pull request",
+   "owner": "Web pull request 2",
+   "checks": [
+    "Sync habits to a paired Aura"
+   ],
+   "note": "The new firmware first answers \"queued\" and then \"applied\". The app on main takes \"queued\" for an error."
+  },
+  {
+   "id": "BUG-03",
+   "text": "A habit name with emoji can arrive damaged, and the app says the sync worked",
+   "app": "Web and Android",
+   "severity": "Medium",
+   "status": "Open",
+   "owner": "",
+   "checks": [
+    "Sync a habit name with emoji"
+   ],
+   "note": "The app cuts the JSON every 40 characters, which can split an emoji in two. Seen in the simulator with the web app. The Android code cuts the same way."
+  },
+  {
+   "id": "BUG-04",
+   "text": "The user sees device codes such as ERROR:NOT_ENCRYPTED",
+   "app": "Web",
+   "severity": "Medium",
+   "status": "Fix in a pull request",
+   "owner": "Web pull request 2",
+   "checks": [
+    "The user refuses pairing",
+    "Aura rejects the JSON",
+    "Bluetooth drops during sync"
+   ],
+   "note": ""
+  },
+  {
+   "id": "BUG-05",
+   "text": "The app on main gives up when Aura is busy for a moment",
+   "app": "Web",
+   "severity": "Medium",
+   "status": "Fix in a pull request",
+   "owner": "Web pull request 2",
+   "checks": [
+    "Aura is busy for a moment"
+   ],
+   "note": ""
+  },
+  {
+   "id": "BUG-06",
+   "text": "\"Bottle calibrated\" is shown as soon as the setup starts",
+   "app": "Web",
+   "severity": "Medium",
+   "status": "Fix in a pull request",
+   "owner": "Web pull request 2",
+   "checks": [],
+   "note": "The app on main saves the bottle as calibrated right after it sends the start command, before the steps on Aura are done."
+  },
+  {
+   "id": "BUG-07",
+   "text": "The Aura assistant answers every request with an error",
+   "app": "Web and Android",
+   "severity": "High",
+   "status": "Open",
+   "owner": "",
+   "checks": [],
+   "note": "Its server uses an OpenAI model that is no longer offered (gpt-5-nano). Seen on 21 Dec. The model must be changed on the server, which is not in the app repository."
+  }
+ ]
+}

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · App simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <div>
+    <h1>App simulator</h1>
+    <p class="note" style="max-width:760px;margin-top:6px">This page runs the web app's own Bluetooth code, taken from Varun's repository. It does not sign in and does not touch any account or saved data.</p>
+  </div>
+
+  <div class="cols">
+    <section class="card" aria-label="Simulated app">
+      <h2>App</h2>
+      <div class="fields">
+        <label class="f">App version<select id="version"></select></label>
+        <label class="f">Connect to<select id="target">
+          <option value="spiritual">Simulated Aura, new firmware (Frost_Spiritual)</option>
+          <option value="current">Simulated Aura, main branch firmware</option>
+          <option value="ble">Real board over Bluetooth</option>
+          <option value="usb">Real board over USB</option>
+        </select></label>
+        <label class="f" id="faultField">Make something go wrong<select id="fault">
+          <option value="">Nothing</option>
+          <option value="refusePairing">The user refuses pairing</option>
+          <option value="busy">Aura is busy twice</option>
+          <option value="rejectJson">Aura rejects the JSON</option>
+          <option value="dropAfterChunks">Bluetooth drops during sync</option>
+        </select></label>
+      </div>
+      <p class="note" id="realNote" hidden></p>
+      <div class="row">
+        <button class="blue" type="button" id="connect">Connect</button>
+        <button type="button" id="sync" disabled>Sync JSON to Aura</button>
+        <button type="button" id="bottle" disabled>Set up bottle</button>
+        <button type="button" id="dndOn" disabled>Do Not Disturb on</button>
+        <button type="button" id="dndOff" disabled>Do Not Disturb off</button>
+      </div>
+      <div class="says" id="says" role="status" aria-live="polite"><small>The app reports</small><b>Not connected</b></div>
+      <div class="row" style="justify-content:space-between"><h2>Messages on the link</h2><button type="button" id="clear">Clear</button></div>
+      <pre class="log" id="log" tabindex="0" aria-label="Messages between the app and Aura"></pre>
+    </section>
+
+    <section class="card" aria-label="JSON to send">
+      <h2>JSON to send</h2>
+      <div class="row">
+        <button type="button" id="last">Last sent from Reminders</button>
+        <button type="button" id="factory">Factory default</button>
+        <button type="button" id="sample">Example</button>
+        <button type="button" id="open">Open file…</button>
+        <input type="file" id="file" accept=".json,application/json" hidden>
+        <button type="button" id="save">Download</button>
+      </div>
+      <textarea id="json" spellcheck="false" aria-label="JSON to send" aria-describedby="jsonState"></textarea>
+      <p id="jsonState" aria-live="polite"></p>
+      <p id="arrived" aria-live="polite"></p>
+    </section>
+  </div>
+
+  <section class="card" aria-label="Requirement checks">
+    <div class="row" style="justify-content:space-between">
+      <h2>Requirement checks</h2>
+      <button class="blue" type="button" id="runChecks">Run all checks</button>
+    </div>
+    <p class="note">Every check runs both app versions against the simulated Aura with the new firmware, ten times faster than real time. Your board is not used. The meaning of each requirement is on the Requirements tab.</p>
+    <div class="tablewrap"><table><thead><tr id="checkHead"><th>Check</th></tr></thead><tbody id="checkRows"></tbody></table></div>
+  </section>
+</main>
+
+<script src="/app_common.js"></script>
+<script src="/app_json.js"></script>
+<script src="/app_clients.js"></script>
+<script src="/aura_sim.js"></script>
+<script src="/app_checks.js"></script>
+<script>
+"use strict";
+const TOKEN = "__FROST_TOKEN__";
+const FAULTS = { refusePairing: { refusePairing: true }, busy: { busy: 2 }, rejectJson: { rejectJson: true }, dropAfterChunks: { dropAfterChunks: 5 } };
+let app = null, client = null, link = null, busy = false, syncArmed = false;
+
+function says(text, kind) { $("says").className = "says" + (kind ? " " + kind : ""); $("says").querySelector("b").textContent = text; }
+function log(who, text) {
+  const box = $("log"), atEnd = box.scrollTop + box.clientHeight > box.scrollHeight - 30;
+  box.append(el("span", (who === "app" ? "App  → " : "Aura ← ") + text + "\n", who));
+  while (box.childNodes.length > 1000) box.firstChild.remove();
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+// ---- the real board, through the console
+function boardLink(mode) {
+  return {
+    name: "Aura", connected: true,
+    async open() { this.name = (await post("board_app_open", { mode })).name; },
+    close() { post("board_app_close").catch(() => {}); },
+    write: (bytes) => post("board_app_write", { text: new TextDecoder().decode(bytes) }),
+    read: async () => (await post("board_app_read")).text,
+  };
+}
+
+// ---- app buttons
+const isReal = () => ["ble", "usb"].includes($("target").value);
+function update() {
+  const on = !!client && client.isConnected;
+  if (client && !on && !busy) client = null;
+  $("connect").textContent = on ? "Disconnect" : "Connect";
+  $("connect").disabled = busy;
+  $("bottle").hidden = on && !app.runBottleSetup;
+  const jsonOk = checkJson();
+  for (const id of ["sync", "bottle", "dndOn", "dndOff"]) $(id).disabled = busy || !on;
+  for (const id of ["version", "target", "fault"]) $(id).disabled = busy || on;
+  $("sync").disabled ||= !jsonOk;
+  $("sync").textContent = syncArmed ? "Replace the schedule on the board" : "Sync JSON to Aura";
+  $("faultField").hidden = isReal();
+  $("realNote").hidden = !isReal();
+  $("realNote").textContent = $("target").value === "ble"
+    ? "Uses your real Aura. Disconnect the phone app first. This PC pairs with Aura while it connects, so the app's own pairing step is not exercised."
+    : "Uses your real Aura through the serial monitor. USB never asks for pairing, and reply timing differs, so use Bluetooth to judge whether a sync works.";
+}
+async function run(doing, action) {
+  busy = true; syncArmed = false; update(); says(doing);
+  try { says(await action(), "good"); }
+  catch (error) { says(error.message, "bad"); }
+  busy = false; update();
+}
+
+$("connect").onclick = () => {
+  if (client) { const c = client; client = null; return run("Disconnecting…", async () => { await c.disconnect(); return "Not connected"; }); }
+  run("Connecting…", async () => {
+    const clock = makeClock(1);
+    app = APP_CLIENTS[$("version").value].create(clock.setTimeout, clock.Date);
+    link = isReal() ? boardLink($("target").value) : new SimulatedAura($("target").value, clock, FAULTS[$("fault").value]);
+    const c = new app.FrostBleClient(asBluetoothDevice(link, log));
+    c.onPairing = () => says("Pairing with Aura…");
+    try { await c.connect(); await handshake(app, c); } catch (error) { await c.disconnect().catch(() => {}); throw error; }
+    client = c;
+    return "Connected to " + c.name;
+  });
+};
+$("sync").onclick = () => {
+  if (isReal() && !syncArmed) { syncArmed = true; return update(); }   // a second press confirms: it changes the real board
+  const text = JSON.stringify(JSON.parse($("json").value));
+  $("arrived").textContent = "";
+  run("Sending…", async () => {
+    try { await client.sendJsonConfiguration(JSON.parse(text)); return "Sync finished: the app counts this schedule as sent"; }
+    finally { showArrived(text); }
+  });
+};
+$("bottle").onclick = () => run("Starting bottle setup…", async () => { await app.runBottleSetup(client, (step) => says(step)); return "Bottle saved"; });
+for (const [id, command, done] of [["dndOn", "DND:ON", "Do Not Disturb is on"], ["dndOff", "DND:OFF", "Do Not Disturb is off"]]) {
+  $(id).onclick = () => run("Sending…", async () => { const reply = await client.sendAndRead(command); if (!reply.startsWith("OK")) throw new Error(reply); return done; });
+}
+for (const id of ["version", "target", "fault"]) $(id).onchange = update;
+$("clear").onclick = () => $("log").replaceChildren();
+
+function showArrived(sent) {
+  const box = $("arrived");
+  if (!(link instanceof SimulatedAura)) { box.className = "note"; box.textContent = "The real board does not send its JSON back. Its SCHEDULE lines on the Board tab show what it uses."; return; }
+  const same = link.receivedText === sent && link.received !== null;
+  box.className = same ? "good" : "bad";
+  box.textContent = same ? "Aura is using exactly this JSON." : link.receivedText === null ? "Aura did not receive a complete JSON." : link.received === null ? "Aura received the JSON but could not use it." : "Aura is using a different JSON than the app sent.";
+}
+
+// ---- JSON
+function checkJson() {
+  const box = $("jsonState");
+  const bad = (text) => { box.className = "bad"; box.textContent = text; return false; };
+  let config;
+  try { config = JSON.parse($("json").value); } catch (error) { return bad("Not valid JSON: " + error.message); }
+  const { errors, warnings, bytes } = checkConfig(config);
+  if (errors.length) return bad(errors.join(" "));
+  box.className = warnings.length ? "bad" : "good";
+  box.textContent = [`${bytes} of ${MAX_JSON} bytes.`, ...warnings].join(" ");
+  return true;
+}
+function setJson(config) { $("json").value = JSON.stringify(config, null, 2); $("arrived").textContent = ""; syncArmed = false; update(); }
+async function load(url, missing) {
+  try { const j = await fetch(url, { cache: "no-store" }).then((r) => r.json()); if (!j.config) throw new Error(missing); setJson(j.config); }
+  catch (error) { $("arrived").className = "bad"; $("arrived").textContent = error.message; }
+}
+$("last").onclick = () => load("/api/config", "Nothing has been sent from the Reminders tab yet.");
+$("factory").onclick = () => load("/api/default_config", "This folder has no main/assets/default_config.json. Start the console from a firmware folder.");
+$("sample").onclick = () => setJson(sampleConfig());
+$("open").onclick = () => $("file").click();
+$("file").onchange = async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) { $("json").value = await f.text(); $("arrived").textContent = ""; syncArmed = false; update(); } };
+$("json").oninput = () => { syncArmed = false; update(); };
+$("save").onclick = () => { const a = el("a"); a.href = URL.createObjectURL(new Blob([$("json").value], { type: "application/json" })); a.download = "frost-config.json"; a.click(); URL.revokeObjectURL(a.href); };
+
+// ---- requirement checks
+const cells = {};
+function buildChecks() {
+  for (const v of Object.values(APP_CLIENTS)) $("checkHead").append(el("th", `${v.label} (${v.commit}, ${v.date})`));
+  for (const check of CHECKS) {
+    const row = el("tr"), first = el("td");
+    first.append(el("b", check.name), el("span", check.requirement, "note"));
+    row.append(first);
+    for (const id of Object.keys(APP_CLIENTS)) row.append(cells[check.name + id] = el("td", "Not run yet", "note"));
+    $("checkRows").append(row);
+  }
+}
+$("runChecks").onclick = async () => {
+  $("runChecks").disabled = true;
+  await Promise.all(CHECKS.flatMap((check) => Object.keys(APP_CLIENTS).map(async (id) => {
+    const cell = cells[check.name + id];
+    cell.className = "note"; cell.textContent = "Running…";
+    const { pass, detail } = await runCheck(check, APP_CLIENTS[id]);
+    cell.className = "";
+    cell.replaceChildren(el("b", pass ? "Pass" : "Fail", pass ? "good" : "bad"), el("span", detail));
+  })));
+  $("runChecks").disabled = false;
+};
+
+for (const [id, v] of Object.entries(APP_CLIENTS)) $("version").append(Object.assign(el("option", `${v.label} (${v.commit})`), { value: id }));
+buildChecks();
+setJson(sampleConfig());
+const showHandedOver = () => { const config = takeHandedOver(); if (config) setJson(config); return !!config; };
+addEventListener("storage", showHandedOver);   // "Open in the simulator" on the JSON files tab
+if (!showHandedOver()) fetch("/api/config", { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j.config) setJson(j.config); }).catch(() => {});
+</script>
+</body>
+</html>

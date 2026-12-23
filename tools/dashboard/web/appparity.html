@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · App feature parity</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>Feature parity</h1>
+      <p class="note" id="about" style="max-width:760px;margin-top:6px">The same features side by side. Change a status on the <a href="/appreq" id="toReq">Requirements tab</a>.</p>
+    </div>
+    <div class="row"></div>
+  </div>
+  <p id="message" role="status" aria-live="polite" hidden></p>
+  <section class="card" aria-label="Gaps">
+    <h2>Where the apps differ</h2>
+    <ul class="plain" id="gaps"></ul>
+  </section>
+  <section class="card" aria-label="Features">
+    <div class="row" style="justify-content:space-between"><h2>Features</h2>
+      <label class="f">Show<select id="show"><option value="">All features</option><option value="differs">Only where web and Android differ</option><option value="missing">Only features no app has yet</option></select></label></div>
+    <div class="key" id="key"></div>
+    <div class="tablewrap"><table><thead><tr><th>Feature</th><th>Web</th><th>Android</th><th>iPhone</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</main>
+
+<script src="/app_common.js"></script>
+<script>
+"use strict";
+let requirements = [];
+const written = (status) => status === "pr" || isDone(status);   // the code exists, on main or in a pull request
+
+function render() {
+  const show = $("show").value, rows = [];
+  const visible = requirements.filter((r) => (show === "differs" ? r.web !== r.android : show === "missing" ? Object.keys(PLATFORMS).every((p) => r[p] === "none") : true));
+  for (const group of new Set(visible.map((r) => r.group))) {
+    const head = el("tr", null, "group"), all = requirements.filter((r) => r.group === group);
+    head.append(el("th", group), ...Object.keys(PLATFORMS).map((p) => el("th", `${all.filter((r) => written(r[p])).length} of ${all.length} written`)));
+    rows.push(head, ...visible.filter((r) => r.group === group).map((r) => tableRow(r.text, ...Object.keys(PLATFORMS).map((p) => el("span", STATUSES[r[p]], "dot s-" + r[p])))));
+  }
+  $("rows").replaceChildren(...rows);
+}
+async function load() {
+  requirements = (await getJson("/api/app/requirements")).items;
+  $("key").replaceChildren(...Object.entries(STATUSES).map(([id, label]) => el("span", label, "s-" + id)));
+  const names = (test) => requirements.filter(test).map((r) => r.text.replace(/\.$/, ""));
+  const lines = [
+    ["Written for the web, not finished on Android", names((r) => written(r.web) && !written(r.android))],
+    ["Written for Android, not finished on the web", names((r) => written(r.android) && !written(r.web))],
+    ["In no app yet", names((r) => Object.keys(PLATFORMS).every((p) => r[p] === "none"))],
+  ];
+  $("gaps").replaceChildren(...lines.map(([title, found]) => { const li = el("li"), ul = el("ul", null, "plain"); li.append(el("b", `${title}: ${found.length}`)); ul.append(...found.map((t) => el("li", t))); li.append(ul); return li; }));
+  render();
+}
+$("show").onchange = render;
+$("toReq").replaceWith(tabLink("Requirements tab", "appreq"));
+load().catch((error) => message(error.message, true));
+</script>
+</body>
+</html>

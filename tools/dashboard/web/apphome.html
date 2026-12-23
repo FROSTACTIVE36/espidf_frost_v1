@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · App overview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<link rel="stylesheet" href="/app.css">
+<style>
+  .big{font:800 40px/1 var(--d);color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>App overview</h1>
+      <p class="note" id="about" style="max-width:760px;margin-top:6px"><span id="readAt"></span></p>
+    </div>
+    <div class="row"><button type="button" id="refresh">Refresh</button></div>
+  </div>
+  <p id="message" role="status" aria-live="polite" hidden></p>
+  <div class="three" id="progress"></div>
+  <div class="cols">
+    <section class="card" aria-label="Needs attention"><h2>Needs attention</h2><ul class="plain" id="attention"><li>Checking…</li></ul></section>
+    <section class="card" aria-label="Working on now"><h2>Now</h2><ul class="plain" id="now"></ul></section>
+    <section class="card" aria-label="Open pull requests"><h2>Open pull requests</h2><ul class="plain" id="pulls"></ul></section>
+    <section class="card" aria-label="Checks"><h2>Checks</h2><ul class="plain" id="checks"><li>Running the simulator checks…</li></ul></section>
+  </div>
+</main>
+
+<script src="/app_common.js"></script>
+<script src="/app_clients.js"></script>
+<script src="/aura_sim.js"></script>
+<script src="/app_checks.js"></script>
+<script src="/app_github.js"></script>
+<script>
+"use strict";
+const item = (...parts) => { const li = el("li"); li.append(...parts); return li; };
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+async function load(again) {
+  $("refresh").disabled = true;
+  try {
+    const [requirements, bugs, roadmap] = (await Promise.all(["requirements", "bugs", "roadmap"].map((list) => getJson("/api/app/" + list)))).map((d) => d.items);
+    $("progress").replaceChildren(...Object.entries(PLATFORMS).map(([p, name]) => {
+      const card = el("section", null, "card"), done = requirements.filter((r) => isDone(r[p])).length, number = el("p", `${Math.round((100 * done) / requirements.length)}%`, "big");
+      card.append(el("h2", name), number, el("p", `${done} of ${requirements.length} requirements are on main.`, "note"), ...statusBar(countStatuses(requirements, [p])));
+      return card;
+    }));
+    const now = roadmap.filter((m) => m.stage === "Now");
+    $("now").replaceChildren(...(now.length ? now.map((m) => item(tabLink(m.text, "approad"), m.date ? `, due ${dayText(m.date + "T00:00:00")}` : ", no date yet")) : [item("Nothing is marked as now on the roadmap.")]));
+
+    const [{ data, error }, results] = await Promise.all([repository(again), runAllChecks()]);
+    message(error ?? "", true);
+    $("readAt").textContent = readAtText(data);
+    const pulls = (data?.versions ?? []).filter((v) => v.number);
+    $("pulls").replaceChildren(...(pulls.length ? pulls.map((v) => item(outsideLink(v.name, v.url), v.draft ? " (draft)" : v.earlier ? " (earlier Android app)" : "")) : [item(data ? "None." : "Unknown while GitHub cannot be read.")]));
+
+    const lines = Object.entries(APP_CLIENTS).map(([id, version]) => {
+      const passed = CHECKS.filter((c) => results[c.name][id].pass).length;
+      return item(el("span", `${version.label}: ${passed} of ${CHECKS.length} simulator checks pass`, passed === CHECKS.length ? "good" : "bad"));
+    });
+    const failing = (data?.versions ?? []).filter((v) => v.checks.failed), tested = (data?.versions ?? []).filter((v) => v.checks.passed || v.checks.failed);
+    if (data) lines.push(failing.length ? item(el("span", `GitHub checks fail on: ${failing.map((v) => v.name).join("; ")}`, "bad")) : item(tested.length ? "No GitHub check fails." : "GitHub has run no checks to the end on these versions."));
+    $("checks").replaceChildren(...lines);
+
+    const today = new Date().toLocaleDateString("en-CA"), attention = [];
+    for (const b of bugs.filter((x) => x.severity === "High" && x.status !== "Fixed")) attention.push(item(tabLink(b.text, "appbugs"), b.owner ? ` (${b.owner})` : " (nobody is fixing it)"));
+    for (const m of roadmap.filter((x) => x.stage !== "Done" && x.date && x.date < today)) attention.push(item(tabLink(m.text, "approad"), ` is late, was due ${dayText(m.date + "T00:00:00")}`));
+    const older = (data?.versions ?? []).filter((v) => simulatorCopy(v).state === "older");
+    if (older.length) attention.push(item(`The simulator has an older copy of: ${older.map((v) => v.name).join("; ")}`));
+    const undated = now.filter((m) => !m.date).length;
+    if (undated) attention.push(item(tabLink(plural(undated, "current milestone"), "approad"), undated === 1 ? " has no date" : " have no date"));
+    $("attention").replaceChildren(...(attention.length ? attention : [item("Nothing right now.")]));
+  } catch (error) { message(error.message, true); }
+  $("refresh").disabled = false;
+}
+$("refresh").onclick = () => load(true);
+load();
+</script>
+</body>
+</html>

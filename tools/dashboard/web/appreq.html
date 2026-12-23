@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · App requirements</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<link rel="stylesheet" href="/app.css">
+<style>
+  td select{width:150px;border-left:6px solid var(--c);padding:6px 8px;border-radius:10px;font-size:13px}
+  .filters label.f{flex:1 1 170px}
+  td.req{min-width:300px}
+  .sim{display:block;font-size:12.5px;margin-top:4px;max-width:170px}
+</style>
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>App requirements</h1>
+      <p class="note" id="about" style="max-width:760px;margin-top:6px"></p>
+    </div>
+    <div class="row"><button type="button" id="runChecks">Run simulator checks</button><button class="blue" type="button" id="add">Add a requirement</button></div>
+  </div>
+  <p id="message" role="status" aria-live="polite" hidden></p>
+  <div class="three" id="counts"></div>
+  <section class="card" aria-label="Requirements">
+    <div class="row filters">
+      <label class="f">Search<input type="search" id="q"></label>
+      <label class="f">Group<select id="fGroup"><option value="">All</option></select></label>
+      <label class="f">Priority<select id="fPriority"><option value="">All</option><option>Must</option><option>Should</option><option>Could</option></select></label>
+      <label class="f">Show<select id="fStatus"><option value="">All</option><option value="todo">Not started in any app</option><option value="web">Web not on main yet</option><option value="changed">Changed in this console</option></select></label>
+    </div>
+    <p class="note" id="shown"></p>
+    <div class="tablewrap"><table><thead><tr><th>Requirement</th><th>Priority</th><th>Web</th><th>Android</th><th>iPhone</th><th>Edit</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</main>
+
+<script>const TOKEN = "__FROST_TOKEN__";</script>
+<script src="/app_common.js"></script>
+<script src="/app_items.js"></script>
+<script src="/app_clients.js"></script>
+<script src="/aura_sim.js"></script>
+<script src="/app_checks.js"></script>
+<script>
+"use strict";
+let requirements = [];
+const results = {};   // check name -> { version id: { pass, detail } }
+const groups = () => [...new Set(requirements.map((r) => r.group))];
+const editor = itemEditor({ list: "requirements", name: "requirement", onSaved: load, fields: [
+  { key: "text", label: "Requirement", type: "long", max: 600, required: true },
+  { key: "group", label: "Group", type: "text", max: 60, required: true, suggestions: groups },
+  { key: "priority", label: "Priority", type: "select", options: ["Must", "Should", "Could"], initial: "Should" },
+  { key: "note", label: "Note", type: "long", max: 2000 },
+] });
+
+async function load() {
+  const data = await getJson("/api/app/requirements");
+  requirements = data.items;
+  $("about").textContent = data.about;
+  const chosen = $("fGroup").value;
+  $("fGroup").replaceChildren(option("", "All"), ...groups().map((g) => option(g, g)));
+  $("fGroup").value = groups().includes(chosen) ? chosen : "";
+  render();
+}
+
+function simulatorResult(requirement) {
+  const ran = requirement.checks.filter((name) => results[name]);
+  if (!ran.length) return requirement.checks.length ? [el("span", `${requirement.checks.length} simulator check${requirement.checks.length > 1 ? "s" : ""}`, "sim note")] : [];
+  return Object.entries(APP_CLIENTS).map(([id, version]) => {
+    const passed = ran.filter((name) => results[name][id].pass).length;
+    const line = el("span", `${version.label}: ${passed} of ${ran.length} checks pass`, "sim " + (passed === ran.length ? "good" : "bad"));
+    line.title = ran.map((name) => `${name}: ${results[name][id].detail}`).join("\n");
+    return line;
+  });
+}
+
+function matches(r) {
+  const words = $("q").value.trim().toLowerCase(), show = $("fStatus").value;
+  if (words && !`${r.id} ${r.text} ${r.note} ${r.firmware.join(" ")}`.toLowerCase().includes(words)) return false;
+  if ($("fGroup").value && r.group !== $("fGroup").value) return false;
+  if ($("fPriority").value && r.priority !== $("fPriority").value) return false;
+  if (show === "todo") return Object.keys(PLATFORMS).every((p) => r[p] === "none");
+  if (show === "web") return !isDone(r.web);
+  if (show === "changed") return !!r.updated;
+  return true;
+}
+
+function render() {
+  const must = requirements.filter((r) => r.priority === "Must");
+  $("counts").replaceChildren(...Object.entries(PLATFORMS).map(([platform, name]) => {
+    const card = el("section", null, "card");
+    card.append(el("h2", name), ...statusBar(countStatuses(requirements, [platform])), el("p", `${must.filter((r) => isDone(r[platform])).length} of ${must.length} Must requirements are on main.`, "note"));
+    return card;
+  }));
+  const rows = [], shown = requirements.filter(matches);
+  for (const group of new Set(shown.map((r) => r.group))) {
+    const head = el("tr", null, "group"), cell = el("th", group);
+    cell.colSpan = 6; head.append(cell); rows.push(head);
+    for (const r of shown.filter((x) => x.group === group)) {
+      const text = el("td", null, "req");
+      text.append(el("b", r.text), el("span", [r.id, ...(r.firmware.length ? ["firmware " + r.firmware.join(", ")] : []), ...(r.updated ? [`changed ${r.updated}`] : [])].join(" · "), "note"));
+      if (r.note) text.append(el("div", r.note, "note"));
+      rows.push(tableRow(text, r.priority, ...Object.entries(PLATFORMS).map(([platform, name]) => {
+        const cell = el("td"), select = el("select", null, "s-" + r[platform]);
+        select.setAttribute("aria-label", `${name} status of ${r.id}`);
+        select.append(...Object.entries(STATUSES).map(([id, label]) => option(id, label)));
+        select.value = r[platform];
+        select.onchange = () => editor.change(r.id, { [platform]: select.value });
+        cell.append(select, ...(platform === "web" ? simulatorResult(r) : []));
+        return cell;
+      }), editor.button(r)));
+    }
+  }
+  $("rows").replaceChildren(...rows);
+  $("shown").textContent = shown.length === requirements.length ? `${shown.length} requirements` : `${shown.length} of ${requirements.length} requirements`;
+}
+
+$("add").onclick = () => editor.open({ group: $("fGroup").value });
+$("runChecks").onclick = async () => {
+  $("runChecks").disabled = true; $("runChecks").textContent = "Running…";
+  Object.assign(results, await runAllChecks());
+  $("runChecks").disabled = false; $("runChecks").textContent = "Run simulator checks";
+  render();
+};
+for (const id of ["q", "fGroup", "fPriority", "fStatus"]) $(id).oninput = render;
+load().catch((error) => message(error.message, true));
+</script>
+</body>
+</html>

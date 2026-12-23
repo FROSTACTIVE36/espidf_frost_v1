@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura · App JSON files</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<link rel="stylesheet" href="/app.css">
+<style>
+  .files{display:grid;gap:8px}
+  .files button{display:grid;gap:2px;text-align:left;border-radius:14px;border-color:var(--line);font-weight:500;width:100%}
+  .files button b{font-size:14.5px;color:var(--ink);overflow-wrap:anywhere}
+  .files button[aria-pressed=true]{border-color:var(--blue-dark);background:var(--blue-tint)}
+  .split{display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr);gap:18px;align-items:start}
+  td{overflow-wrap:anywhere}
+  @media (max-width:900px){.split{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>App JSON files</h1>
+    <p class="note" style="max-width:760px;margin-top:6px">The configuration the app sends to Aura. Keep your own versions here, see what Aura would do with each one, and try it in the simulator. Nothing on this tab goes to your board.</p>
+  </div>
+  <p id="message" role="status" aria-live="polite" hidden></p>
+  <div class="split">
+    <section class="card" aria-label="Files">
+      <div class="row" style="justify-content:space-between"><h2>Files</h2><button type="button" id="open">Add a file…</button></div>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+      <div class="files" id="files"></div>
+    </section>
+    <div style="display:grid;gap:18px;min-width:0">
+      <section class="card" aria-label="Selected file">
+        <div class="row" style="justify-content:space-between"><h2 id="title"></h2>
+          <div class="row"><button class="blue" type="button" id="simulate">Open in the simulator</button><button type="button" id="download">Download</button><button type="button" id="delete" hidden>Delete</button></div></div>
+        <div id="checks" aria-live="polite"></div>
+        <div class="tablewrap"><table><thead><tr><th>Reminder</th><th>When</th><th>Dates</th><th>On Aura</th></tr></thead><tbody id="reminders"></tbody></table></div>
+      </section>
+      <section class="card" aria-label="JSON text">
+        <h2>JSON</h2>
+        <textarea id="json" spellcheck="false" aria-label="JSON"></textarea>
+        <div class="row"><label class="f" style="flex:1 1 220px">Name<input type="text" id="name" maxlength="60"></label><button class="blue" type="button" id="save" style="align-self:end">Save</button></div>
+      </section>
+      <section class="card" aria-label="Compare">
+        <h2>Compare</h2>
+        <label class="f" style="max-width:360px">With<select id="other"></select></label>
+        <p id="same" class="note"></p>
+        <div class="tablewrap" id="diffWrap"><table><thead><tr><th>Setting</th><th id="diffA"></th><th id="diffB"></th></tr></thead><tbody id="diff"></tbody></table></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>const TOKEN = "__FROST_TOKEN__";</script>
+<script src="/app_common.js"></script>
+<script src="/app_json.js"></script>
+<script src="/app_clients.js"></script>
+<script src="/aura_sim.js"></script>
+<script src="/app_checks.js"></script>
+<script>
+"use strict";
+let files = [], current = null;   // files: { key, name, about, config, saved, error }
+
+const when = (seconds) => new Date(seconds * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+function parsed() { try { return JSON.parse($("json").value); } catch { return null; } }
+const edited = () => !!current && $("json").value !== JSON.stringify(current.config, null, 2);
+
+async function load(select) {
+  const [saved, last, factory] = await Promise.all([getJson("/api/app/json"), getJson("/api/config").catch(() => ({})), getJson("/api/default_config").catch(() => ({}))]);
+  files = [
+    ...(last.config ? [{ key: "last", name: "Last sent to Aura", about: last.saved_at ? `From the Reminders tab, ${when(last.saved_at)}` : "From the Reminders tab", config: last.config }] : []),
+    ...(factory.config ? [{ key: "factory", name: "Factory default", about: "In the firmware, used on the first power-on", config: factory.config }] : []),
+    { key: "example", name: "Example", about: "Three reminders for the next three weeks", config: sampleConfig() },
+    ...saved.files.map((f) => ({ key: "saved:" + f.name, name: f.name, about: f.error || `Saved ${when(f.saved_at)}`, config: f.config, saved: true, error: f.error })),
+  ];
+  show(files.find((f) => f.key === select) || files[0]);
+}
+
+function show(file) {
+  current = file;
+  $("title").textContent = file.name;
+  $("json").value = file.config === undefined ? "" : JSON.stringify(file.config, null, 2);
+  $("name").value = file.saved ? file.name : "";
+  $("delete").hidden = !file.saved; $("delete").textContent = "Delete";
+  $("files").replaceChildren(...files.map((f) => {
+    const button = el("button");
+    button.type = "button"; button.setAttribute("aria-pressed", String(f === file));
+    button.append(el("b", f.name), el("span", f.about, f.error ? "bad" : "note"));
+    button.onclick = () => { if (f !== current && (!edited() || button.dataset.armed)) { message(""); show(f); } else if (f !== current) { button.dataset.armed = "1"; message(`Your changes to "${current.name}" are not saved. Save them below, or press "${f.name}" again to leave them.`, true); } };
+    return button;
+  }));
+  const others = files.filter((f) => f !== file && f.config !== undefined), chosen = $("other").value;
+  $("other").replaceChildren(...others.map((f) => option(f.key, f.name)));
+  if (others.some((f) => f.key === chosen)) $("other").value = chosen;
+  update();
+}
+
+function update() {
+  const config = parsed(), box = $("checks"), rows = [];
+  let errors = ["This is not valid JSON."], warnings = [], bytes = 0;
+  if (config !== null) ({ errors, warnings, bytes } = checkConfig(config));
+  box.replaceChildren(errors.length ? el("p", "Aura would refuse this file.", "bad") : el("p", `Aura takes this file: ${bytes} of ${MAX_JSON} bytes.`, "good"));
+  if (errors.length || warnings.length) { const ul = el("ul", null, "plain"); ul.append(...[...errors, ...warnings].map((text) => el("li", text, "bad"))); box.append(ul); }
+  if (isObject(config)) for (const r of reminderRows(config)) {
+    const row = el("tr");
+    row.append(el("td", r.name), el("td", r.when), el("td", r.dates), el("td", !r.on ? "Off" : r.off ? "Will not show" : "On", !r.on ? "note" : r.off ? "bad" : "good"));
+    rows.push(row);
+  }
+  $("reminders").replaceChildren(...rows);
+  for (const id of ["simulate", "save", "download"]) $(id).disabled = !isObject(config);
+  compare(config);
+}
+
+function compare(config) {
+  const other = files.find((f) => f.key === $("other").value);
+  const changes = other && isObject(config) ? compareConfigs(other.config, config) : [];
+  $("diffWrap").hidden = !changes.length;
+  $("same").textContent = !other || !isObject(config) ? "Nothing to compare." : changes.length ? `${changes.length} setting${changes.length > 1 ? "s differ" : " differs"}.` : "Both are the same.";
+  $("diffA").textContent = other?.name ?? ""; $("diffB").textContent = current.name + (edited() ? " (edited)" : "");
+  $("diff").replaceChildren(...changes.map(({ path, before, after }) => { const row = el("tr"); row.append(el("td", path), el("td", before), el("td", after)); return row; }));
+}
+
+$("json").oninput = update;
+$("other").onchange = update;
+$("simulate").onclick = () => openInSimulator(parsed());
+$("download").onclick = () => { const a = el("a"); a.href = URL.createObjectURL(new Blob([$("json").value], { type: "application/json" })); a.download = `${current.name}.json`; a.click(); URL.revokeObjectURL(a.href); };
+$("name").oninput = () => { $("save").textContent = "Save"; };
+$("save").onclick = async () => {
+  const name = $("name").value.trim(), taken = files.find((f) => f.saved && f.name.toLowerCase() === name.toLowerCase());
+  if (taken && taken !== current && $("save").textContent === "Save") { $("save").textContent = `Replace "${taken.name}"`; return; }
+  $("save").textContent = "Save";
+  try { const j = await post("config_app_json_save", { name, config: parsed() }); await load("saved:" + j.name); message(j.output); } catch (error) { message(error.message, true); }
+};
+$("delete").onclick = async () => {
+  if ($("delete").textContent === "Delete") { $("delete").textContent = "Press again to delete"; return; }
+  try { const j = await post("config_app_json_delete", { name: current.name }); await load(); message(j.output); } catch (error) { message(error.message, true); }
+};
+$("open").onclick = () => $("file").click();
+$("file").onchange = async (event) => {
+  const file = event.target.files[0]; event.target.value = "";
+  if (!file) return;
+  let config;
+  try { config = JSON.parse(await file.text()); } catch (error) { return message(`${file.name} is not valid JSON: ${error.message}`, true); }
+  files = files.filter((f) => f.key !== "opened");
+  files.push({ key: "opened", name: file.name.replace(/\.json$/i, ""), about: "Opened from your PC, not saved here yet", config });
+  show(files.at(-1)); $("name").value = current.name;
+  message("Opened. Press Save to keep it in the console.");
+};
+load().catch((error) => message(error.message, true));
+</script>
+</body>
+</html>
