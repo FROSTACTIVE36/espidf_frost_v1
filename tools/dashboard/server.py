@@ -62,6 +62,44 @@ except ImportError:  # board panel shows how to enable it
 ROOT = checkpoint.firmware_root(HERE)   # the Aura firmware checkout (see checkpoint.firmware_root)
 
 
+# ---- Requirement notes (Requirements > Requirements and status) ----
+# One remark per requirement id, kept beside the console in requirement_notes.json
+# (tracked in git, so notes travel with the requirements; commit it when you want to share them).
+REQ_NOTES = os.path.join(HERE, "requirement_notes.json")
+_req_notes_lock = threading.Lock()
+REQ_ID = re.compile(r"^[A-Z]{2,4}(?:-[A-Z0-9.]{1,12}){1,3}$")
+
+
+def req_notes_read():
+    try:
+        with open(REQ_NOTES, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def req_note_save(req_id, text):
+    req_id = str(req_id or "").strip()
+    if not REQ_ID.match(req_id):
+        raise ValueError(f"Not a requirement id: {req_id!r}")
+    text = str(text or "").replace("\r\n", "\n").strip()
+    if len(text) > 4000:
+        raise ValueError("Note is too long (4000 characters at most)")
+    with _req_notes_lock:
+        notes = req_notes_read()
+        if text:
+            notes[req_id] = {"text": text, "updated": time.strftime("%Y-%m-%d %H:%M")}
+        else:
+            notes.pop(req_id, None)
+        tmp = REQ_NOTES + ".tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(dict(sorted(notes.items())), fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+        os.replace(tmp, REQ_NOTES)
+    return {"ok": True, "id": req_id, "note": notes.get(req_id), "output": "Note saved" if text else "Note removed"}
+
+
 # ---- Factory default configuration (Reminders > Default configuration) ----
 # The firmware embeds main/assets/default_config.json and applies it when no saved
 # configuration exists (first power-on). Saving here rewrites that file; the next build carries it.
@@ -475,6 +513,8 @@ def _need_anim():
 
 
 def act(name, body, board):
+    if name == "req_note":
+        return req_note_save(body.get("id"), body.get("text"))
     if name == "anim_load":
         return _load_anim(body.get("bundle"), body.get("name") or "the file you picked")
     if name == "anim_find":
@@ -821,8 +861,10 @@ def make_handler(board):
                 if u.path == "/requirements":
                     # Requirements: PRD, firmware and hardware requirement documents (static, diagram-first).
                     with open(os.path.join(HERE, "web", "requirements.html"), encoding="utf-8") as fh:
-                        html = fh.read()
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/req_notes":
+                    return self.send(200, req_notes_read())
                 if u.path == "/eol":
                     # End-of-line production test station (one board at a time over USB serial).
                     with open(os.path.join(HERE, "web", "eol.html"), encoding="utf-8") as fh:
@@ -904,7 +946,7 @@ def make_handler(board):
                     return self.send(404, {"error": "not found"})
                 name = u.path.rsplit("/", 1)[1]
                 result = act(name, body, board)
-                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_", "tune_", "sysmon_", "aqua_")):  # board-only actions: skip the slow git refresh
+                if not name.startswith(("anim_", "config_", "demo", "monitor", "board_", "mirror_", "ota_", "voice_", "eol_", "tune_", "sysmon_", "aqua_", "req_")):  # board-only actions: skip the slow git refresh
                     _live.update(repo=repo_state(), checkpoints=checkpoint.list_checkpoints(ROOT, 50), at=time.time())
                 return self.send(200, result)
             except Exception as exc:
