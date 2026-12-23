@@ -108,6 +108,8 @@ void audio_manager_play_reminder(ReminderType type);
 void audio_manager_play_chakra_mantra(int chakra);
 /* Sadhana: one repetition of its mantra, /mp3/NNNN.mp3 (silent if 0 or not on the card). */
 void audio_manager_play_sadhana_mantra(uint16_t track);
+/* Sadhana paused (bottle lifted): stop the mantra clip that is playing. */
+void audio_manager_stop_sadhana_mantra();
 /* The reminder's user sound (1000..9999, from the config "sound" field), or the built-in tone when 0. */
 void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound);
 

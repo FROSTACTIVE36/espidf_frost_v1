@@ -142,7 +142,8 @@ enum class Phase : uint8_t
     CARD,
     NUDGE,
     CHAKRA,         // temporary Chakra habit: chakra screens with the breathing ring
-    SADHANA         // sadhana session: picture, repetitions, session ring
+    SADHANA_WAIT,   // sadhana ready screen: waits for the bottle to be lifted and put back
+    SADHANA         // sadhana session: picture, repetitions, session ring (lifting the bottle pauses it)
 };
 
 struct Reminder
@@ -174,6 +175,21 @@ int sadhana_rep = -1;        // repetition whose mantra has played
 int sadhana_day = 1;         // "DAY n" for this session (streak so far + 1)
 char sadhana_caption[24] = "";   // reaction caption after a session (the face keeps a pointer to it)
 bool sadhana_counted = false;    // the session that just ended counted its day
+// Sadhana v2: the ready screen waits for a lift and return of the bottle; a lift pauses the session.
+enum class SadhanaEnd : uint8_t
+{
+    NONE,
+    WAIT_TIMEOUT,    // nobody lifted the bottle within SADHANA_WAIT_MS: the day is missed
+    PAUSE_TIMEOUT,   // paused longer than SADHANA_PAUSE_MAX_MS: ended early
+};
+SadhanaEnd sadhana_end = SadhanaEnd::NONE;
+int sadhana_missed = 0;              // missed days shown on the screens
+bool sadhana_lifted = false;         // ready screen: the bottle has been off the dock
+bool sadhana_paused = false;
+bool sadhana_drawn_off = false;      // ready screen last drawn with the bottle off
+uint64_t sadhana_pause_started = 0;
+bool dock_known = false;             // aura_ui_set_dock: until known, the bottle counts as docked
+bool dock_on = true;
 AuraOutcome pending_outcome = AuraOutcome::NONE;
 
 AuraCard card_for(ReminderType type)
@@ -320,13 +336,31 @@ void begin_reminder_screens(Reminder& r)
     if (r.sadhana)
     {
         r.face.stop();
-        r.phase = Phase::SADHANA;
         sadhana_rep = -1;
+        sadhana_paused = false;
+        sadhana_end = SadhanaEnd::NONE;
         r.phase_started = now_ms();
         r.last_frame = 0;
         const SadhanaProgress pr = sadhana_progress(r.item, std::time(nullptr));
-        sadhana_day = pr.streak + 1;
-        ESP_LOGI(TAG, "sadhana session: item %d, day %d", r.item, sadhana_day);
+        sadhana_day = pr.done_days + 1;
+        sadhana_missed = pr.missed_days;
+        if (reminder_engine_take_sadhana_direct(r.item))
+        {
+            // Started by a command (SADHANA:START): no ready screen.
+            r.phase = Phase::SADHANA;
+            sadhana_set_live(r.item, SadhanaLive::RUNNING);
+            ESP_LOGI(TAG, "sadhana session (started now): item %d, day %d, %d missed", r.item, sadhana_day,
+                     sadhana_missed);
+        }
+        else
+        {
+            r.phase = Phase::SADHANA_WAIT;
+            sadhana_lifted = dock_known && !dock_on;   // already off: putting it back starts it
+            sadhana_drawn_off = !sadhana_lifted;       // forces the first draw
+            sadhana_set_live(r.item, SadhanaLive::WAITING);
+            ESP_LOGI(TAG, "sadhana ready: item %d, day %d, %d missed; waiting for the bottle (%s)", r.item,
+                     sadhana_day, sadhana_missed, sadhana_lifted ? "off the dock" : "on the dock");
+        }
         return;
     }
     r.phase = Phase::ALERT;
@@ -336,6 +370,9 @@ void begin_reminder_screens(Reminder& r)
 
 Face reaction_for(ReminderType type, AuraOutcome outcome, bool missed)
 {
+    if (type == ReminderType::SADHANA && missed)   // the screen ended it: no bottle lift, or paused too long
+        return sadhana_end == SadhanaEnd::PAUSE_TIMEOUT ? face("pa_rest", AuraExpr::SLEEPY, "Ended early")
+                                                        : face("droop", AuraExpr::DROOP, "Missed today");
     if (missed) return face("droop", AuraExpr::DROOP);
     if (outcome == AuraOutcome::SNOOZE) return face("wink", AuraExpr::WINK);
     if (type == ReminderType::HYDRATION) return face("gulp", AuraExpr::GULP);
@@ -477,6 +514,8 @@ void aura_ui_reminder_finished(ReminderType type, int, int)
     {
         rem.sadhana = false;
         sadhana_done = false;
+        sadhana_paused = false;
+        sadhana_set_live(rem.item, SadhanaLive::NONE);
         display_chakra_end();   // frees the picture
     }
 
@@ -486,6 +525,7 @@ void aura_ui_reminder_finished(ReminderType type, int, int)
     ESP_LOGI(TAG, "reminder end: %s", missed ? "missed" : outcome == AuraOutcome::SNOOZE ? "snoozed" : "done");
     reaction.start(reaction_for(type, outcome, missed), false);
     sadhana_counted = false;
+    sadhana_end = SadhanaEnd::NONE;
 }
 
 void aura_ui_reminder_update()
@@ -580,31 +620,122 @@ void aura_ui_reminder_update()
             display_show_chakra(chakra, chakra, CHAKRA_COUNT, inhale, p);   // dots: chakra k of 7
             break;
         }
+        case Phase::SADHANA_WAIT:
+        {
+            if (sadhana_end != SadhanaEnd::NONE) break;   // ending: the engine times it out next
+            const SadhanaConfig* c = reminder_engine_get_sadhana_config();
+            if (!c || rem.item < 0 || rem.item >= static_cast<int>(c->count))
+            {
+                sadhana_end = SadhanaEnd::WAIT_TIMEOUT;
+                reminder_engine_expire_active();
+                break;
+            }
+            const SadhanaItem& s = c->items[rem.item];
+            const bool off = dock_known && !dock_on;
+            if (off) sadhana_lifted = true;
+            if (!off && sadhana_lifted)
+            {
+                // Lifted and put back: the session starts.
+                rem.phase = Phase::SADHANA;
+                rem.phase_started = n;
+                rem.last_frame = 0;
+                sadhana_rep = -1;
+                sadhana_set_live(rem.item, SadhanaLive::RUNNING);
+                ESP_LOGI(TAG, "sadhana: bottle back on the dock after %u s, session starts",
+                         static_cast<unsigned>((n - rem.started) / 1000));
+                break;
+            }
+            if (n - rem.phase_started >= SADHANA_WAIT_MS)
+            {
+                ESP_LOGI(TAG, "sadhana: no bottle lift in %u min, today missed",
+                         static_cast<unsigned>(SADHANA_WAIT_MS / 60000));
+                sadhana_progress_record_missed_today(rem.item, std::time(nullptr));
+                sadhana_end = SadhanaEnd::WAIT_TIMEOUT;
+                sadhana_set_live(rem.item, SadhanaLive::NONE);
+                reminder_engine_expire_active();
+                break;
+            }
+            // The ready screen is still: redraw when the bottle moves, else once a second.
+            if (off == sadhana_drawn_off && n - rem.last_frame < 1000) break;
+            rem.last_frame = n;
+            sadhana_drawn_off = off;
+            display_show_sadhana(s.picture, s.label, sadhana_day, s.streak_days, sadhana_missed, 0, sadhana_repeats(s),
+                                 0.0f, off ? "Put the bottle back" : "Lift and return",
+                                 off ? "to begin" : "the bottle to begin");
+            break;
+        }
         case Phase::SADHANA:
         {
-            if (n - rem.last_frame < FRAME_MS) break;
-            rem.last_frame = n;
+            if (sadhana_end != SadhanaEnd::NONE) break;   // ending: the engine times it out next
             const SadhanaConfig* c = reminder_engine_get_sadhana_config();
-            if (!c || rem.item < 0 || rem.item >= static_cast<int>(c->count)) break;
+            if (!c || rem.item < 0 || rem.item >= static_cast<int>(c->count))
+            {
+                sadhana_end = SadhanaEnd::PAUSE_TIMEOUT;
+                reminder_engine_expire_active();
+                break;
+            }
             const SadhanaItem& s = c->items[rem.item];
+            // Lifting the bottle pauses the session; docking resumes it from the same point.
+            const bool off = dock_known && !dock_on;
+            if (off && !sadhana_paused)
+            {
+                sadhana_paused = true;
+                sadhana_pause_started = n;
+                rem.last_frame = 0;
+                audio_manager_stop_sadhana_mantra();
+                sadhana_set_live(rem.item, SadhanaLive::PAUSED);
+                ESP_LOGI(TAG, "sadhana paused (bottle lifted) at %u s",
+                         static_cast<unsigned>((n - rem.phase_started) / 1000));
+            }
+            else if (!off && sadhana_paused)
+            {
+                rem.phase_started += n - sadhana_pause_started;
+                sadhana_paused = false;
+                rem.last_frame = 0;
+                sadhana_set_live(rem.item, SadhanaLive::RUNNING);
+                ESP_LOGI(TAG, "sadhana resumed after %u s paused",
+                         static_cast<unsigned>((n - sadhana_pause_started) / 1000));
+            }
+            if (sadhana_paused && n - sadhana_pause_started >= SADHANA_PAUSE_MAX_MS)
+            {
+                ESP_LOGI(TAG, "sadhana: paused over %u min, ended early",
+                         static_cast<unsigned>(SADHANA_PAUSE_MAX_MS / 60000));
+                sadhana_end = SadhanaEnd::PAUSE_TIMEOUT;
+                sadhana_set_live(rem.item, SadhanaLive::NONE);
+                reminder_engine_expire_active();
+                break;
+            }
+            if (n - rem.last_frame < (sadhana_paused ? 1000U : FRAME_MS)) break;
+            rem.last_frame = n;
+            const uint64_t t = (sadhana_paused ? sadhana_pause_started : n) - rem.phase_started;
+            const uint32_t intro_ms = sadhana_intro_ms(s);
             const uint32_t total_ms = sadhana_session_ms(s);
-            const uint64_t t = n - rem.phase_started;
-            if (t >= total_ms)
+            if (t >= intro_ms + total_ms)
             {
                 if (!sadhana_done) ESP_LOGI(TAG, "sadhana session complete");
                 sadhana_done = true;
                 break;
             }
+            // Optional intro picture first, its last moments fading into the session picture.
+            if (t < intro_ms && !sadhana_paused)
+            {
+                const uint32_t fade_from = intro_ms - SADHANA_INTRO_FADE_MS;
+                const float fade = t > fade_from ? static_cast<float>(t - fade_from) / SADHANA_INTRO_FADE_MS : 0.0f;
+                display_show_sadhana_intro(s.picture, fade);
+                break;
+            }
+            const uint64_t ts = t > intro_ms ? t - intro_ms : 0;
             // Repetitions spread evenly: repetition k starts at k * total / reps; its mantra plays then.
             const int reps = sadhana_repeats(s);
-            const int k = static_cast<int>(t * static_cast<uint64_t>(reps) / total_ms);
-            if (k != sadhana_rep)
+            const int k = static_cast<int>(ts * static_cast<uint64_t>(reps) / total_ms);
+            if (k != sadhana_rep && !sadhana_paused)
             {
                 sadhana_rep = k;
                 audio_manager_play_sadhana_mantra(s.mantra_track);
             }
-            display_show_sadhana(s.picture, s.label, sadhana_day, s.streak_days, k + 1, reps,
-                                 static_cast<float>(t) / static_cast<float>(total_ms));
+            display_show_sadhana(s.picture, s.label, sadhana_day, s.streak_days, sadhana_missed, k + 1, reps,
+                                 static_cast<float>(ts) / static_cast<float>(total_ms),
+                                 sadhana_paused ? "Paused" : nullptr, sadhana_paused ? "Put the bottle back" : nullptr);
             break;
         }
         default:
@@ -796,6 +927,12 @@ bool aura_ui_take_sadhana_done(int* item)
         if (item) *item = rem.item;
     }
     return d;
+}
+
+void aura_ui_set_dock(bool known, bool docked)
+{
+    dock_known = known;
+    dock_on = docked;
 }
 
 void aura_ui_set_sadhana_caption(const char* text)

@@ -1245,7 +1245,9 @@ static QueuedReminder sadhana_reminder(int index)
     reminder.type = ReminderType::SADHANA;
     reminder.item_index = index;
     reminder.schedule_index = 0;
-    reminder.display_ms = sadhana_session_ms(sadhana_config.items[index]) + SADHANA_END_GRACE_MS;
+    // No fixed length: the screen waits for the bottle and pauses with it, then ends the
+    // reminder itself (acknowledged when done, reminder_engine_expire_active when not).
+    reminder.display_ms = 0;
     reminder.require_ack = true;
     return reminder;
 }
@@ -1590,6 +1592,22 @@ const SadhanaConfig* reminder_engine_get_sadhana_config()
     return &sadhana_config;
 }
 
+/* Item started by a command: its session starts at once, without the ready screen. */
+static int sadhana_direct_item = -1;
+
+bool reminder_engine_take_sadhana_direct(int index)
+{
+    const bool direct = index >= 0 && index == sadhana_direct_item;
+    if (direct) sadhana_direct_item = -1;
+    return direct;
+}
+
+void reminder_engine_expire_active()
+{
+    // The next update times it out like any reminder left unanswered (counted as missed).
+    if (active_reminder.active) active_reminder.display_ms = 1;
+}
+
 int reminder_engine_start_sadhana_now(int index)
 {
     if (sadhana_config.count == 0) return -1;
@@ -1605,7 +1623,9 @@ int reminder_engine_start_sadhana_now(int index)
             }
         }
     }
-    return enqueue_reminder(sadhana_reminder(index)) ? index : -1;
+    if (!enqueue_reminder(sadhana_reminder(index))) return -1;
+    sadhana_direct_item = index;
+    return index;
 }
 
 void reminder_engine_set_medication_config(

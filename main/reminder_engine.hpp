@@ -104,6 +104,10 @@ bool reminder_engine_start_chakra_now();
 void reminder_engine_set_sadhana_config(const SadhanaConfig& config);
 const SadhanaConfig* reminder_engine_get_sadhana_config();
 int reminder_engine_start_sadhana_now(int index);
+/* True once for the item a command started: its session skips the ready screen. */
+bool reminder_engine_take_sadhana_direct(int index);
+/* End the reminder on screen as unanswered (missed) at the next update: Sadhana wait or pause timed out. */
+void reminder_engine_expire_active();
 bool reminder_engine_meditation_is_chakra();
 void reminder_engine_chakra_finished();
 

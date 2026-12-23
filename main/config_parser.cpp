@@ -996,16 +996,16 @@ const cJSON* events =
  * "sadhana": {"enabled": true, "items": [{"id": "japa_am", "label": "Morning Japa",
  *   "enabled": true, "time": {"h": 6, "m": 0}, "days": ["mon", ...], "start_date": "2026-12-19",
  *   "end_date": "2027-12-31" (optional), "mantra_track": 86, "duration_min": 15,
- *   "picture": "sahasrara", "repeat": 108, "streak_days": 40}]}
+ *   "picture": "sahasrara", "repeat": 108, "streak_days": 40, "intro": false}]}
+ * picture: one of SADHANA_PICTURE_NAMES (the 7 chakras or "intro"); intro: show the intro
+ * picture for 3 s before the session.
  * ========================================================= */
 
 static int sadhana_picture_index(const char* name)
 {
-    static const char* const NAMES[SADHANA_PICTURE_COUNT] = {
-        "muladhara", "svadhisthana", "manipura", "anahata", "vishuddha", "ajna", "sahasrara"};
     if (name == nullptr) return SADHANA_PICTURE_DEFAULT;
     for (int i = 0; i < SADHANA_PICTURE_COUNT; ++i)
-        if (std::strcmp(name, NAMES[i]) == 0) return i;
+        if (std::strcmp(name, SADHANA_PICTURE_NAMES[i]) == 0) return i;
     ESP_LOGW(TAG, "Sadhana picture \"%s\" unknown: using sahasrara", name);
     return SADHANA_PICTURE_DEFAULT;
 }
@@ -1061,6 +1061,7 @@ static SadhanaConfig parse_sadhana_config(const cJSON* sadhana_json)
         s.picture = static_cast<uint8_t>(sadhana_picture_index(get_string(item, "picture", "sahasrara")));
         s.repeat = static_cast<uint16_t>(std::max(1, std::min(1008, get_int(item, "repeat", 108))));
         s.streak_days = static_cast<uint16_t>(std::max(0, std::min(365, get_int(item, "streak_days", 21))));
+        s.intro = get_bool(item, "intro", false);
         if (sadhana_repeats(s) < s.repeat)
             ESP_LOGW(TAG, "Sadhana %s: %u repeats do not fit in %u min (one per %lu s): %u will play", s.id, s.repeat,
                      s.duration_min, static_cast<unsigned long>(SADHANA_MIN_REPEAT_MS / 1000), sadhana_repeats(s));

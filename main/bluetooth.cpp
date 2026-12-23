@@ -2,6 +2,7 @@
 #include "engine_lock.hpp"
 #include "ble_security.hpp"
 #include "habit_log.hpp"
+#include "sadhana.hpp"
 #include "frost_errors.hpp"
 
 // NFR-SEC-03: the developer key is per device, set at the factory (dev_key.hpp).
@@ -1083,6 +1084,37 @@ static bool process_ble_command_unlocked(
         set_ble_status("OK:SADHANA_START");
         return true;
     }
+    /* SADHANA:STATUS: every item in one reply, "SADHANA:COUNT=<n>;SADHANA:<i>:done=<d>/<N>:missed=<m>:
+     * today=<done|pending|missed|waiting|running|paused>:finished=<0|1>;..." (no labels, so 8 items fit).
+     * SADHANA:STATUS:<i>: one item, with its label after the index. Runs under the engine lock. */
+    if (strcmp(command, "SADHANA:STATUS") == 0 || strncmp(command, "SADHANA:STATUS:", 15) == 0)
+    {
+        const std::time_t now = time(nullptr);
+        char line[160];
+        if (command[14] == ':')
+        {
+            const int index = atoi(command + 15);
+            if (!sadhana_status_line(index, now, true, line, sizeof(line)))
+            {
+                set_ble_status("ERROR:SADHANA_INDEX");
+                return false;
+            }
+            set_ble_status(line);
+            return true;
+        }
+        char all[sizeof(last_ble_status) - 8];
+        const std::size_t count = sadhana_count();
+        int used = snprintf(all, sizeof(all), "SADHANA:COUNT=%u", static_cast<unsigned>(count));
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (!sadhana_status_line(static_cast<int>(i), now, false, line, sizeof(line))) continue;
+            const int n = snprintf(all + used, sizeof(all) - used, ";%s", line);
+            if (n < 0 || used + n >= static_cast<int>(sizeof(all))) break;   // the rest: SADHANA:STATUS:<i>
+            used += n;
+        }
+        set_ble_status(all);
+        return true;
+    }
     if (strcmp(command, "SADHANA:RESET") == 0)
     {
         sadhana_reset_requested.store(true);
@@ -1989,6 +2021,7 @@ static bool command_touches_engine_state(const char *command)
            strcmp(command, "CONSUMPTION_RESET") == 0 ||
            strncmp(command, "POMO:", 5) == 0 ||
            strcmp(command, "BOTTLE:STATUS") == 0 ||
+           strncmp(command, "SADHANA:STATUS", 14) == 0 ||
            strncmp(command, "SET ", 4) == 0;
 }
 

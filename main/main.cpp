@@ -2385,7 +2385,13 @@ extern "C" void app_main()
          */
         if (consumption_tracker_take_sip())
         {
-            if (reminder_engine_has_active_reminder())
+            if (reminder_engine_has_active_reminder() &&
+                reminder_engine_get_active_type() == ReminderType::SADHANA)
+            {
+                // The bottle starts and pauses a Sadhana: a sip is logged but does not end it.
+                ESP_LOGI(TAG, "Sip logged during Sadhana: the session goes on");
+            }
+            else if (reminder_engine_has_active_reminder())
             {
                 ESP_LOGI(TAG, "Sip logged: answering the reminder on screen");
                 acknowledge_current_reminder();
@@ -2447,8 +2453,8 @@ extern "C" void app_main()
                                             ? sc->items[sadhana_index].streak_days : 0;
                 char caption[24];
                 if (p.completed) std::snprintf(caption, sizeof(caption), "Sadhana done!");
-                else if (target > 0) std::snprintf(caption, sizeof(caption), "Day %u of %u", p.streak, target);
-                else std::snprintf(caption, sizeof(caption), "Day %u done", p.streak);
+                else if (target > 0) std::snprintf(caption, sizeof(caption), "Day %u of %u", p.done_days, target);
+                else std::snprintf(caption, sizeof(caption), "Day %u done", p.done_days);
                 aura_ui_set_sadhana_caption(caption);
                 acknowledge_current_reminder();
             }
@@ -2497,6 +2503,8 @@ extern "C" void app_main()
             action_log_update();
             acknowledgement_input_update();
             dock_state_changed = update_shared_ir_dock_state();
+            // Sadhana starts on a lift and return of the bottle and pauses while it is off (FR-SAD-02, FR-SAD-13).
+            aura_ui_set_dock(dock_filter_initialized, dock_reported_state);
             // FR-HYD-15: the prompt shows only over the home clock or Pomodoro, never over a card or a session.
             if (dock_filter_initialized)
             {

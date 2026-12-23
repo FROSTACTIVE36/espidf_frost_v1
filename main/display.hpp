@@ -38,7 +38,13 @@ void display_show_chakra_intro(float fade);
 void display_show_chakra_rest(int next_chakra, uint32_t left_ms, uint32_t rest_ms);
 /* Sadhana session: picture 0..6 (the chakra pictures), label, "DAY day / streak_days" (streak_days 0:
  * "DAY day"), "count / total" repetitions, p = 0..1 through the session (ring). */
-void display_show_sadhana(int picture, const char* label, int day, int streak_days, int count, int total, float p);
+/* Sadhana screen: picture (SADHANA_PICTURE_NAMES index), label, "DAY day / streak_days" (with
+ * "n MISSED" when missed > 0), the session ring at p (0..1) and "count / total"; with note1 the
+ * count is replaced by one or two short lines (ready and paused screens). */
+void display_show_sadhana(int picture, const char* label, int day, int streak_days, int missed, int count, int total,
+                          float p, const char* note1 = nullptr, const char* note2 = nullptr);
+/* Sadhana intro picture ("intro": true): fade > 0 cross-fades it into the session picture. */
+void display_show_sadhana_intro(int picture, float fade);
 /* Free the chakra pictures after a session. */
 void display_chakra_end();
 

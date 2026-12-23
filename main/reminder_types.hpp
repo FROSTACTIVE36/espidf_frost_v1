@@ -226,17 +226,27 @@ struct BottleCleanConfig
 };
 
 /*
- * Sadhana: a daily practice. At its time on its days (from start_date) the session screen
- * shows the chosen picture with the label, a progress ring over duration_min and an
- * "n / repeat" counter; the mantra (an SD track) plays `repeat` times spread evenly over the
- * session. A session that runs to the end counts the day; streak_days in a row (no scheduled
- * day missed) completes the sadhana and it stops. See docs/SADHANA.md.
+ * Sadhana: a daily practice. At its time on its days (from start_date) a ready screen waits
+ * for the user to lift the bottle and put it back; then the session screen shows the chosen
+ * picture with the label, a progress ring over duration_min and an "n / repeat" counter, and
+ * the mantra (an SD track) plays `repeat` times spread evenly over the session. Lifting the
+ * bottle pauses it, docking resumes. A session that runs to the end counts the day; the
+ * sadhana is finished when streak_days days are done (missed days are counted, not reset).
+ * See docs/SADHANA.md.
  */
 static constexpr std::size_t MAX_SADHANAS = 8;
-constexpr int SADHANA_PICTURE_COUNT = 7;          // 0..6: the chakra pictures, Muladhara .. Sahasrara
+/* Pictures, by config name. 0..6 are the chakra pictures (Muladhara .. Sahasrara), 7 the
+ * intro picture (meditating figure). A new picture (e.g. from the Animation portal) needs a
+ * name here and its asset in SADHANA_PICTURE_ASSETS (display.cpp), in the same place. */
+constexpr int SADHANA_PICTURE_COUNT = 8;
+constexpr const char* SADHANA_PICTURE_NAMES[SADHANA_PICTURE_COUNT] = {
+    "muladhara", "svadhisthana", "manipura", "anahata", "vishuddha", "ajna", "sahasrara", "intro"};
 constexpr int SADHANA_PICTURE_DEFAULT = 6;        // Sahasrara (OM): unknown picture names
 constexpr uint32_t SADHANA_MIN_REPEAT_MS = 4000;  // one mantra clip; repeats closer than this are capped
-constexpr uint32_t SADHANA_END_GRACE_MS = 5000;   // reminder lasts a little longer than the session
+constexpr uint32_t SADHANA_WAIT_MS = 30U * 60U * 1000U;      // ready screen waits this long for the bottle; then the day is missed
+constexpr uint32_t SADHANA_PAUSE_MAX_MS = 10U * 60U * 1000U; // paused (bottle off) longer than this: the session ends early
+constexpr uint32_t SADHANA_INTRO_MS = 3000;       // optional intro picture before the session ("intro": true)
+constexpr uint32_t SADHANA_INTRO_FADE_MS = 300;   // its last part cross-fades into the session picture
 
 struct SadhanaItem
 {
@@ -251,7 +261,8 @@ struct SadhanaItem
     uint16_t duration_min = 10;           // 1..120
     uint8_t picture = SADHANA_PICTURE_DEFAULT;
     uint16_t repeat = 108;                // 1..1008 mantra repetitions in the session
-    uint16_t streak_days = 21;            // days in a row to complete it; 0 = keeps going
+    uint16_t streak_days = 21;            // days to complete it (missed days do not reset); 0 = keeps going
+    bool intro = false;                   // show the intro picture for SADHANA_INTRO_MS first
 };
 
 struct SadhanaConfig
@@ -261,9 +272,15 @@ struct SadhanaConfig
     std::size_t count = 0;
 };
 
+/* The mantra session alone (the intro, if any, comes before it). */
 inline uint32_t sadhana_session_ms(const SadhanaItem& s)
 {
     return static_cast<uint32_t>(s.duration_min) * 60000U;
+}
+
+inline uint32_t sadhana_intro_ms(const SadhanaItem& s)
+{
+    return s.intro ? SADHANA_INTRO_MS : 0U;
 }
 
 /* Repetitions that fit: at most one per SADHANA_MIN_REPEAT_MS. */

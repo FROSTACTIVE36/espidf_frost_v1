@@ -1367,6 +1367,12 @@ void audio_manager_play_sadhana_mantra(uint16_t track)
     dfplayer_play_track(track);   // a missing file just stays silent (DFPlayer error frame)
 }
 
+void audio_manager_stop_sadhana_mantra()
+{
+    if (prompt.active || !dfplayer_card_available()) return;   // never cut a voice prompt
+    dfplayer_stop();
+}
+
 void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound)
 {
     if (sound >= 1000 && sound <= 9999)

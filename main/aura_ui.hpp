@@ -90,3 +90,6 @@ bool aura_ui_take_chakra_done();
 bool aura_ui_take_sadhana_done(int* item);
 /* Caption of the Joy face after the session ("Day 3 done", "Sadhana done!"). */
 void aura_ui_set_sadhana_caption(const char* text);
+/* Every loop: the dock state (known = the IR filter has a stable reading). Sadhana starts on a
+ * lift and return of the bottle and pauses while it is off the dock. */
+void aura_ui_set_dock(bool known, bool docked);
