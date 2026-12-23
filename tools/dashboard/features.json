@@ -551,20 +551,20 @@
     {
       "id": "FR-APP-01",
       "area": "Connectivity",
-      "name": "App first use: installed from the QR code on the manual or sticker, skippable \"how it works\" screens, connect to Aura over Bluetooth, set up the habits needed (app to follow)",
-      "status": "proposed",
+      "name": "App first use: installed from the QR code on the manual or sticker, skippable \"how it works\" screens, connect to Aura over Bluetooth, set up the habits needed",
+      "status": "partial",
       "modules": [],
       "tested": "none",
-      "todo": "App side (no firmware work)."
+      "todo": "22 Dec (web app PR 2 in Frost-Web-App-new-Design-): address /start for the QR code, three skippable screens, connect, choose habits, send. Pairs without a code. Tested off the board only; still to check with a real phone and Aura, and to put live. Still to do in the Android app."
     },
     {
       "id": "FR-APP-02",
       "area": "Connectivity",
-      "name": "App messages in plain words, never protocol terms: \"Successfully connected\", \"Device updated for habits\", \"Bottle saved\", \"New sounds saved\", \"Aura needs attention\" (app to follow)",
-      "status": "proposed",
+      "name": "App messages in plain words, never protocol terms: \"Successfully connected\", \"Device updated for habits\", \"Bottle saved\", \"New sounds saved\", \"Aura needs attention\"",
+      "status": "partial",
       "modules": [],
       "tested": "none",
-      "todo": "App side (no firmware work)."
+      "todo": "22 Dec (web app PR 2 in Frost-Web-App-new-Design-): every device reply is turned into plain words, including bottle setup, adding sounds and \"Aura needs attention\". Tested off the board only. Still to do in the Android app."
     },
     {
       "id": "NFR-SEC-01",
