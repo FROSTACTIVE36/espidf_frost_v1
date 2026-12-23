@@ -205,6 +205,32 @@
       "todo": "Review 16 Dec: Focus face slot is off, the countdown stays on screen (aura_ui.cpp FOCUS_FACE_ENABLED=false). Only a reminder or a reaction face interrupts it."
     },
     {
+      "id": "FR-POM-05",
+      "area": "Pomodoro",
+      "name": "Every focus lap waits on its screen for the bottle: \"Lift to start\" in the bottom island; lifting the bottle and putting it back starts the timer. No bottle on the dock: \"Dock to start\", and docking starts it. Breaks start by themselves. No start within 30 min cancels the Pomodoro.",
+      "status": "implemented",
+      "modules": [
+        "pomodoro.cpp",
+        "display.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Raj, 23 Dec (every focus lap). Built on Aura_Code and Frost_Spiritual, 23 Dec; not on a board yet."
+    },
+    {
+      "id": "FR-POM-06",
+      "area": "Pomodoro",
+      "name": "The timer pauses whenever the bottle is off the dock, in focus and break: the heading shows PAUSED, the island \"Dock bottle\", the time and ring stop and the Pomodoro music stops. Docking resumes from the same time. Paused over 30 min cancels the Pomodoro.",
+      "status": "implemented",
+      "modules": [
+        "pomodoro.cpp",
+        "display.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": "Raj, 23 Dec. Built on Aura_Code and Frost_Spiritual, 23 Dec; not on a board yet."
+    },
+    {
       "id": "FR-AUD-01",
       "area": "Audio",
       "name": "DFPlayer control over UART1 with BUSY-pin playback detection",
@@ -343,6 +369,18 @@
       ],
       "tested": "none",
       "todo": ""
+    },
+    {
+      "id": "FR-DSP-06",
+      "area": "Display",
+      "name": "Screen text fits the round display: short text, status and instructions in the bottom island and not over the picture, every text box 6 px inside the edge. tools/text_fit_check.py checks it on the PC before a build (fails on overflow); the firmware logs TEXT_FIT_WARN for any text box outside the circle. Rules: docs/DISPLAY_TEXT_RULES.md.",
+      "status": "implemented",
+      "modules": [
+        "display.cpp",
+        "tools/text_fit_check.py"
+      ],
+      "tested": "none",
+      "todo": "Raj, 23 Dec: applies to every new screen and picture, including the Animation portal. Sadhana and Pomodoro screens pass."
     },
     {
       "id": "FR-HYD-01",
@@ -956,7 +994,7 @@
     {
       "id": "FR-SAD-03",
       "area": "Sadhana and Chakra (Frost_Spiritual)",
-      "name": "Session screen: the chosen picture, \"DAY n / N\" at the top (with \"n MISSED\" when days were missed), the label, \"count / repeat\" below the picture, and a lavender ring that fills over the session.",
+      "name": "Session screen: the chosen picture, \"DAY n/N\" at the top, the label above the symbol, a lavender ring that fills over the session, and the count \"n / repeat\" in the bottom island (FR-DSP-06). The ready screen's island says \"Lift to begin\" (or \"Dock to begin\") with \"n missed\"; paused: \"Paused\" / \"Dock to resume\".",
       "status": "implemented",
       "modules": [
         "display.cpp",
