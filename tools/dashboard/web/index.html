@@ -266,9 +266,10 @@
           <label class="muted" style="font-size:13px">Sadhana <select id="sadhana-index"><option value="">first one on</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></label>
           <button class="btn primary" id="btn-sadhana-start">Start Sadhana</button>
           <button class="btn danger" id="btn-sadhana-stop">Stop</button>
-          <button class="btn" id="btn-sadhana-reset" title="Clears every sadhana's streak and days done on the board">Reset streaks</button>
+          <button class="btn" id="btn-sadhana-status" title="Days done and missed, and today's state, as the board has them">Status</button>
+          <button class="btn" id="btn-sadhana-reset" title="Clears every sadhana's days done on the board">Reset progress</button>
         </div>
-        <div id="sadhana-status" class="muted" style="font-size:13px">Needs the Frost_Spiritual build with Sadhana, and a sadhana in the board's config (Reminders tab). Stop ends the session without counting the day.</div>
+        <div id="sadhana-status" class="muted" style="font-size:13px;white-space:pre-line">Needs the Frost_Spiritual build with Sadhana, and a sadhana in the board's config (Reminders tab). Start begins the session at once (no bottle lift). Stop ends it without counting the day.</div>
         <p class="muted" style="margin:0;font-size:12px">Release the port before running idf.py flash or monitor; only one program can hold a COM port.</p>
         <h3>Flash latest code (USB)</h3>
         <div id="flash-facts"></div>
@@ -784,14 +785,14 @@ for (const [id, mode] of [['#btn-chakra-start', 'start'], ['#btn-chakra-stop', '
     if (j) $('#chakra-status').textContent = `${j.output} · ${CHAKRA_NOTE}`;
   });
 }
-for (const [id, mode] of [['#btn-sadhana-start', 'start'], ['#btn-sadhana-stop', 'stop']]) {
+for (const [id, mode] of [['#btn-sadhana-start', 'start'], ['#btn-sadhana-stop', 'stop'], ['#btn-sadhana-status', 'status']]) {
   $(id).addEventListener('click', async (e) => {
     const v = $('#sadhana-index').value;
     const j = await act('sadhana', { mode, index: v === '' ? null : Number(v) }, e.target);
-    if (j) $('#sadhana-status').textContent = j.output;
+    if (j) $('#sadhana-status').textContent = mode === 'status' ? j.output.replaceAll(';', '\n') : j.output;   // one item per line
   });
 }
-$('#btn-sadhana-reset').addEventListener('click', (e) => confirmInline(e.target, 'Click again to clear streaks', async () => {
+$('#btn-sadhana-reset').addEventListener('click', (e) => confirmInline(e.target, 'Click again to clear progress', async () => {
   const j = await act('sadhana', { mode: 'reset' }, e.target);
   if (j) $('#sadhana-status').textContent = j.output;
 }));
