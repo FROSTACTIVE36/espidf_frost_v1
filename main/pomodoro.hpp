@@ -81,6 +81,15 @@ void pomodoro_toggle();
 
 void pomodoro_update();
 
+/*
+ * FR-POM-05 / FR-POM-06: call every loop with the dock state (known = the IR filter has a
+ * stable reading). Each focus lap waits for a lift and return of the bottle, and the timer
+ * pauses while the bottle is off the dock.
+ */
+void pomodoro_set_dock(bool known, bool docked);
+bool pomodoro_is_waiting();   // a focus lap on its ready screen
+bool pomodoro_is_paused();    // the bottle is off the dock
+
 bool pomodoro_is_running();
 
 PomodoroState pomodoro_get_state();

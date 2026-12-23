@@ -67,19 +67,19 @@ Mantra tracks for the chakra recordings:
 
 ## Behaviour
 
-- **Ready screen.** At `time`, on a scheduled day, from `start_date` until `end_date` or until it is finished, the board shows the ready screen: the picture, the label, "DAY n / N" and "Lift and return the bottle to begin".
+- **Ready screen.** At `time`, on a scheduled day, from `start_date` until `end_date` or until it is finished, the board shows the ready screen: the picture, the label, "DAY n/N", and in the bottom island "Lift to begin" with the days missed under it ("4 missed").
   - Lifting the bottle and putting it back starts the session.
-  - If the bottle is already off the dock, the screen says "Put the bottle back to begin", and docking starts it.
+  - Once the bottle is off the dock the island says "Dock to begin", and docking starts the session. If the bottle is already off when the ready screen opens, it shows "Dock to begin" straight away.
   - If nobody lifts the bottle within 30 min, today counts as missed and the ready screen closes (Droop face, "Missed today").
   - `SADHANA:START[:n]` starts the session at once, without the ready screen.
 - **Intro.** With `"intro": true` the intro picture shows for 3 s first and fades into the session picture.
 - **Session screen** (`display_show_sadhana`):
   - the picture, with clear space round it;
-  - "DAY n / streak_days" at the top, with "n MISSED" after it when days were missed;
+  - "DAY n/streak_days" at the top ("n/streak_days" if that is too wide);
   - the label above the symbol;
-  - "count / repeat" below the symbol;
+  - "count / repeat" in the bottom island (screen text rules: docs/DISPLAY_TEXT_RULES.md);
   - a lavender ring that fills over `duration_min`.
-- **Pause.** Lifting the bottle pauses the session. The ring and count stop, the mantra clip stops, and the screen says "Paused, put the bottle back". Docking resumes from the same point.
+- **Pause.** Lifting the bottle pauses the session. The ring and count stop, the mantra clip stops, and the island says "Paused" / "Dock to resume". Docking resumes from the same point.
   - Paused for more than 10 min: the session ends early, and the day doesn't count (Rest face, "Ended early").
   - A sip during the session is logged as a drink but doesn't end the session. A lift with no drink logs nothing.
 - **Mantra.** Repetition k starts at k × duration / repeat, and the mantra plays at each start.

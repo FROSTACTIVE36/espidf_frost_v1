@@ -752,6 +752,122 @@ void display_show_walk_reminder()
     normal_reminder_visible = true;
 }
 
+/*
+ * Text-fit check (docs/DISPLAY_TEXT_RULES.md). Every text box must lie inside the round screen,
+ * TEXT_FIT_MARGIN px in from its edge. A box that does not is logged once as TEXT_FIT_WARN, so a
+ * bench log shows any screen whose text runs off the glass. tools/text_fit_check.py checks the
+ * same rule on the PC before a build.
+ */
+static constexpr float TEXT_FIT_MARGIN = 6.0f;
+static constexpr float TEXT_FIT_RADIUS = 120.0f - TEXT_FIT_MARGIN;
+
+static bool text_box_fits(int x, int top, int w, int h)
+{
+    const int xs[2] = {x, x + w - 1};
+    const int ys[2] = {top, top + h - 1};
+    for (const int px : xs)
+    {
+        for (const int py : ys)
+        {
+            const float dx = static_cast<float>(px) - 119.5f;
+            const float dy = static_cast<float>(py) - 119.5f;
+            if (dx * dx + dy * dy > TEXT_FIT_RADIUS * TEXT_FIT_RADIUS) return false;
+        }
+    }
+    return true;
+}
+
+static void text_fit_note(const char* text, int x, int top, int w, int h)
+{
+    if (text == nullptr || text_box_fits(x, top, w, h)) return;
+    // Once per string and place, so a screen redrawn 25 times a second logs it once.
+    static uint32_t warned[24] = {};
+    static int warned_count = 0;
+    uint32_t hash = 2166136261u ^ static_cast<uint32_t>(x * 31 + top);
+    for (const char* c = text; *c; ++c) hash = (hash ^ static_cast<uint8_t>(*c)) * 16777619u;
+    for (int i = 0; i < warned_count; ++i)
+    {
+        if (warned[i] == hash) return;
+    }
+    if (warned_count < static_cast<int>(sizeof(warned) / sizeof(warned[0]))) warned[warned_count++] = hash;
+    ESP_LOGW(TAG, "TEXT_FIT_WARN \"%s\" at x=%d y=%d (%dx%d px) runs off the round screen", text, x, top, w, h);
+}
+
+/* The font's ascent above the baseline for the fit boxes: a VLW font's own "ascent" (the top of a
+ * "d", the same figure tools/text_fit_check.py uses), else about 3/4 of the line height. */
+static int font_ascent()
+{
+    const lgfx::IFont* font = screen.getFont();
+    if (font != nullptr && font->getType() == lgfx::IFont::font_type_t::ft_vlw)
+    {
+        const int ascent = static_cast<const lgfx::VLWfont*>(font)->ascent;
+        if (ascent > 0) return ascent;
+    }
+    return (screen.fontHeight() * 3) / 4;
+}
+
+/* The box drawString(text, x, y) covers with the font and datum in use now. */
+static void text_box_for(const char* text, int x, int y, int* left, int* top, int* w, int* h)
+{
+    *w = screen.textWidth(text);
+    *h = screen.fontHeight();
+    const int datum = static_cast<int>(screen.getTextDatum());
+    const int horizontal = datum & 3;   // 0 left, 1 centre, 2 right
+    const int vertical = datum & ~3;    // 0 top, 4 middle, 8 bottom, 16 baseline
+    *left = horizontal == 1 ? x - *w / 2 : horizontal == 2 ? x - *w : x;
+    if (vertical == 4) *top = y - *h / 2;
+    else if (vertical == 8) *top = y - *h;
+    else if (vertical == 16)
+    {
+        // Baseline: the font's real ascent above it, the line height from there down.
+        const int ascent = font_ascent();
+        *top = y - ascent;
+        *h = std::max(*h, ascent);
+    }
+    else *top = y;
+}
+
+/* drawString with the text-fit check: use it for every new screen's text. */
+static void draw_text_checked(const char* text, int x, int y)
+{
+    int left = 0, top = 0, w = 0, h = 0;
+    text_box_for(text, x, y, &left, &top, &w, &h);
+    text_fit_note(text, left, top, w, h);
+    screen.drawString(text, x, y);
+}
+
+/*
+ * Bottom island for short screen text (docs/DISPLAY_TEXT_RULES.md): a small black pill, the
+ * action-log island's look, as wide as its one or two lines of font_small. Text goes here
+ * instead of over the picture. Keep each line within tools/text_fit_check.py's limits.
+ */
+static void draw_text_island(const char* line1, const char* line2, uint16_t colour1)
+{
+    constexpr int BOTTOM = 210, PAD_X = 12, LINE_H = 16;
+    screen.loadFont(font_small);
+    screen.setTextSize(1);
+    const int w1 = line1 ? screen.textWidth(line1) : 0;
+    const int w2 = line2 ? screen.textWidth(line2) : 0;
+    const int w = std::max(64, std::max(w1, w2) + 2 * PAD_X);
+    const int h = line2 ? 44 : 28;
+    const int x = 120 - w / 2, y = BOTTOM - h;
+    screen.fillRoundRect(x, y, w, h, h / 2, TFT_BLACK);
+    screen.drawRoundRect(x, y, w, h, h / 2, lgfx::color565(0x1E, 0x3E, 0x54));
+    screen.setTextDatum(lgfx::textdatum_t::middle_center);
+    if (line1)
+    {
+        screen.setTextColor(colour1);
+        draw_text_checked(line1, 120, line2 ? y + 6 + LINE_H / 2 : y + h / 2);
+    }
+    if (line2)
+    {
+        screen.setTextColor(lgfx::color565(0xB4, 0x9C, 0xF2));
+        draw_text_checked(line2, 120, y + 6 + LINE_H + LINE_H / 2);
+    }
+    screen.setTextDatum(lgfx::textdatum_t::baseline_left);
+    screen.unloadFont();
+}
+
 static const char* face_caption = nullptr;
 
 void display_set_face_caption(const char* text)
@@ -759,17 +875,20 @@ void display_set_face_caption(const char* text)
     face_caption = (text && text[0]) ? text : nullptr;
 }
 
-/* Caption in the bottom band (baseline y 206, at most 160 px wide): the eyes sit around y 106,
- * so the text never covers the eye animation. Shown from 0.6 s into the face. */
+/* Caption in the bottom band (baseline y 206, at most 136 px wide, the round screen's width there
+ * less the text-fit margin): the eyes sit around y 106, so the text never covers the eye
+ * animation. Shown from 0.6 s into the face. */
 static void draw_face_caption(uint32_t t_ms)
 {
     if (!face_caption || t_ms < 600) return;
     screen.setFont(&lgfx::fonts::FreeSansBold9pt7b);
     screen.setTextSize(1.0f);
-    if (screen.textWidth(face_caption) > 160) screen.setTextSize(160.0f / static_cast<float>(screen.textWidth(face_caption)));
+    constexpr int CAPTION_MAX_W = 136;
+    if (screen.textWidth(face_caption) > CAPTION_MAX_W)
+        screen.setTextSize(static_cast<float>(CAPTION_MAX_W) / static_cast<float>(screen.textWidth(face_caption)));
     screen.setTextDatum(lgfx::textdatum_t::baseline_center);
     screen.setTextColor(lgfx::color565(0xEA, 0xF5, 0xFC));
-    screen.drawString(face_caption, 120, 206);
+    draw_text_checked(face_caption, 120, 206);
     screen.setTextSize(1.0f);
 }
 
@@ -1318,9 +1437,15 @@ static void draw_pomodoro_counter(
     uint32_t remaining_seconds,
     uint32_t total_seconds,
     const PomodoroCounterStyle& style,
-    uint16_t arc_color
+    uint16_t arc_color,
+    const char* island,
+    const char* heading_override
 )
 {
+    if (heading_override != nullptr)
+    {
+        heading = heading_override;   // "PAUSED" while the bottle is off the dock
+    }
     if (
         !display_ready ||
         !sprite_ready
@@ -1454,6 +1579,12 @@ static void draw_pomodoro_counter(
 
     screen.unloadFont();
 
+    // FR-POM-05/06: one short line in the bottom island, below the timer.
+    if (island != nullptr)
+    {
+        draw_text_island(island, nullptr, TFT_WHITE);
+    }
+
     present_screen_frame(false);
     normal_reminder_visible = false;
 }
@@ -1461,7 +1592,9 @@ static void draw_pomodoro_counter(
 void display_show_pomodoro_focus(
     uint32_t remaining_seconds,
     uint32_t total_seconds,
-    const PomodoroCounterStyle& style
+    const PomodoroCounterStyle& style,
+    const char* island,
+    const char* heading
 )
 {
     draw_pomodoro_counter(
@@ -1469,14 +1602,18 @@ void display_show_pomodoro_focus(
         remaining_seconds,
         total_seconds,
         style,
-        POMODORO_FOCUS_ARC_COLOR
+        POMODORO_FOCUS_ARC_COLOR,
+        island,
+        heading
     );
 }
 
 void display_show_pomodoro_break(
     uint32_t remaining_seconds,
     uint32_t total_seconds,
-    const PomodoroCounterStyle& style
+    const PomodoroCounterStyle& style,
+    const char* island,
+    const char* heading
 )
 {
     draw_pomodoro_counter(
@@ -1484,7 +1621,9 @@ void display_show_pomodoro_break(
         remaining_seconds,
         total_seconds,
         style,
-        POMODORO_BREAK_ARC_COLOR
+        POMODORO_BREAK_ARC_COLOR,
+        island,
+        heading
     );
 }
 
@@ -3042,6 +3181,9 @@ void chakra_spaced(const char* s, int cx, int baseline, uint16_t colour, int max
     int sp = 2;
     while (sp > 0 && screen.textWidth(s) + sp * (n - 1) > max_w) --sp;
     int x = cx - (screen.textWidth(s) + sp * (n - 1)) / 2;
+    const int ascent = font_ascent();
+    text_fit_note(s, x, baseline - ascent, screen.textWidth(s) + sp * (n - 1),
+                  std::max(ascent, static_cast<int>(screen.fontHeight())));
     screen.setTextColor(colour);
     char one[2] = {0, 0};
     for (int i = 0; i < n; ++i)
@@ -3050,6 +3192,16 @@ void chakra_spaced(const char* s, int cx, int baseline, uint16_t colour, int max
         screen.drawString(one, x, baseline);
         x += screen.textWidth(one) + sp;
     }
+}
+
+/*
+ * Sadhana island: a small black pill at the bottom (the action-log island's look), one or two
+ * short lines of font_small, so the text never sits on the picture itself. The pill is as wide
+ * as its text; tools/text_fit_check.py keeps every Sadhana text short enough to fit the circle.
+ */
+void sadhana_island(const char* line1, const char* line2, uint16_t colour1)
+{
+    draw_text_island(line1, line2, colour1);
 }
 
 void chakra_ring_track()
@@ -3156,7 +3308,7 @@ void display_show_chakra(int chakra, int breath, int total, bool inhale, float p
     screen.setTextSize(1);
     screen.setTextDatum(lgfx::textdatum_t::baseline_left);
     screen.loadFont(font_small);
-    chakra_spaced(CHAKRA_NAMES[chakra], 120, CHAKRA_NAME_BASE, home_rgb(0x5DCAA5));
+    chakra_spaced(CHAKRA_NAMES[chakra], 120, CHAKRA_NAME_BASE, home_rgb(0x5DCAA5), 140);   // SVADHISTHANA is 138 px
     screen.unloadFont();
     screen.loadFont(home_font_pill);
     const int wm = screen.textWidth(CHAKRA_MANTRAS[chakra]);
@@ -3205,12 +3357,12 @@ void display_show_chakra_rest(int next_chakra, uint32_t left_ms, uint32_t rest_m
 }
 
 /*
- * Sadhana session (docs/SADHANA.md): the chosen chakra picture, a lavender ring that fills over
- * the session, "DAY 3 / 40" at the top, the label above the symbol and the repetition count
- * below it. Same clear-space layout as the Chakra screen.
+ * Sadhana session (docs/SADHANA.md, docs/DISPLAY_TEXT_RULES.md): the chosen picture, a lavender
+ * ring that fills over the session, "DAY 3/40" at the top, the label above the symbol, and the
+ * rest in the bottom island: the repetition count, or the short ready / paused text.
  */
-void display_show_sadhana(int picture, const char* label, int day, int streak_days, int missed, int count, int total,
-                          float p, const char* note1, const char* note2)
+void display_show_sadhana(int picture, const char* label, int day, int streak_days, int count, int total, float p,
+                          const char* note1, const char* note2)
 {
     if (!display_ready || !sprite_ready) return;
     picture = std::max(0, std::min(SADHANA_PICTURE_COUNT - 1, picture));
@@ -3240,20 +3392,21 @@ void display_show_sadhana(int picture, const char* label, int day, int streak_da
     screen.setTextDatum(lgfx::textdatum_t::baseline_left);
     screen.loadFont(font_small);
     char text[REMINDER_LABEL_LENGTH];
-    // "DAY 3 / 40", with the missed days after it when there are any ("DAY 3/40  2 MISSED").
-    if (missed > 0 && streak_days > 0)
-        std::snprintf(text, sizeof(text), "DAY %d/%d  %d MISSED", std::max(1, day), streak_days, missed);
-    else if (missed > 0) std::snprintf(text, sizeof(text), "DAY %d  %d MISSED", std::max(1, day), missed);
-    else if (streak_days > 0) std::snprintf(text, sizeof(text), "DAY %d / %d", std::max(1, day), streak_days);
+    // "DAY 3/40" at the top, where the round screen is narrow (92 px): "3/40" alone if that is too wide.
+    // The missed days go in the island on the ready screen, not here.
+    constexpr int DAY_MAX_W = 92;
+    if (streak_days > 0) std::snprintf(text, sizeof(text), "DAY %d/%d", std::max(1, day), streak_days);
     else std::snprintf(text, sizeof(text), "DAY %d", std::max(1, day));
-    chakra_spaced(text, 120, SADHANA_DAY_BASE, home_rgb(0x8FB0B8), missed > 0 ? 150 : 110);
+    if (screen.textWidth(text) > DAY_MAX_W && streak_days > 0)
+        std::snprintf(text, sizeof(text), "%d/%d", std::max(1, day), streak_days);
+    chakra_spaced(text, 120, SADHANA_DAY_BASE, home_rgb(0x8FB0B8), DAY_MAX_W);
     // Label in spaced capitals, like the chakra names.
     std::size_t n = 0;
     for (const char* c = label ? label : ""; *c && n + 1 < sizeof(text); ++c)
         text[n++] = static_cast<char>((*c >= 'a' && *c <= 'z') ? *c - 32 : *c);
     text[n] = '\0';
     // Too wide for the circle at this height: shorten it with "...".
-    constexpr int LABEL_MAX_W = 150;
+    constexpr int LABEL_MAX_W = 140;
     if (screen.textWidth(text) > LABEL_MAX_W)
     {
         while (n > 1 && screen.textWidth(text) + screen.textWidth("...") > LABEL_MAX_W)
@@ -3266,31 +3419,12 @@ void display_show_sadhana(int picture, const char* label, int day, int streak_da
     chakra_spaced(text, 120, CHAKRA_NAME_BASE + 4, home_rgb(0xB49CF2), LABEL_MAX_W);
     screen.unloadFont();
 
-    if (note1 != nullptr)
-    {
-        // Ready or paused: two short lines where the count goes ("Lift and return" / "the bottle to begin").
-        screen.loadFont(font_small);
-        screen.setTextDatum(lgfx::textdatum_t::baseline_center);
-        screen.setTextColor(TFT_WHITE);
-        screen.drawString(note1, 120, note2 ? CHAKRA_MANTRA_BASE - 16 : CHAKRA_MANTRA_BASE);
-        if (note2)
-        {
-            screen.setTextColor(home_rgb(0xB49CF2));
-            screen.drawString(note2, 120, CHAKRA_MANTRA_BASE + 2);
-        }
-        screen.unloadFont();
-        screen.setTextDatum(lgfx::textdatum_t::baseline_left);
-    }
+    // Bottom island: the ready / paused text ("Lift to begin", "4 missed"), else the count "27 / 108".
+    if (note1 != nullptr) sadhana_island(note1, note2, TFT_WHITE);
     else
     {
-        // Count: "27 / 108".
         std::snprintf(text, sizeof(text), "%d / %d", std::max(0, count), std::max(1, total));
-        screen.loadFont(home_font_pill);
-        screen.setTextDatum(lgfx::textdatum_t::baseline_center);
-        screen.setTextColor(TFT_WHITE);
-        screen.drawString(text, 120, CHAKRA_MANTRA_BASE);
-        screen.unloadFont();
-        screen.setTextDatum(lgfx::textdatum_t::baseline_left);
+        sadhana_island(text, nullptr, TFT_WHITE);
     }
 
     present_screen_frame(false);

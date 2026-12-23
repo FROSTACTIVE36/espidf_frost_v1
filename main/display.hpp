@@ -36,13 +36,11 @@ void display_show_chakra(int chakra, int breath, int total, bool inhale, float p
 void display_show_chakra_intro(float fade);
 /* 30 s rest between two chakras: "Rest", a countdown and the next chakra's name; the ring empties. */
 void display_show_chakra_rest(int next_chakra, uint32_t left_ms, uint32_t rest_ms);
-/* Sadhana session: picture 0..6 (the chakra pictures), label, "DAY day / streak_days" (streak_days 0:
- * "DAY day"), "count / total" repetitions, p = 0..1 through the session (ring). */
-/* Sadhana screen: picture (SADHANA_PICTURE_NAMES index), label, "DAY day / streak_days" (with
- * "n MISSED" when missed > 0), the session ring at p (0..1) and "count / total"; with note1 the
- * count is replaced by one or two short lines (ready and paused screens). */
-void display_show_sadhana(int picture, const char* label, int day, int streak_days, int missed, int count, int total,
-                          float p, const char* note1 = nullptr, const char* note2 = nullptr);
+/* Sadhana screen: picture (SADHANA_PICTURE_NAMES index), label, "DAY day/streak_days" at the top,
+ * the session ring at p (0..1), and a bottom island with "count / total", or with note1 (and note2)
+ * instead: the short ready / paused text. Keep notes to the lengths tools/text_fit_check.py allows. */
+void display_show_sadhana(int picture, const char* label, int day, int streak_days, int count, int total, float p,
+                          const char* note1 = nullptr, const char* note2 = nullptr);
 /* Sadhana intro picture ("intro": true): fade > 0 cross-fades it into the session picture. */
 void display_show_sadhana_intro(int picture, float fade);
 /* Free the chakra pictures after a session. */
@@ -105,16 +103,22 @@ void display_show_home(const HomeScreenState& state);
  * t_ms = ms since the greeting started; call every ~40 ms for 8 s.
  */
 void display_show_morning_greeting(time_t now, uint32_t t_ms);
+/* FR-POM-05/06: island = one short line for the bottom island ("Lift to start"), heading = a
+ * heading in place of FOCUS / BREAK ("PAUSED"); nullptr for neither. */
 void display_show_pomodoro_focus(
     uint32_t remaining_seconds,
     uint32_t total_seconds,
-    const PomodoroCounterStyle& style
+    const PomodoroCounterStyle& style,
+    const char* island = nullptr,
+    const char* heading = nullptr
 );
 
 void display_show_pomodoro_break(
     uint32_t remaining_seconds,
     uint32_t total_seconds,
-    const PomodoroCounterStyle& style
+    const PomodoroCounterStyle& style,
+    const char* island = nullptr,
+    const char* heading = nullptr
 );
 
 /* Full-screen bottle calibration wizard. */

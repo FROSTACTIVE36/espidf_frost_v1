@@ -175,6 +175,12 @@ int sadhana_rep = -1;        // repetition whose mantra has played
 int sadhana_day = 1;         // "DAY n" for this session (streak so far + 1)
 char sadhana_caption[24] = "";   // reaction caption after a session (the face keeps a pointer to it)
 bool sadhana_counted = false;    // the session that just ended counted its day
+// Island text on the Sadhana screens. Short by rule (docs/DISPLAY_TEXT_RULES.md); tools/text_fit_check.py
+// reads these and fails if one would not fit the island at the bottom of the round screen.
+constexpr const char* SADHANA_TEXT_LIFT = "Lift to begin";     // ready, bottle on the dock
+constexpr const char* SADHANA_TEXT_DOCK = "Dock to begin";     // ready, bottle lifted
+constexpr const char* SADHANA_TEXT_PAUSED = "Paused";
+constexpr const char* SADHANA_TEXT_RESUME = "Dock to resume";
 // Sadhana v2: the ready screen waits for a lift and return of the bottle; a lift pauses the session.
 enum class SadhanaEnd : uint8_t
 {
@@ -659,9 +665,11 @@ void aura_ui_reminder_update()
             if (off == sadhana_drawn_off && n - rem.last_frame < 1000) break;
             rem.last_frame = n;
             sadhana_drawn_off = off;
-            display_show_sadhana(s.picture, s.label, sadhana_day, s.streak_days, sadhana_missed, 0, sadhana_repeats(s),
-                                 0.0f, off ? "Put the bottle back" : "Lift and return",
-                                 off ? "to begin" : "the bottle to begin");
+            // Short island text (docs/DISPLAY_TEXT_RULES.md): lift, then dock; the missed days below.
+            char missed_text[16];
+            std::snprintf(missed_text, sizeof(missed_text), "%d missed", sadhana_missed);
+            display_show_sadhana(s.picture, s.label, sadhana_day, s.streak_days, 0, sadhana_repeats(s), 0.0f,
+                                 off ? SADHANA_TEXT_DOCK : SADHANA_TEXT_LIFT, sadhana_missed > 0 ? missed_text : nullptr);
             break;
         }
         case Phase::SADHANA:
@@ -733,9 +741,10 @@ void aura_ui_reminder_update()
                 sadhana_rep = k;
                 audio_manager_play_sadhana_mantra(s.mantra_track);
             }
-            display_show_sadhana(s.picture, s.label, sadhana_day, s.streak_days, sadhana_missed, k + 1, reps,
+            display_show_sadhana(s.picture, s.label, sadhana_day, s.streak_days, k + 1, reps,
                                  static_cast<float>(ts) / static_cast<float>(total_ms),
-                                 sadhana_paused ? "Paused" : nullptr, sadhana_paused ? "Put the bottle back" : nullptr);
+                                 sadhana_paused ? SADHANA_TEXT_PAUSED : nullptr,
+                                 sadhana_paused ? SADHANA_TEXT_RESUME : nullptr);
             break;
         }
         default:

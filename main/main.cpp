@@ -2505,6 +2505,8 @@ extern "C" void app_main()
             dock_state_changed = update_shared_ir_dock_state();
             // Sadhana starts on a lift and return of the bottle and pauses while it is off (FR-SAD-02, FR-SAD-13).
             aura_ui_set_dock(dock_filter_initialized, dock_reported_state);
+            // Pomodoro: each focus lap starts on a lift and return, and pauses while the bottle is off (FR-POM-05/06).
+            pomodoro_set_dock(dock_filter_initialized, dock_reported_state);
             // FR-HYD-15: the prompt shows only over the home clock or Pomodoro, never over a card or a session.
             if (dock_filter_initialized)
             {
