@@ -751,6 +751,122 @@ void display_show_walk_reminder()
     normal_reminder_visible = true;
 }
 
+/*
+ * Text-fit check (docs/DISPLAY_TEXT_RULES.md). Every text box must lie inside the round screen,
+ * TEXT_FIT_MARGIN px in from its edge. A box that does not is logged once as TEXT_FIT_WARN, so a
+ * bench log shows any screen whose text runs off the glass. tools/text_fit_check.py checks the
+ * same rule on the PC before a build.
+ */
+static constexpr float TEXT_FIT_MARGIN = 6.0f;
+static constexpr float TEXT_FIT_RADIUS = 120.0f - TEXT_FIT_MARGIN;
+
+static bool text_box_fits(int x, int top, int w, int h)
+{
+    const int xs[2] = {x, x + w - 1};
+    const int ys[2] = {top, top + h - 1};
+    for (const int px : xs)
+    {
+        for (const int py : ys)
+        {
+            const float dx = static_cast<float>(px) - 119.5f;
+            const float dy = static_cast<float>(py) - 119.5f;
+            if (dx * dx + dy * dy > TEXT_FIT_RADIUS * TEXT_FIT_RADIUS) return false;
+        }
+    }
+    return true;
+}
+
+static void text_fit_note(const char* text, int x, int top, int w, int h)
+{
+    if (text == nullptr || text_box_fits(x, top, w, h)) return;
+    // Once per string and place, so a screen redrawn 25 times a second logs it once.
+    static uint32_t warned[24] = {};
+    static int warned_count = 0;
+    uint32_t hash = 2166136261u ^ static_cast<uint32_t>(x * 31 + top);
+    for (const char* c = text; *c; ++c) hash = (hash ^ static_cast<uint8_t>(*c)) * 16777619u;
+    for (int i = 0; i < warned_count; ++i)
+    {
+        if (warned[i] == hash) return;
+    }
+    if (warned_count < static_cast<int>(sizeof(warned) / sizeof(warned[0]))) warned[warned_count++] = hash;
+    ESP_LOGW(TAG, "TEXT_FIT_WARN \"%s\" at x=%d y=%d (%dx%d px) runs off the round screen", text, x, top, w, h);
+}
+
+/* The font's ascent above the baseline for the fit boxes: a VLW font's own "ascent" (the top of a
+ * "d", the same figure tools/text_fit_check.py uses), else about 3/4 of the line height. */
+static int font_ascent()
+{
+    const lgfx::IFont* font = screen.getFont();
+    if (font != nullptr && font->getType() == lgfx::IFont::font_type_t::ft_vlw)
+    {
+        const int ascent = static_cast<const lgfx::VLWfont*>(font)->ascent;
+        if (ascent > 0) return ascent;
+    }
+    return (screen.fontHeight() * 3) / 4;
+}
+
+/* The box drawString(text, x, y) covers with the font and datum in use now. */
+static void text_box_for(const char* text, int x, int y, int* left, int* top, int* w, int* h)
+{
+    *w = screen.textWidth(text);
+    *h = screen.fontHeight();
+    const int datum = static_cast<int>(screen.getTextDatum());
+    const int horizontal = datum & 3;   // 0 left, 1 centre, 2 right
+    const int vertical = datum & ~3;    // 0 top, 4 middle, 8 bottom, 16 baseline
+    *left = horizontal == 1 ? x - *w / 2 : horizontal == 2 ? x - *w : x;
+    if (vertical == 4) *top = y - *h / 2;
+    else if (vertical == 8) *top = y - *h;
+    else if (vertical == 16)
+    {
+        // Baseline: the font's real ascent above it, the line height from there down.
+        const int ascent = font_ascent();
+        *top = y - ascent;
+        *h = std::max(*h, ascent);
+    }
+    else *top = y;
+}
+
+/* drawString with the text-fit check: use it for every new screen's text. */
+static void draw_text_checked(const char* text, int x, int y)
+{
+    int left = 0, top = 0, w = 0, h = 0;
+    text_box_for(text, x, y, &left, &top, &w, &h);
+    text_fit_note(text, left, top, w, h);
+    screen.drawString(text, x, y);
+}
+
+/*
+ * Bottom island for short screen text (docs/DISPLAY_TEXT_RULES.md): a small black pill, the
+ * action-log island's look, as wide as its one or two lines of font_small. Text goes here
+ * instead of over the picture. Keep each line within tools/text_fit_check.py's limits.
+ */
+static void draw_text_island(const char* line1, const char* line2, uint16_t colour1)
+{
+    constexpr int BOTTOM = 210, PAD_X = 12, LINE_H = 16;
+    screen.loadFont(font_small);
+    screen.setTextSize(1);
+    const int w1 = line1 ? screen.textWidth(line1) : 0;
+    const int w2 = line2 ? screen.textWidth(line2) : 0;
+    const int w = std::max(64, std::max(w1, w2) + 2 * PAD_X);
+    const int h = line2 ? 44 : 28;
+    const int x = 120 - w / 2, y = BOTTOM - h;
+    screen.fillRoundRect(x, y, w, h, h / 2, TFT_BLACK);
+    screen.drawRoundRect(x, y, w, h, h / 2, lgfx::color565(0x1E, 0x3E, 0x54));
+    screen.setTextDatum(lgfx::textdatum_t::middle_center);
+    if (line1)
+    {
+        screen.setTextColor(colour1);
+        draw_text_checked(line1, 120, line2 ? y + 6 + LINE_H / 2 : y + h / 2);
+    }
+    if (line2)
+    {
+        screen.setTextColor(lgfx::color565(0xB4, 0x9C, 0xF2));
+        draw_text_checked(line2, 120, y + 6 + LINE_H + LINE_H / 2);
+    }
+    screen.setTextDatum(lgfx::textdatum_t::baseline_left);
+    screen.unloadFont();
+}
+
 static const char* face_caption = nullptr;
 
 void display_set_face_caption(const char* text)
@@ -758,17 +874,20 @@ void display_set_face_caption(const char* text)
     face_caption = (text && text[0]) ? text : nullptr;
 }
 
-/* Caption in the bottom band (baseline y 206, at most 160 px wide): the eyes sit around y 106,
- * so the text never covers the eye animation. Shown from 0.6 s into the face. */
+/* Caption in the bottom band (baseline y 206, at most 136 px wide, the round screen's width there
+ * less the text-fit margin): the eyes sit around y 106, so the text never covers the eye
+ * animation. Shown from 0.6 s into the face. */
 static void draw_face_caption(uint32_t t_ms)
 {
     if (!face_caption || t_ms < 600) return;
     screen.setFont(&lgfx::fonts::FreeSansBold9pt7b);
     screen.setTextSize(1.0f);
-    if (screen.textWidth(face_caption) > 160) screen.setTextSize(160.0f / static_cast<float>(screen.textWidth(face_caption)));
+    constexpr int CAPTION_MAX_W = 136;
+    if (screen.textWidth(face_caption) > CAPTION_MAX_W)
+        screen.setTextSize(static_cast<float>(CAPTION_MAX_W) / static_cast<float>(screen.textWidth(face_caption)));
     screen.setTextDatum(lgfx::textdatum_t::baseline_center);
     screen.setTextColor(lgfx::color565(0xEA, 0xF5, 0xFC));
-    screen.drawString(face_caption, 120, 206);
+    draw_text_checked(face_caption, 120, 206);
     screen.setTextSize(1.0f);
 }
 
@@ -1317,9 +1436,15 @@ static void draw_pomodoro_counter(
     uint32_t remaining_seconds,
     uint32_t total_seconds,
     const PomodoroCounterStyle& style,
-    uint16_t arc_color
+    uint16_t arc_color,
+    const char* island,
+    const char* heading_override
 )
 {
+    if (heading_override != nullptr)
+    {
+        heading = heading_override;   // "PAUSED" while the bottle is off the dock
+    }
     if (
         !display_ready ||
         !sprite_ready
@@ -1453,6 +1578,12 @@ static void draw_pomodoro_counter(
 
     screen.unloadFont();
 
+    // FR-POM-05/06: one short line in the bottom island, below the timer.
+    if (island != nullptr)
+    {
+        draw_text_island(island, nullptr, TFT_WHITE);
+    }
+
     present_screen_frame(false);
     normal_reminder_visible = false;
 }
@@ -1460,7 +1591,9 @@ static void draw_pomodoro_counter(
 void display_show_pomodoro_focus(
     uint32_t remaining_seconds,
     uint32_t total_seconds,
-    const PomodoroCounterStyle& style
+    const PomodoroCounterStyle& style,
+    const char* island,
+    const char* heading
 )
 {
     draw_pomodoro_counter(
@@ -1468,14 +1601,18 @@ void display_show_pomodoro_focus(
         remaining_seconds,
         total_seconds,
         style,
-        POMODORO_FOCUS_ARC_COLOR
+        POMODORO_FOCUS_ARC_COLOR,
+        island,
+        heading
     );
 }
 
 void display_show_pomodoro_break(
     uint32_t remaining_seconds,
     uint32_t total_seconds,
-    const PomodoroCounterStyle& style
+    const PomodoroCounterStyle& style,
+    const char* island,
+    const char* heading
 )
 {
     draw_pomodoro_counter(
@@ -1483,7 +1620,9 @@ void display_show_pomodoro_break(
         remaining_seconds,
         total_seconds,
         style,
-        POMODORO_BREAK_ARC_COLOR
+        POMODORO_BREAK_ARC_COLOR,
+        island,
+        heading
     );
 }
 

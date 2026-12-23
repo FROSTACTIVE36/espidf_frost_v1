@@ -2379,6 +2379,8 @@ extern "C" void app_main()
             action_log_update();
             acknowledgement_input_update();
             dock_state_changed = update_shared_ir_dock_state();
+            // Pomodoro: each focus lap starts on a lift and return, and pauses while the bottle is off (FR-POM-05/06).
+            pomodoro_set_dock(dock_filter_initialized, dock_reported_state);
             update_bottle_away(application_millis());
 
             // Good morning: first lift of the day 04:00-11:59, only over the idle screen.

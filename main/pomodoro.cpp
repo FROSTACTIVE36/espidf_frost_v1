@@ -52,6 +52,36 @@ static bool redraw_required = false;
 static int active_lap_index = -1;
 static int last_started_date[MAX_POMODORO_LAPS] = {};
 
+/*
+ * FR-POM-05 / FR-POM-06: the bottle starts and pauses the Pomodoro, like Sadhana.
+ * Every focus lap waits on a ready screen for the bottle to be lifted and put back
+ * (no bottle on the dock: it waits for one to be docked). Breaks start by themselves.
+ * Whenever the bottle is off the dock the timer pauses; docking resumes it.
+ */
+static constexpr bool POMODORO_LIFT_EACH_LAP = true;   // false: only the first focus lap waits
+static constexpr uint64_t POMODORO_WAIT_US = 30ULL * 60ULL * 1000000ULL;        // no start: cancel
+static constexpr uint64_t POMODORO_PAUSE_MAX_US = 30ULL * 60ULL * 1000000ULL;   // paused: cancel
+// Island text (docs/DISPLAY_TEXT_RULES.md); tools/text_fit_check.py reads these.
+constexpr const char* POMODORO_TEXT_LIFT = "Lift to start";   // ready, bottle on the dock
+constexpr const char* POMODORO_TEXT_DOCK = "Dock to start";   // ready, bottle lifted or not there
+constexpr const char* POMODORO_TEXT_PAUSED = "PAUSED";   // heading, in place of FOCUS / BREAK
+constexpr const char* POMODORO_TEXT_RESUME = "Dock bottle";     // island, under the PAUSED heading
+
+static bool dock_known = false;   // until the IR filter has a reading, the bottle counts as docked
+static bool dock_on = true;
+static bool waiting = false;          // focus lap on its ready screen
+static bool waiting_lifted = false;   // the bottle has been off the dock since the ready screen opened
+static bool paused = false;
+static uint64_t wait_started_us = 0;
+static uint64_t pause_started_us = 0;
+
+static bool bottle_off()
+{
+    return dock_known && !dock_on;
+}
+
+static void start_stage_audio(PomodoroState state);
+
 static int calendar_date(const std::tm& clock)
 {
     return (clock.tm_year + 1900) * 10000 +
@@ -134,19 +164,53 @@ static void begin_stage(
         )
     );
 
+    paused = false;
+    if (new_state == PomodoroState::FOCUS && (POMODORO_LIFT_EACH_LAP || current_cycle <= 1))
+    {
+        // Ready screen: the timer starts once the bottle is lifted and put back.
+        waiting = true;
+        waiting_lifted = bottle_off();
+        wait_started_us = current_time_us();
+        stage_end_us = 0;
+        audio_manager_stop_pomodoro();   // the break's music ends; focus audio starts with the lap
+        ESP_LOGI(TAG, "Focus lap waiting for the bottle (%s)", waiting_lifted ? "off the dock" : "on the dock");
+        return;
+    }
+    waiting = false;
+    start_stage_audio(new_state);
+}
+
+static void start_stage_audio(PomodoroState state)
+{
     /*
      * Play the stage announcement first. The audio manager waits
      * for the DFPlayer BUSY pin to go LOW and then HIGH before
      * starting the configured Pomodoro background playlist.
      */
-    if (new_state == PomodoroState::FOCUS)
+    if (state == PomodoroState::FOCUS)
     {
         audio_manager_start_pomodoro_focus();
     }
-    else if (new_state == PomodoroState::BREAK)
+    else if (state == PomodoroState::BREAK)
     {
         audio_manager_start_pomodoro_break();
     }
+}
+
+void pomodoro_set_dock(bool known, bool docked)
+{
+    dock_known = known;
+    dock_on = docked;
+}
+
+bool pomodoro_is_waiting()
+{
+    return pomodoro_running && waiting;
+}
+
+bool pomodoro_is_paused()
+{
+    return pomodoro_running && paused;
 }
 
 /* =========================================================
@@ -299,6 +363,9 @@ void pomodoro_stop()
     audio_manager_stop_pomodoro();
 
     pomodoro_running = false;
+    waiting = false;
+    waiting_lifted = false;
+    paused = false;
 
     pomodoro_state =
         PomodoroState::STOPPED;
@@ -402,6 +469,62 @@ void pomodoro_update()
 
     const uint64_t now_us =
         current_time_us();
+
+    if (waiting)
+    {
+        // FR-POM-05: lift and return the bottle to start the focus lap.
+        const bool off = bottle_off();
+        if (off && !waiting_lifted)
+        {
+            waiting_lifted = true;
+            redraw_required = true;
+        }
+        if (!off && waiting_lifted)
+        {
+            waiting = false;
+            stage_end_us = now_us + static_cast<uint64_t>(remaining_seconds) * 1000000ULL;
+            redraw_required = true;
+            ESP_LOGI(TAG, "Bottle back on the dock: focus lap %u starts", static_cast<unsigned>(current_cycle));
+            start_stage_audio(PomodoroState::FOCUS);
+            return;
+        }
+        if (now_us - wait_started_us >= POMODORO_WAIT_US)
+        {
+            ESP_LOGI(TAG, "No bottle lift in %u min: Pomodoro cancelled",
+                     static_cast<unsigned>(POMODORO_WAIT_US / 60000000ULL));
+            pomodoro_stop();
+        }
+        return;
+    }
+
+    // FR-POM-06: the bottle off the dock pauses focus and break; docking resumes.
+    const bool off = bottle_off();
+    if (off && !paused)
+    {
+        paused = true;
+        pause_started_us = now_us;
+        audio_manager_stop_pomodoro();
+        redraw_required = true;
+        ESP_LOGI(TAG, "Paused (bottle lifted) with %lu s left", static_cast<unsigned long>(remaining_seconds));
+    }
+    else if (!off && paused)
+    {
+        paused = false;
+        stage_end_us = now_us + static_cast<uint64_t>(remaining_seconds) * 1000000ULL;
+        audio_manager_start_pomodoro();
+        redraw_required = true;
+        ESP_LOGI(TAG, "Resumed after %u s paused", static_cast<unsigned>((now_us - pause_started_us) / 1000000ULL));
+    }
+    if (paused)
+    {
+        if (now_us - pause_started_us >= POMODORO_PAUSE_MAX_US)
+        {
+            ESP_LOGI(TAG, "Paused over %u min: Pomodoro cancelled",
+                     static_cast<unsigned>(POMODORO_PAUSE_MAX_US / 60000000ULL));
+            pomodoro_stop();
+        }
+        return;
+    }
 
     if (now_us < stage_end_us)
     {
@@ -528,7 +651,10 @@ void pomodoro_render_if_needed()
         display_show_pomodoro_focus(
             remaining_seconds,
             stage_total_seconds,
-            pomodoro_config.focus_counter
+            pomodoro_config.focus_counter,
+            waiting ? (waiting_lifted ? POMODORO_TEXT_DOCK : POMODORO_TEXT_LIFT)
+                    : paused ? POMODORO_TEXT_RESUME : nullptr,
+            paused && !waiting ? POMODORO_TEXT_PAUSED : nullptr
         );
     }
     else if (
@@ -539,7 +665,9 @@ void pomodoro_render_if_needed()
         display_show_pomodoro_break(
             remaining_seconds,
             stage_total_seconds,
-            pomodoro_config.break_counter
+            pomodoro_config.break_counter,
+            paused ? POMODORO_TEXT_RESUME : nullptr,
+            paused ? POMODORO_TEXT_PAUSED : nullptr
         );
     }
 

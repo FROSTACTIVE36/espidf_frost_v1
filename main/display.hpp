@@ -86,16 +86,22 @@ void display_show_home(const HomeScreenState& state);
  * t_ms = ms since the greeting started; call every ~40 ms for 8 s.
  */
 void display_show_morning_greeting(time_t now, uint32_t t_ms);
+/* FR-POM-05/06: island = one short line for the bottom island ("Lift to start"), heading = a
+ * heading in place of FOCUS / BREAK ("PAUSED"); nullptr for neither. */
 void display_show_pomodoro_focus(
     uint32_t remaining_seconds,
     uint32_t total_seconds,
-    const PomodoroCounterStyle& style
+    const PomodoroCounterStyle& style,
+    const char* island = nullptr,
+    const char* heading = nullptr
 );
 
 void display_show_pomodoro_break(
     uint32_t remaining_seconds,
     uint32_t total_seconds,
-    const PomodoroCounterStyle& style
+    const PomodoroCounterStyle& style,
+    const char* island = nullptr,
+    const char* heading = nullptr
 );
 
 /* Full-screen bottle calibration wizard. */
