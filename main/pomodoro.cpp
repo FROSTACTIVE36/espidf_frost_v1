@@ -74,6 +74,10 @@ static bool waiting_lifted = false;   // the bottle has been off the dock since 
 static bool paused = false;
 static uint64_t wait_started_us = 0;
 static uint64_t pause_started_us = 0;
+static bool pause_bell_rung = false;
+// FR-AUD-08: one bell when a focus lap's ready screen opens, and one if a pause lasts this long
+// (a quick lift to drink stays quiet).
+static constexpr uint64_t POMODORO_PAUSE_BELL_US = 60ULL * 1000000ULL;
 
 static bool bottle_off()
 {
@@ -173,6 +177,7 @@ static void begin_stage(
         wait_started_us = current_time_us();
         stage_end_us = 0;
         audio_manager_stop_pomodoro();   // the break's music ends; focus audio starts with the lap
+        audio_manager_play_cue_bell("Pomodoro lap ready");
         ESP_LOGI(TAG, "Focus lap waiting for the bottle (%s)", waiting_lifted ? "off the dock" : "on the dock");
         return;
     }
@@ -503,6 +508,7 @@ void pomodoro_update()
     {
         paused = true;
         pause_started_us = now_us;
+        pause_bell_rung = false;
         audio_manager_stop_pomodoro();
         redraw_required = true;
         ESP_LOGI(TAG, "Paused (bottle lifted) with %lu s left", static_cast<unsigned long>(remaining_seconds));
@@ -517,6 +523,11 @@ void pomodoro_update()
     }
     if (paused)
     {
+        if (!pause_bell_rung && now_us - pause_started_us >= POMODORO_PAUSE_BELL_US)
+        {
+            pause_bell_rung = true;
+            audio_manager_play_cue_bell("Pomodoro paused");
+        }
         if (now_us - pause_started_us >= POMODORO_PAUSE_MAX_US)
         {
             ESP_LOGI(TAG, "Paused over %u min: Pomodoro cancelled",

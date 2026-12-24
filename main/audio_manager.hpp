@@ -87,6 +87,9 @@ void audio_manager_play_welcome();
 /* Safe from any task: the welcome tone plays on the next audio_manager_update(). */
 void audio_manager_request_test_tone();
 void audio_manager_play_low_water_announcement();
+/* FR-AUD-08: one soft bell (/mp3/0090.mp3) for a screen that asks the user to act. Skipped while a
+ * voice prompt plays; over background music it plays as an advert. */
+void audio_manager_play_cue_bell(const char* why);
 void audio_manager_play_reminder(ReminderType type);
 /* The reminder's user sound (1000..9999, from the config "sound" field), or the built-in tone when 0. */
 void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound);

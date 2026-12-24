@@ -810,6 +810,7 @@ static void update_bottle_away(uint64_t now_ms)
     ESP_LOGI(TAG, "BOTTLE_AWAY: prompt %u after %u min", static_cast<unsigned>(bottle_away_prompts),
              static_cast<unsigned>(away_ms / BOTTLE_AWAY_UNIT_MS));
     action_log_show_bottle(BOTTLE_AWAY_TEXT, BOTTLE_AWAY_SHOW_MS);   // dropped while OTA / audio upload owns the island
+    audio_manager_play_cue_bell("bottle away");   // FR-AUD-08: heard, not only seen
 }
 
 /* =========================================================
