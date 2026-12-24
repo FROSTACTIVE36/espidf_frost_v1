@@ -17,27 +17,85 @@
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--sans); }
   .wrap { max-width: 1400px; margin: 0 auto; padding: 16px 16px 48px; }
   h1 { font: 800 22px var(--d); margin: 0 0 12px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
-  .card h2 { margin: 0 0 6px; font: 700 15px var(--d); }
-  .card p { margin: 0; color: var(--muted); }
+  h1 { display: inline-block; margin-right: 10px; }
+  .muted { color: var(--muted); }
+  nav { display: flex; gap: 2px; overflow-x: auto; margin: 0 0 14px; border-bottom: 1px solid var(--line); }
+  nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap; }
+  nav button[aria-selected="true"] { color: var(--fg); border-color: var(--accent); font-weight: 700; }
+  body.embedded nav { display: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; min-width: 0; overflow-x: auto; }
+  .card h2 { margin: 0 0 8px; font: 700 15px var(--d); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .card p { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+  li:first-child { border-top: 0; }
+  .pill { justify-self: start; align-self: start; padding: 0 8px; border-radius: 999px; border: 1px solid currentColor; font: 500 12px/1.6 var(--sans); white-space: nowrap; }
+  .s-raj { color: #17795A; } .s-draft { color: #925D08; border-style: dashed; } .s-open { color: var(--bad); } .s-fact { color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); } tr:last-child td { border-bottom: 0; } td:first-child { font-weight: 500; }
+  .face { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .face div { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 13px; }
+  .face b { display: block; font-size: 14px; }
+  a { color: #2A80B5; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>FROST Drop</h1>
-  <div class="card" id="state" role="status"><p>Loading…</p></div>
+  <h1>FROST Drop</h1><span class="muted" id="asof"></span>
+  <nav role="tablist" aria-label="Drop sections">
+    <button role="tab" data-tab="overview">Overview</button>
+    <button role="tab" data-tab="requirements">Requirements</button>
+    <button role="tab" data-tab="hardware">Hardware</button>
+    <button role="tab" data-tab="status">Status and roadmap</button>
+    <button role="tab" data-tab="decisions">Open decisions</button>
+  </nav>
+  <div class="legend" id="legend" hidden>
+    <span><span class="pill s-raj">Raj</span> stated or asked for by Raj</span>
+    <span><span class="pill s-draft">Draft</span> proposed by Claude, not confirmed</span>
+    <span><span class="pill s-open">Open</span> waiting for a decision</span>
+  </div>
+  <div class="grid" id="body"><div class="card" role="status">Loading…</div></div>
 </div>
 <script>
-function state(title, text) {
-  const h = document.createElement("h2"), p = document.createElement("p");
-  h.textContent = title; p.textContent = text;
-  document.getElementById("state").replaceChildren(h, p);
+const $ = id => document.getElementById(id);
+const SRC = { raj: "Raj", draft: "Draft", open: "Open", fact: "Note" };
+let DATA = null;
+if (window.self !== window.top) document.body.classList.add("embedded");
+// Text goes in as text nodes, never as HTML.
+function el(tag, cls, ...kids) { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; }
+const pill = src => el("span", "pill s-" + (SRC[src] ? src : "fact"), SRC[src] || src);
+function card(b) {
+  const c = el("section", "card", el("h2", "", b.title, ...(b.src ? [pill(b.src)] : [])));
+  if (b.items) c.append(el("ul", "", ...b.items.map(x => el("li", "", pill(x.src), el("span", "", x.text)))));
+  if (b.rows) c.append(el("table", "", el("thead", "", el("tr", "", ...b.cols.map(x => el("th", "", x)))),
+    el("tbody", "", ...b.rows.map(r => el("tr", "", ...r.map(x => el("td", "", x)))))));
+  if (b.face) c.append(el("div", "face", ...b.face.map(([name, text]) => el("div", "", el("b", "", name), text))));
+  for (const [text, url] of b.links || []) if (url.startsWith("https://")) { const a = el("a", "", text + " ↗"); a.href = url; a.target = "_blank"; a.rel = "noopener"; c.append(a); }
+  if (b.note) c.append(el("p", "", b.note));
+  return c;
 }
+function message(title, text) { $("body").replaceChildren(el("div", "card", el("h2", "", title), el("p", "", text))); }
+function showTab(name) {
+  if (!document.querySelector(`nav [data-tab="${CSS.escape(name)}"]`)) name = "overview";
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
+  if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  if (DATA) $("body").replaceChildren(...(DATA.tabs[name] || []).map(card));
+}
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+showTab(location.hash.slice(1));
 fetch("/api/drop").then(async r => {
   const d = await r.json();
   if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
-  if (!d.details) state("No Drop details on this PC yet", "Put drop_private.json in tools/dashboard, then reload this page.");
-}).catch(e => state("The Drop details could not be read", e.message));
+  if (!d.details) return message("No Drop details on this PC yet", "Put drop_private.json in tools/dashboard, then reload this page.");
+  DATA = d.details;
+  $("asof").textContent = `As of ${DATA.as_of}. ${DATA.notice}`;
+  $("legend").hidden = false;
+  showTab(location.hash.slice(1));
+}).catch(e => message("The Drop details could not be read", e.message));
 </script>
 </body>
 </html>
