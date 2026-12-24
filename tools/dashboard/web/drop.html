@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
 <style>
   /* FROST Drop page of the FROST Console, same web style as the Aqua page.
-     The product details are not in this file: they come from /api/drop (drop_private.json, ignored by git). */
+     The product details are not in this file: they come from /api/drop (drop_data.py), from files that git ignores. */
   :root {
     --bg: #F5FAFE; --panel: #fff; --fg: #12222B; --muted: #6C7A85; --line: #E8EEF2; --accent: #3A9ED7; --bad: #C0392B;
     --d: 'Syne', sans-serif; --sans: 'DM Sans', system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -40,6 +40,20 @@
   .face div { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 13px; }
   .face b { display: block; font-size: 14px; }
   a { color: #2A80B5; }
+  .s-confirmed { color: #17795A; background: #E9F6F1; }
+  .wide { grid-column: 1 / -1; }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  input, select, textarea { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--bg); color: var(--fg); max-width: 100%; }
+  textarea { width: 100%; min-height: 58px; resize: vertical; }
+  .btn { font: 700 12px var(--sans); padding: 7px 13px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); } .btn.primary { background: #2A80B5; border-color: #2A80B5; color: #fff; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .reqs { min-width: 720px; } .reqs .area td { background: var(--bg); font-weight: 700; padding-left: 8px; }
+  .reqs td:first-child { white-space: nowrap; } .reqs .note { color: var(--muted); white-space: pre-wrap; }
+  .acts { display: flex; gap: 6px; } .nw { white-space: nowrap; }
+  .form { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: 10px; }
+  .form label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+  .err { color: var(--bad); }
 </style>
 </head>
 <body>
@@ -56,13 +70,16 @@
     <span><span class="pill s-raj">Raj</span> stated or asked for by Raj</span>
     <span><span class="pill s-draft">Draft</span> proposed by Claude, not confirmed</span>
     <span><span class="pill s-open">Open</span> waiting for a decision</span>
+    <span><span class="pill s-confirmed">Confirmed</span> added or confirmed in this console</span>
   </div>
   <div class="grid" id="body"><div class="card" role="status">Loading…</div></div>
 </div>
 <script>
 const $ = id => document.getElementById(id);
-const SRC = { raj: "Raj", draft: "Draft", open: "Open", fact: "Note" };
-let DATA = null;
+const SRC = { raj: "Raj", draft: "Draft", open: "Open", confirmed: "Confirmed", fact: "Note" };
+const TOKEN = "__FROST_TOKEN__";
+let DATA = null, API = null, editing = null;   // editing: a requirement id, "new" or null
+const filter = { q: "", source: "", status: "", area: "" };
 if (window.self !== window.top) document.body.classList.add("embedded");
 // Text goes in as text nodes, never as HTML.
 function el(tag, cls, ...kids) { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; }
@@ -77,12 +94,85 @@ function card(b) {
   if (b.note) c.append(el("p", "", b.note));
   return c;
 }
+// ---- Requirements list: filter, add, edit, confirm a draft ----
+function pick(options, value, label, onchange) {   // options: [value, text]
+  const s = el("select"); s.setAttribute("aria-label", label);
+  for (const [v, t] of options) { const o = el("option", "", t); o.value = v; s.append(o); }
+  s.value = value; if (onchange) s.addEventListener("change", () => onchange(s.value));
+  return s;
+}
+function button(text, cls, fn) { const b = el("button", "btn " + cls, text); b.type = "button"; b.addEventListener("click", fn); return b; }
+const same = list => list.map(x => [x, x || "Not set"]);
+function redraw() { $("reqs").replaceWith(reqCard()); }
+async function save(id, area, fields, err) {
+  if (err) err.textContent = "";
+  try {
+    const r = await fetch("/api/act/config_drop_req", { method: "POST", headers: { "Content-Type": "application/json", "X-Frost-Token": TOKEN }, body: JSON.stringify({ id, area, fields }) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.output || j.error || "Not saved");
+    const items = API.requirements.items, i = items.findIndex(x => x.id === j.item.id);
+    if (i < 0) items.push(j.item); else items[i] = j.item;
+    editing = null; redraw();
+  } catch (e) { if (err) err.textContent = "Not saved: " + e.message; else alertRow(e.message); }
+}
+function alertRow(text) { $("reqmsg").textContent = "Not saved: " + text; }
+function form(x) {
+  const isNew = !x, v = x || { text: "", notes: "", source: "confirmed", status: "Not started", priority: "" };
+  const areas = Object.entries(API.requirements.areas);
+  const area = pick(areas, filter.area || areas[0][0], "Area"), text = el("textarea"), notes = el("textarea");
+  text.value = v.text; notes.value = v.notes || "";
+  const source = pick(API.sources.map(s => [s, SRC[s]]), v.source, "Source"), status = pick(same(API.statuses), v.status, "Status"), priority = pick(same(API.priorities), v.priority || "", "Priority");
+  const err = el("span", "err"); err.setAttribute("role", "alert");
+  const field = (name, e) => el("label", "", name, e);
+  return el("div", "form", field("Requirement", text), field("Notes", notes),
+    el("div", "tools", ...(isNew ? [field("Area", area)] : []), field("Source", source), field("Priority", priority), field("Status", status)),
+    el("div", "tools", button("Save", "primary", () => save(isNew ? "" : x.id, area.value, { text: text.value, notes: notes.value, source: source.value, status: status.value, priority: priority.value }, err)),
+      button("Cancel", "", () => { editing = null; redraw(); }), err));
+}
+function reqCard() {
+  const R = API.requirements, c = el("section", "card wide", el("h2", "", "Requirements")); c.id = "reqs";
+  if (!R) { c.append(el("p", "", "Put drop_requirements.json in tools/dashboard, then reload this page.")); return c; }
+  const count = s => R.items.filter(x => x.source === s).length;
+  c.append(el("p", "", `${R.items.length} requirements: ${count("raj")} from Raj, ${count("confirmed")} confirmed here, ${count("draft")} drafts to confirm.`));
+  const q = el("input"); q.type = "search"; q.placeholder = "Search"; q.setAttribute("aria-label", "Search requirements"); q.value = filter.q;
+  const body = el("tbody"), shown = el("span", "muted"), msg = el("span", "err"); msg.id = "reqmsg"; msg.setAttribute("role", "alert");
+  const set = key => value => { filter[key] = value; rows(); };
+  q.addEventListener("input", () => { filter.q = q.value; rows(); });
+  c.append(el("div", "tools", q,
+    pick([["", "All areas"], ...Object.entries(R.areas)], filter.area, "Filter by area", set("area")),
+    pick([["", "All sources"], ...API.sources.map(s => [s, SRC[s]])], filter.source, "Filter by source", set("source")),
+    pick([["", "All statuses"], ...API.statuses.map(s => [s, s])], filter.status, "Filter by status", set("status")),
+    button("Add requirement", "primary", () => { editing = "new"; redraw(); $("reqs").querySelector("textarea").focus(); }), shown, msg));
+  c.lastChild.style.marginTop = "10px";
+  if (editing === "new") c.append(form(null));
+  c.append(el("table", "reqs", el("thead", "", el("tr", "", ...["ID", "Requirement", "Source", "Priority", "Status", ""].map(h => el("th", "", h)))), body));
+  function row(x) {
+    if (editing === x.id) { const td = el("td", "", el("b", "", x.id), form(x)); td.colSpan = 6; td.style.whiteSpace = "normal"; return el("tr", "", td); }
+    const actions = el("div", "acts", button("Edit", "", () => { editing = x.id; redraw(); $("reqs").querySelector("textarea").focus(); }));
+    actions.lastChild.setAttribute("aria-label", "Edit " + x.id);
+    if (x.source === "draft") { actions.append(button("Confirm", "", () => save(x.id, "", { ...x, source: "confirmed" }))); actions.lastChild.setAttribute("aria-label", "Confirm " + x.id); }
+    return el("tr", "", el("td", "", x.id), el("td", "", x.text, ...(x.notes ? [el("div", "note", x.notes)] : [])), el("td", "", pill(x.source)), el("td", "", x.priority || "Not set"), el("td", "nw", x.status), el("td", "", actions));
+  }
+  function rows() {
+    const hit = R.items.filter(x => (!filter.area || x.area === filter.area) && (!filter.source || x.source === filter.source) && (!filter.status || x.status === filter.status)
+      && `${x.id} ${x.text} ${x.notes || ""}`.toLowerCase().includes(filter.q.trim().toLowerCase()));
+    shown.textContent = hit.length === R.items.length ? "" : `${hit.length} shown`;
+    const out = [];
+    for (const [key, name] of Object.entries(R.areas)) {
+      const list = hit.filter(x => x.area === key); if (!list.length) continue;
+      const td = el("td", "", name); td.colSpan = 6; out.push(el("tr", "area", td), ...list.map(row));
+    }
+    body.replaceChildren(...out);
+  }
+  rows();
+  return c;
+}
 function message(title, text) { $("body").replaceChildren(el("div", "card", el("h2", "", title), el("p", "", text))); }
 function showTab(name) {
   if (!document.querySelector(`nav [data-tab="${CSS.escape(name)}"]`)) name = "overview";
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
-  if (DATA) $("body").replaceChildren(...(DATA.tabs[name] || []).map(card));
+  if (DATA) $("body").replaceChildren(...(name === "requirements" ? [reqCard()] : []), ...(DATA.tabs[name] || []).map(card));
 }
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
@@ -91,7 +181,7 @@ fetch("/api/drop").then(async r => {
   const d = await r.json();
   if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
   if (!d.details) return message("No Drop details on this PC yet", "Put drop_private.json in tools/dashboard, then reload this page.");
-  DATA = d.details;
+  DATA = d.details; API = d;
   $("asof").textContent = `As of ${DATA.as_of}. ${DATA.notice}`;
   $("legend").hidden = false;
   showTab(location.hash.slice(1));
