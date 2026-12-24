@@ -1,4 +1,6 @@
 out/
+drop_private.json
+drop_requirements.json
 .history/
 voice_cache/
 *.tmp

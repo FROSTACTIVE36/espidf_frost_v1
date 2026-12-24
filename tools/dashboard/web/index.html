@@ -29,12 +29,12 @@
   .bar-in { max-width: 1400px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
   .brand { font-weight: 600; letter-spacing: .02em; }
   .brand small { color: var(--muted); font-weight: 400; margin-left: 6px; }
-  /* Product switch: FROST Aura and FROST Aqua, each its own board on its own COM port, both live at once */
+  /* Product switch: FROST Aura and FROST Aqua, each its own board on its own COM port, both live at once; FROST Drop is information only */
   .prod { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
   .prod button { border: 0; background: var(--panel); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 4px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
   .prod button[aria-pressed="true"] { background: var(--accent); color: #fff; }
   .prod .dot { width: 8px; height: 8px; }
-  body[data-product="aura"] [data-product="aqua"], body[data-product="aqua"] [data-product="aura"] { display: none !important; }
+  body:not([data-product="aura"]) [data-product="aura"], body:not([data-product="aqua"]) [data-product="aqua"], body:not([data-product="drop"]) [data-product="drop"] { display: none !important; }
   .stat { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); flex: none; }
   .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
@@ -143,6 +143,7 @@
     <div class="prod" role="group" aria-label="Product">
       <button type="button" data-prod="aura" aria-pressed="true" title="FROST Aura tabs (its board keeps running when you switch)"><span class="dot" id="prod-aura-dot"></span>Aura</button>
       <button type="button" data-prod="aqua" aria-pressed="false" title="FROST Aqua tabs (its board keeps running when you switch)"><span class="dot" id="prod-aqua-dot"></span>Aqua</button>
+      <button type="button" data-prod="drop" aria-pressed="false" title="FROST Drop tabs (the Aura and Aqua boards keep running)">Drop</button>
     </div>
     <div class="stat" id="bar-aqua" data-product="aqua"><span class="dot" id="aqua-dot"></span><span><b id="aqua-status">Aqua</b> <span class="muted" id="aqua-detail">checking…</span></span></div>
     <div class="stat" id="bar-board" data-product="aura"><span class="dot" id="board-dot"></span><span><b id="board-status">Board</b> <span class="muted" id="board-detail">checking…</span></span><button class="btn primary" id="btn-connect" type="button" title="Attach the serial monitor to the board on USB (finds the port by itself)">Connect board</button></div>
@@ -179,6 +180,13 @@
         <button role="tab" data-tab="aqua-history">History &amp; stats</button>
         <button role="tab" data-tab="aqua-requirements">Requirements</button>
       </div>
+    </div>
+    <div data-product="drop" style="display:contents">
+      <button role="tab" data-tab="drop-overview" style="padding-left:10px">Overview</button>
+      <button role="tab" data-tab="drop-requirements" style="padding-left:10px">Requirements</button>
+      <button role="tab" data-tab="drop-hardware" style="padding-left:10px">Hardware</button>
+      <button role="tab" data-tab="drop-status" style="padding-left:10px">Status and roadmap</button>
+      <button role="tab" data-tab="drop-decisions" style="padding-left:10px">Open decisions</button>
     </div>
     <div data-product="aura" style="display:contents">
     <button type="button" class="grp" data-grp="live" aria-expanded="true"><span class="sw" style="background:var(--ok)"></span>Live<span class="chev" aria-hidden="true">›</span></button>
@@ -225,6 +233,15 @@
       <a class="muted" style="font-size:13px" id="aqua-open" href="/aqua" target="_blank" rel="noopener">Open in its own window ↗</a>
     </div>
     <iframe id="aqua-frame" title="FROST Aqua" style="width:100%;height:calc(100vh - 150px);min-height:640px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
+  </section>
+
+  <!-- FROST Drop: one page (web/drop.html) for every Drop tab, like Aqua -->
+  <section class="panel" id="tab-drop" hidden>
+    <div class="row" style="justify-content: space-between; margin-bottom: 8px">
+      <span class="muted" style="font-size:13px">FROST Drop, the new product. Its details come from a file on this PC.</span>
+      <a class="muted" style="font-size:13px" id="drop-open" href="/drop" target="_blank" rel="noopener">Open in its own window ↗</a>
+    </div>
+    <iframe id="drop-frame" title="FROST Drop" style="width:100%;height:calc(100vh - 150px);min-height:640px;border:1px solid var(--line);border-radius:8px;background:#F5FAFE"></iframe>
   </section>
 
   <!-- Overview -->
@@ -578,15 +595,17 @@ function confirmInline(button, label, fn) {
   setTimeout(() => { if (button.dataset.armed) { delete button.dataset.armed; button.textContent = button.dataset.orig; } }, 4000);
 }
 
-// Product switch: Aura or Aqua tabs. Both boards stay connected; only the menu and header change.
+// Product switch: Aura, Aqua or Drop tabs. The boards stay connected; only the menu and header change.
+// home = the tab a product opens on; paged = all its tabs are one page in one frame, picked by the URL hash.
+const PRODUCTS = { aura: { name: 'Aura', home: 'overview' }, aqua: { name: 'Aqua', home: 'aqua-overview', paged: true }, drop: { name: 'Drop', home: 'drop-overview', paged: true } };
 function setProduct(p, fromTab) {
   document.body.dataset.product = p;
-  $('#brand-product').textContent = p === 'aqua' ? 'Aqua' : 'Aura';
+  $('#brand-product').textContent = PRODUCTS[p].name;
   document.querySelectorAll('.prod button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.prod === p));
-  document.title = (p === 'aqua' ? 'FROST Aqua' : 'FROST Aura') + ' · firmware console';
+  document.title = 'FROST ' + PRODUCTS[p].name + ' · firmware console';
   if (!fromTab) {
     let last = null; try { last = localStorage.getItem('frost-last-' + p); } catch {}
-    showTab(last || (p === 'aqua' ? 'aqua-overview' : 'overview'));
+    showTab(last || PRODUCTS[p].home);
   }
   try { setBarH(); } catch {}
 }
@@ -621,15 +640,15 @@ function showTab(name) {
   const tb = $(`nav.tabs button[data-tab="${name}"]`), grp = tb.closest('.items');
   if (grp) { const g = $(`nav.tabs .grp[data-grp="${grp.dataset.items}"]`); grp.hidden = false; g.setAttribute('aria-expanded', true); }
   const crumb = $('#crumb'); crumb.textContent = (grp ? $(`nav.tabs .grp[data-grp="${grp.dataset.items}"]`).textContent.replace('›', '').trim() + ' / ' : ''); crumb.append(el('b', {}, tb.textContent));
-  const isAqua = name.startsWith('aqua-'), panel = isAqua ? 'aqua' : name;
-  setProduct(isAqua ? 'aqua' : 'aura', true);
-  try { localStorage.setItem('frost-last-' + (isAqua ? 'aqua' : 'aura'), name); } catch {}
-  document.querySelectorAll('section.panel').forEach((s) => s.hidden = s.id !== 'tab-' + panel);
-  if (isAqua) {
-    const sub = name.slice(5), fr = $('#aqua-frame');
-    if (!fr.getAttribute('src')) fr.src = '/aqua#' + sub;
-    else { try { fr.contentWindow.location.hash = sub; } catch { fr.src = '/aqua#' + sub; } }
-    $('#aqua-open').href = '/aqua#' + sub;
+  const prefix = name.split('-')[0], product = PRODUCTS[prefix]?.paged ? prefix : 'aura', paged = PRODUCTS[product].paged;
+  setProduct(product, true);
+  try { localStorage.setItem('frost-last-' + product, name); } catch {}
+  document.querySelectorAll('section.panel').forEach((s) => s.hidden = s.id !== 'tab-' + (paged ? product : name));
+  if (paged) {
+    const url = '/' + product + '#' + name.slice(product.length + 1), fr = $('#' + product + '-frame');
+    if (!fr.getAttribute('src')) fr.src = url;
+    else { try { fr.contentWindow.location.hash = url.split('#')[1]; } catch { fr.src = url; } }
+    $('#' + product + '-open').href = url;
   }
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   if (name === 'prompts') loadPrompts(); if (name === 'json') loadJsonList();

@@ -37,6 +37,7 @@ sys.path.insert(0, HERE)
 import anim  # noqa: E402
 import checkpoint  # noqa: E402
 import config_sync  # noqa: E402
+import drop_data  # noqa: E402
 import lockcheck  # noqa: E402
 import eol  # noqa: E402
 import generate  # noqa: E402
@@ -477,6 +478,9 @@ def _need_anim():
 def act(name, body, board):
     if name == "anim_load":
         return _load_anim(body.get("bundle"), body.get("name") or "the file you picked")
+    if name == "config_drop_req":
+        item = drop_data.save(body.get("id"), body.get("area"), body.get("fields"))
+        return {"ok": True, "output": f"Saved {item['id']}", "item": item}
     if name == "anim_find":
         path = anim.find_download()
         return _load_anim(anim.read_bundle(path), os.path.basename(path))
@@ -796,6 +800,13 @@ def make_handler(board):
                     q = parse_qs(u.query)
                     since = int((q.get("since") or ["0"])[0] or 0)
                     return self.send(200, {**AQUA.status(brief=False), **AQUA.since(since)})
+                if u.path == "/drop":
+                    # FROST Drop: the new product (web/drop.html). Its details stay out of git, see /api/drop.
+                    with open(os.path.join(HERE, "web", "drop.html"), encoding="utf-8") as fh:
+                        html = fh.read().replace("__FROST_TOKEN__", TOKEN)
+                    return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path == "/api/drop":
+                    return self.send(200, drop_data.read())
                 if u.path == "/audiolog":
                     # Audio upload log: the board's log while the mobile app sends audio, with the flow's steps.
                     with open(os.path.join(HERE, "web", "audiolog.html"), encoding="utf-8") as fh:
