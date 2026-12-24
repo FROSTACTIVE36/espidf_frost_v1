@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Drop &middot; Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<style>
+  /* FROST Drop page of the FROST Console, same web style as the Aqua page.
+     The product details are not in this file: they come from /api/drop (drop_private.json, ignored by git). */
+  :root {
+    --bg: #F5FAFE; --panel: #fff; --fg: #12222B; --muted: #6C7A85; --line: #E8EEF2; --accent: #3A9ED7; --bad: #C0392B;
+    --d: 'Syne', sans-serif; --sans: 'DM Sans', system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--sans); }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 16px 16px 48px; }
+  h1 { font: 800 22px var(--d); margin: 0 0 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card h2 { margin: 0 0 6px; font: 700 15px var(--d); }
+  .card p { margin: 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>FROST Drop</h1>
+  <div class="card" id="state" role="status"><p>Loading…</p></div>
+</div>
+<script>
+function state(title, text) {
+  const h = document.createElement("h2"), p = document.createElement("p");
+  h.textContent = title; p.textContent = text;
+  document.getElementById("state").replaceChildren(h, p);
+}
+fetch("/api/drop").then(async r => {
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+  if (!d.details) state("No Drop details on this PC yet", "Put drop_private.json in tools/dashboard, then reload this page.");
+}).catch(e => state("The Drop details could not be read", e.message));
+</script>
+</body>
+</html>

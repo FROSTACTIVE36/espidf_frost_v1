@@ -796,6 +796,16 @@ def make_handler(board):
                     q = parse_qs(u.query)
                     since = int((q.get("since") or ["0"])[0] or 0)
                     return self.send(200, {**AQUA.status(brief=False), **AQUA.since(since)})
+                if u.path == "/drop":
+                    # FROST Drop: the new product (web/drop.html). Its details stay out of git, see /api/drop.
+                    with open(os.path.join(HERE, "web", "drop.html"), encoding="utf-8") as fh:
+                        return self.send(200, fh.read().encode(), "text/html; charset=utf-8")
+                if u.path == "/api/drop":
+                    try:
+                        with open(os.path.join(HERE, "drop_private.json"), encoding="utf-8") as fh:
+                            return self.send(200, {"details": json.load(fh)})
+                    except FileNotFoundError:
+                        return self.send(200, {"details": None})
                 if u.path == "/audiolog":
                     # Audio upload log: the board's log while the mobile app sends audio, with the flow's steps.
                     with open(os.path.join(HERE, "web", "audiolog.html"), encoding="utf-8") as fh:
