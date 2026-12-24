@@ -28,6 +28,7 @@ struct Counters
     unsigned audio_focus;
     unsigned audio_break;
     unsigned audio_resume;
+    unsigned cue_bell;      // FR-AUD-08 cue bells
     unsigned audio_stop;
     unsigned display_focus;
     unsigned display_break;

@@ -18,6 +18,9 @@
 #include "freertos/task.h"
 #include "nvs.h"
 
+/* Play a reminder's own sound (user sound or built-in), after the cue bell (FR-AUD-08). */
+static void play_reminder_sound_now(ReminderType type, uint16_t sound, bool restart_background);
+
 namespace
 {
 const char* TAG = "AUDIO_MANAGER";
@@ -81,6 +84,18 @@ constexpr uint16_t TONE_MEDITATION   = 22;  // /mp3/0022.mp3
 constexpr uint16_t TONE_CUSTOM       = 23;  // /mp3/0023.mp3
 constexpr uint16_t TONE_PLACE_BOTTLE = 24;  // /mp3/0024.mp3
 constexpr uint16_t TONE_LOW_WATER    = 30;  // /mp3/0030.mp3
+/*
+ * FR-AUD-08: one short bell whenever the screen asks the user to act (a reminder, the
+ * bottle-away prompt, a Sadhana or Pomodoro ready or paused screen), so the cue is heard.
+ * For now it reuses a sound already on every SD card: /mp3/0028.mp3 (the "setup complete"
+ * tone, heard only at the end of bottle setup), cut to CUE_BELL_MAX_MS so it stays short.
+ * A real bell can replace it later by changing the number. CUE_BELL_ENABLED false: off.
+ */
+constexpr uint16_t TONE_CUE_BELL = 28;   // /mp3/0028.mp3, same file as TONE_CAL_SUCCESS
+constexpr bool CUE_BELL_ENABLED = true;
+constexpr int64_t CUE_BELL_MAX_MS = 1500;
+/* A bell played on its own is stopped at this time (ms, 0 = none) if it is still playing. */
+int64_t cue_bell_stop_ms = 0;
 constexpr uint16_t TONE_CAL_REMOVE_BOTTLE = 25; // /mp3/0025.mp3
 constexpr uint16_t TONE_CAL_EMPTY_BOTTLE  = 26; // /mp3/0026.mp3
 constexpr uint16_t TONE_CAL_FULL_BOTTLE   = 27; // /mp3/0027.mp3
@@ -159,6 +174,10 @@ struct VoicePrompt
     uint8_t folder = 0;
     uint16_t track = 0;
     uint16_t user_track = 0;   // a user sound (/mp3/1000..9999); track is then the built-in fallback
+    // The cue bell before a reminder: once it has played, the reminder's own sound follows.
+    bool then_reminder = false;
+    ReminderType then_type = ReminderType::HYDRATION;
+    uint16_t then_sound = 0;
     int64_t command_ms = 0;
 };
 
@@ -416,6 +435,18 @@ bool update_voice_prompt()
     const int64_t current_ms = now_ms();
     const int64_t elapsed = current_ms - prompt.command_ms;
 
+    /* The cue bell before a reminder: after CUE_BELL_MAX_MS (or at once if it ended) the reminder's own
+     * sound replaces it. A bell file that never started also ends here, so the reminder still plays. */
+    if (prompt.then_reminder && elapsed >= CUE_BELL_MAX_MS)
+    {
+        const bool restart_after = prompt.restart_background;
+        const ReminderType then_type = prompt.then_type;
+        const uint16_t then_sound = prompt.then_sound;
+        prompt = {};
+        play_reminder_sound_now(then_type, then_sound, restart_after);
+        return true;
+    }
+
     /* Prompts are a few seconds long; never let a stuck BUSY line hold the player. */
     const int64_t PROMPT_MAX_MS = tune_u(TuneId::AUDIO_PROMPT_MAX_MS);  /* Macros tab (frost_tune) */
     const bool timed_out = elapsed >= PROMPT_MAX_MS;
@@ -492,7 +523,17 @@ bool update_voice_prompt()
     }
 
     const bool restart = prompt.restart_background;
+    const bool then_reminder = prompt.then_reminder;
+    const ReminderType then_type = prompt.then_type;
+    const uint16_t then_sound = prompt.then_sound;
     prompt = {};
+
+    if (then_reminder)
+    {
+        // The bell played: now the reminder's own voice prompt or tone, which restarts any music after it.
+        play_reminder_sound_now(then_type, then_sound, restart);
+        return true;
+    }
 
     if (restart && background_mode != AudioBackgroundMode::NONE)
     {
@@ -1059,6 +1100,16 @@ uint8_t audio_manager_get_effective_volume()
 
 void audio_manager_update(time_t now)
 {
+    /* FR-AUD-08: a bell played on its own stops after CUE_BELL_MAX_MS, unless something else took over. */
+    if (cue_bell_stop_ms != 0 && now_ms() >= cue_bell_stop_ms)
+    {
+        cue_bell_stop_ms = 0;
+        if (!prompt.active && background_mode == AudioBackgroundMode::NONE && dfplayer_is_playing())
+        {
+            dfplayer_stop();
+        }
+    }
+
     /* FR-AUD-03: switch between day and night volume at the window edges. */
     night_now = aura_ui_is_night(now);
     {
@@ -1356,6 +1407,7 @@ void audio_manager_play_chakra_mantra(int chakra)
 {
     static constexpr uint16_t TRACKS[7] = {81, 82, 83, 84, 85, 86, 87};   // LAM VAM RAM YAM HAM OM(Ajna) OM(Sahasrara)
     if (chakra < 0 || chakra > 6 || !dfplayer_card_available()) return;
+    cue_bell_stop_ms = 0;   // the mantra replaces a bell; never cut it
     if (prompt.active) return;   // a voice prompt owns the player
     dfplayer_play_track(TRACKS[chakra]);   // a missing file just stays silent (DFPlayer error frame)
 }
@@ -1364,6 +1416,7 @@ void audio_manager_play_sadhana_mantra(uint16_t track)
 {
     if (track == 0 || !dfplayer_card_available()) return;
     if (prompt.active) return;   // a voice prompt owns the player
+    cue_bell_stop_ms = 0;   // the mantra replaces a bell; never cut it
     dfplayer_play_track(track);   // a missing file just stays silent (DFPlayer error frame)
 }
 
@@ -1373,14 +1426,57 @@ void audio_manager_stop_sadhana_mantra()
     dfplayer_stop();
 }
 
-void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound)
+static void play_reminder_sound_now(ReminderType type, uint16_t sound, bool restart_background)
 {
     if (sound >= 1000 && sound <= 9999)
     {
         start_user_prompt(sound, reminder_track(type));
+    }
+    else
+    {
+        audio_manager_play_reminder(type);
+    }
+    if (restart_background && prompt.active) prompt.restart_background = true;
+}
+
+void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound)
+{
+    if (CUE_BELL_ENABLED && dfplayer_card_available())
+    {
+        // FR-AUD-08: the bell first; the reminder's own sound follows once the bell has played,
+        // or after CUE_BELL_MAX_MS (update_voice_prompt), so the bell stays short.
+        const bool interrupts_music =
+            background_mode != AudioBackgroundMode::NONE || (prompt.active && prompt.restart_background);
+        ESP_LOGI(TAG, "Cue bell /mp3/%04u.mp3, then the reminder sound", static_cast<unsigned>(TONE_CUE_BELL));
+        prompt = {};
+        prompt.active = true;
+        prompt.restart_background = interrupts_music;
+        prompt.user_track = TONE_CUE_BELL;
+        prompt.track = reminder_track(type);
+        prompt.then_reminder = true;
+        prompt.then_type = type;
+        prompt.then_sound = sound;
+        prompt.command_ms = now_ms();
+        if (dfplayer_play_track(TONE_CUE_BELL) != ESP_OK) prompt.command_ms -= 1500;
         return;
     }
-    audio_manager_play_reminder(type);
+    play_reminder_sound_now(type, sound, false);
+}
+
+void audio_manager_play_cue_bell(const char* why)
+{
+    // FR-AUD-08: one bell for a screen that asks the user to act. It never cuts a voice prompt
+    // or a reminder sound, and over background music it plays as an advert (the music resumes).
+    if (!CUE_BELL_ENABLED || !dfplayer_card_available()) return;
+    if (prompt.active)
+    {
+        ESP_LOGI(TAG, "Cue bell skipped (%s): a voice prompt is playing", why ? why : "");
+        return;
+    }
+    ESP_LOGI(TAG, "Cue bell (%s)", why ? why : "");
+    play_announcement(TONE_CUE_BELL, true);
+    // On its own (no music under it) the bell is cut short by audio_manager_update.
+    cue_bell_stop_ms = background_mode == AudioBackgroundMode::NONE ? now_ms() + CUE_BELL_MAX_MS : 0;
 }
 
 void audio_manager_set_dock_state(bool docked)

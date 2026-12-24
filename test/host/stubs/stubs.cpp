@@ -157,6 +157,7 @@ void audio_manager_set_config(const AudioManagerConfig& config)
 }
 const AudioManagerConfig& audio_manager_get_config() { return g_audio_config; }
 void audio_manager_start_pomodoro() { ++fake::counters.audio_resume; }
+void audio_manager_play_cue_bell(const char*) { ++fake::counters.cue_bell; }
 void audio_manager_start_pomodoro_focus() { ++fake::counters.audio_focus; }
 void audio_manager_start_pomodoro_break() { ++fake::counters.audio_break; }
 void audio_manager_stop_pomodoro() { ++fake::counters.audio_stop; }

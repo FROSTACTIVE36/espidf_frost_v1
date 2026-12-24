@@ -1,6 +1,7 @@
 #include "bottle_away.hpp"
 
 #include "action_log.hpp"
+#include "audio_manager.hpp"
 #include "esp_log.h"
 
 namespace
@@ -59,6 +60,7 @@ void bottle_away_update(uint64_t now_ms, bool docked, bool screen_free)
         ESP_LOGI(TAG, "prompt %u after %u s away", static_cast<unsigned>(prompts),
                  static_cast<unsigned>((now_ms - away_since_ms) / 1000ULL));
         action_log_show_bottle(BOTTLE_AWAY_TEXT, static_cast<uint32_t>(remaining_ms));
+        audio_manager_play_cue_bell("bottle away");   // FR-AUD-08: heard, not only seen
         return;
     }
 

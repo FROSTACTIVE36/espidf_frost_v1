@@ -194,6 +194,8 @@ bool sadhana_lifted = false;         // ready screen: the bottle has been off th
 bool sadhana_paused = false;
 bool sadhana_drawn_off = false;      // ready screen last drawn with the bottle off
 uint64_t sadhana_pause_started = 0;
+bool sadhana_pause_bell = false;           // FR-AUD-08: rung once a pause has lasted a minute
+constexpr uint64_t SADHANA_PAUSE_BELL_MS = 60000;
 bool dock_known = false;             // aura_ui_set_dock: until known, the bottle counts as docked
 bool dock_on = true;
 AuraOutcome pending_outcome = AuraOutcome::NONE;
@@ -364,6 +366,7 @@ void begin_reminder_screens(Reminder& r)
             sadhana_lifted = dock_known && !dock_on;   // already off: putting it back starts it
             sadhana_drawn_off = !sadhana_lifted;       // forces the first draw
             sadhana_set_live(r.item, SadhanaLive::WAITING);
+            audio_manager_play_cue_bell("Sadhana ready");   // FR-AUD-08
             ESP_LOGI(TAG, "sadhana ready: item %d, day %d, %d missed; waiting for the bottle (%s)", r.item,
                      sadhana_day, sadhana_missed, sadhana_lifted ? "off the dock" : "on the dock");
         }
@@ -689,6 +692,7 @@ void aura_ui_reminder_update()
             {
                 sadhana_paused = true;
                 sadhana_pause_started = n;
+                sadhana_pause_bell = false;
                 rem.last_frame = 0;
                 audio_manager_stop_sadhana_mantra();
                 sadhana_set_live(rem.item, SadhanaLive::PAUSED);
@@ -703,6 +707,11 @@ void aura_ui_reminder_update()
                 sadhana_set_live(rem.item, SadhanaLive::RUNNING);
                 ESP_LOGI(TAG, "sadhana resumed after %u s paused",
                          static_cast<unsigned>((n - sadhana_pause_started) / 1000));
+            }
+            if (sadhana_paused && !sadhana_pause_bell && n - sadhana_pause_started >= SADHANA_PAUSE_BELL_MS)
+            {
+                sadhana_pause_bell = true;
+                audio_manager_play_cue_bell("Sadhana paused");
             }
             if (sadhana_paused && n - sadhana_pause_started >= SADHANA_PAUSE_MAX_MS)
             {

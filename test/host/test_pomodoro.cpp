@@ -287,6 +287,24 @@ static void test_lift_pauses_focus_and_break()
     TEST_ASSERT_FALSE(pomodoro_is_running());
 }
 
+/* FR-AUD-08: one cue bell when the ready screen opens, and one after a minute paused (a quick lift stays quiet). */
+static void test_cue_bell_on_ready_and_long_pause()
+{
+    pomodoro_start_instant(1);
+    TEST_ASSERT_EQUAL_UINT(1, fake::counters.cue_bell);
+    run_minutes(5);
+    TEST_ASSERT_EQUAL_UINT(1, fake::counters.cue_bell);   // no repeat while it waits
+    lift_and_return();
+    dock(false);
+    dock(true);   // quick lift to drink
+    TEST_ASSERT_EQUAL_UINT(1, fake::counters.cue_bell);
+    dock(false);
+    run_minutes(1);
+    TEST_ASSERT_EQUAL_UINT(2, fake::counters.cue_bell);
+    run_minutes(5);
+    TEST_ASSERT_EQUAL_UINT(2, fake::counters.cue_bell);   // once per pause
+}
+
 static void test_paused_over_30_min_cancels()
 {
     pomodoro_start_instant(1);
@@ -319,5 +337,6 @@ int main()
     RUN_TEST(test_no_start_in_30_min_cancels);
     RUN_TEST(test_lift_pauses_focus_and_break);
     RUN_TEST(test_paused_over_30_min_cancels);
+    RUN_TEST(test_cue_bell_on_ready_and_long_pause);
     return UNITY_END();
 }

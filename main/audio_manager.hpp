@@ -110,6 +110,9 @@ void audio_manager_play_chakra_mantra(int chakra);
 void audio_manager_play_sadhana_mantra(uint16_t track);
 /* Sadhana paused (bottle lifted): stop the mantra clip that is playing. */
 void audio_manager_stop_sadhana_mantra();
+/* FR-AUD-08: one soft bell (/mp3/0090.mp3) for a screen that asks the user to act. Skipped while a
+ * voice prompt plays; over background music it plays as an advert. */
+void audio_manager_play_cue_bell(const char* why);
 /* The reminder's user sound (1000..9999, from the config "sound" field), or the built-in tone when 0. */
 void audio_manager_play_reminder_sound(ReminderType type, uint16_t sound);
 
