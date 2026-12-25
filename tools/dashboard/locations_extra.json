@@ -1,0 +1,32 @@
+{
+  "_about": "Fixed rows for Changes & GitHub > Where everything lives. Edit freely; the git rows are read live.",
+  "folders": {
+    "aura_code": "Aura firmware (ESP32-S3). The Console builds and flashes from here.",
+    "aura_aqua_console": "FROST Console (this web app) for Aura and Aqua. Desktop icon starts it from here.",
+    "aqua_code": "Aqua firmware inside the main repo (Aqua_Code branch).",
+    "espidf_frost_v1": "Old main checkout. Archive only: do not start the Console from here.",
+    "frost-aqua-firmware": "Aqua firmware, ESP-IDF (ESP32-C3), its own repo.",
+    "frost-aqua-console": "Aqua console, its own repo.",
+    "frost-aqua-tool": "Aqua tool (frost-active account).",
+    "aqua_reminder_fw": "Old Aqua firmware, PlatformIO/Arduino. No git.",
+    "aqua_idf_import": "Copy used to import Aqua IDF code. No git.",
+    "aqua-console": "Older Aqua console copy. No git.",
+    "frost-console": "Older Console copy. No git.",
+    "bench_backups": "Backups taken before every bench edit (by date).",
+    "anim_bundles": "Animation bundles (frost-anim.json) sent to the board."
+  },
+  "places": [
+    {"what": "Jeevan's laptop", "where": "C:\\Users\\jeeva\\projects", "note": "Aqua board (COM8) and its flashing. Not reachable from this PC: ask Jeevan for git status there."},
+    {"what": "Raju's PC (this PC)", "where": "C:\\RajuChaluva\\FROST\\FROST_Claude_Firmware", "note": "DESKTOP-T12A4PV. Aura board on COM11. Console at http://127.0.0.1:8765 (LAN: http://192.168.100.5:8765)."},
+    {"what": "GitHub: main repo", "where": "https://github.com/FROSTACTIVE36/espidf_frost_v1", "note": "Branches Aura_Code, Aqua_Code, Aura_Aqua_Console (current); Frost_raju, Frost_aqua_console (archives). Push as frost-active."},
+    {"what": "GitHub: Aqua firmware", "where": "https://github.com/FROSTACTIVE36/frost-aqua-firmware", "note": ""},
+    {"what": "GitHub: Aqua console", "where": "https://github.com/FROSTACTIVE36/frost-aqua-console", "note": ""},
+    {"what": "Web app (habits, BLE)", "where": "https://habit.frostactive.com", "note": "Sends the schema 6 frost-config over Bluetooth."}
+  ],
+  "docs": [
+    {"what": "Aqua requirements", "where": "https://claude.ai/artifact/CdhCNXsD2sNYeoJpyTaqd1"},
+    {"what": "Aqua display simulator", "where": "https://claude.ai/artifact/5XnC9LZN6SwQm2yhddFjPT"},
+    {"what": "Aura eyes and reminder flow (old portal; master is now the Console's Animations portal)", "where": "https://claude.ai/artifact/8Ct589N3cKVVBGG2BA6jKC"},
+    {"what": "Scale review", "where": "https://claude.ai/artifact/W94G4ndHvNbA4PqrHDaXkV"}
+  ]
+}

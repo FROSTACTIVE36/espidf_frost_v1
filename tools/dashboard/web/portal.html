@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<!--
+  FROST Aura animation portal, served by the FROST Console at /portal (Automate > Animation portal).
+  Previews the screens the firmware draws today, from the firmware's own files, and puts new designs back
+  into those files. See docs/ANIMATION_PORTAL.md. Data comes from tools/dashboard/portal.py.
+  Reworked 2026-12-18: the older design simulator, editions, schema editor and the Nov traceability snapshot
+  were removed (bench_backups/portal_20261218 has the old page and the audit).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FROST Aura · Animation portal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Outfit:wght@400&family=Syne:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#041828;--navy2:#0a2438;--line:#1a3a52;--mint:#5DCAA5;--sky:#29ABE2;--fg:#e6f2f0;--mute:#8fb0b8;--warn:#F2A65A}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:var(--navy);color:var(--fg);font:15px/1.5 'DM Sans',system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 72px}
+h1{font:700 26px Syne,'DM Sans',sans-serif;margin:0 0 6px}
+h2{font:700 19px Syne,'DM Sans',sans-serif;margin:36px 0 6px;color:var(--mint)}
+p{margin:0 0 10px;color:#cfe3e0}
+.lede,.hint{color:var(--mute)} .hint{font-size:13px}
+code{font:12.5px ui-monospace,Consolas,monospace;color:#cfe8ff;background:#08263b;border-radius:5px;padding:1px 5px}
+button,select,input[type=file]::file-selector-button{font:500 13.5px 'DM Sans',sans-serif;color:var(--fg);background:#0c2e46;border:1px solid var(--line);border-radius:9px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--sky)} button.primary{background:#0f4a3a;border-color:var(--mint)} button:disabled{opacity:.45;cursor:not-allowed}
+.bar{position:sticky;top:0;z-index:20;background:#06243a;border-bottom:1px solid var(--line)}
+.bar .in{max-width:1100px;margin:0 auto;padding:8px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.bar b{font-family:Syne,'DM Sans',sans-serif;color:var(--mint)}
+.bar nav{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto} .bar nav a{color:var(--mute);text-decoration:none;font-size:13.5px;padding:4px 8px;border-radius:7px} .bar nav a:hover{color:var(--fg);background:#0c2e46}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;margin-top:12px}
+.tile{background:var(--navy2);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center;cursor:pointer}
+.tile:hover,.tile.on{border-color:var(--mint)}
+.tile canvas{width:190px;height:190px;border-radius:50%;display:block;margin:4px auto 8px;box-shadow:0 0 0 2px #10304a}
+.tile b{display:block;font-size:14px} .tile .sub{font-size:11.5px;color:var(--mute)}
+.badge{display:inline-block;font-size:10.5px;letter-spacing:.04em;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--mute);margin:2px 2px 0}
+.badge.ok{color:#bff3df;border-color:#2c7a5f} .badge.demo{color:#ffe2b8;border-color:#7a5a2c} .badge.fr{color:#cfe8ff;border-color:#2c5570;cursor:help}
+.panel{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;background:var(--navy2);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:14px}
+@media (max-width:760px){.panel{grid-template-columns:1fr}}
+.panel canvas.big{width:288px;height:288px;border-radius:50%;box-shadow:0 0 0 2px #10304a;display:block;margin:0 auto}
+.kv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 10px;font-size:13.5px;margin:8px 0} .kv span{color:var(--mute)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0} .ctl label{font-size:13px;color:var(--mute);display:flex;gap:6px;align-items:center}
+.ctl input[type=number]{width:58px;font:500 13.5px 'DM Sans';color:var(--fg);background:var(--navy);border:1px solid var(--line);border-radius:7px;padding:4px 6px}
+.ctl input[type=range]{width:120px}
+.msg{font-size:13px;color:var(--mute);min-height:1.2em} .msg.err{color:#ff9d8a} .msg.good{color:#9ff0cf}
+.steps{counter-reset:s;list-style:none;padding:0;margin:10px 0}
+.steps li{counter-increment:s;background:var(--navy2);border:1px solid var(--line);border-radius:12px;padding:10px 12px 10px 44px;margin:8px 0;position:relative}
+.steps li::before{content:counter(s);position:absolute;left:12px;top:10px;width:22px;height:22px;border-radius:50%;background:#0f4a3a;color:#dffaf0;font:700 12px/22px 'DM Sans';text-align:center}
+.steps li.later{opacity:.75;border-style:dashed} .steps li.later::before{background:#3a3a1a}
+table.path{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0} table.path th,table.path td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top} table.path th{color:var(--mute);font-weight:500}
+.live{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="bar"><div class="in">
+  <b>FROST Aura · Animation portal</b>
+  <label class="hint" style="display:flex;gap:6px;align-items:center">Firmware folder <select id="rootSel"></select></label>
+  <span class="hint" id="boardMsg">Board: checking…</span>
+  <nav><a href="#cards">Cards</a><a href="#faces">Faces</a><a href="#chakra" id="navChakra">Chakra</a><a href="#live">Live from board</a><a href="#path">Design → code</a></nav>
+</div></div>
+<main>
+  <h1>Screens as the firmware draws them</h1>
+  <p class="lede">Every preview here is read from the firmware folder chosen above: the card pictures, the face keyframes and the chakra pictures are the files that get built into the board, drawn with the same positions, colours and rules as the firmware code. New designs go back into the same files (see <a href="#path" style="color:var(--sky)">Design → code</a>).</p>
+
+  <h2 id="cards">Reminder cards</h2>
+  <p class="hint">One 240 × 240 picture per reminder (<code>main/assets/cards/</code>), with the firmware drawing the status ring, the title and today's dots on top (<code>aura_draw_card()</code> in <code>main/aura_face.cpp</code>). Sample numbers are the Demo gallery's (<code>demo_mode.cpp</code>). Click a card for its details and to try a new picture.</p>
+  <div class="grid" id="cardGrid"></div>
+  <div class="panel" id="cardPanel" hidden>
+    <div><canvas class="big" id="cardBig" aria-label="Selected card"></canvas><p class="msg" id="cardCand" style="text-align:center"></p></div>
+    <div>
+      <b id="cardName" style="font-size:17px"></b> <span id="cardFr"></span>
+      <div class="kv" id="cardKv"></div>
+      <div class="ctl">
+        <label>Done <input type="number" id="cDone" min="0" max="10"></label>
+        <label>Planned <input type="number" id="cPlan" min="0" max="10"></label>
+        <label>Missed <input type="number" id="cMiss" min="0" max="9"></label>
+        <label id="cWaterL">Water <input type="range" id="cWater" min="0" max="100" step="5"> <b id="cWaterV"></b></label>
+        <label id="cHoursL">Hours since drink <input type="number" id="cHours" min="-1" max="24" step="0.5"></label>
+        <label>Title <input type="text" id="cTitle" style="width:150px;font:500 13.5px 'DM Sans';color:var(--fg);background:var(--navy);border:1px solid var(--line);border-radius:7px;padding:4px 6px" placeholder="(firmware line)"></label>
+      </div>
+      <div class="ctl">
+        <label>Try a new picture (240 × 240 PNG) <input type="file" id="cFile" accept="image/png"></label>
+        <button id="cClear" hidden>Back to the firmware picture</button>
+        <button class="primary" id="cSave" disabled title="Writes the picture into main/assets/cards/ of the chosen firmware folder; the old file is kept in tools/dashboard/out/portal_backups">Save picture to firmware</button>
+      </div>
+      <p class="msg" id="cardMsg"></p>
+    </div>
+  </div>
+
+  <h2 id="faces">Faces</h2>
+  <p class="hint">The expressions in <code>main/assets/aura_live.json</code>, drawn like <code>draw_face_core()</code> / <code>draw_eye()</code> (<code>main/aura_face.cpp</code>) with the caption the UI shows under them (<code>caption_for()</code> in <code>main/aura_ui.cpp</code>). <span class="badge ok">UI</span> = used by the reminder and idle screens, <span class="badge demo">demo</span> = only in the Demo gallery. <span id="facesSrc"></span></p>
+  <div class="grid" id="faceGrid"></div>
+
+  <section id="chakraSec">
+  <h2 id="chakra">Chakra screens <span class="hint" style="font-family:'DM Sans'">Frost_Spiritual</span></h2>
+  <p class="hint">The 7 pictures from <code>main/images/chakra_*.h</code> with the name, progress dots, mantra and breathing ring that <code>display_show_chakra()</code> draws, and the 30 s rest screen (<code>display_show_chakra_rest()</code>, <code>main/display.cpp</code>). Temporary habit; no requirement ID yet.</p>
+  <div class="grid" id="chakraGrid"></div>
+  </section>
+
+  <h2 id="live">Live from the board</h2>
+  <p class="hint">Anything else (home screen, clock, reminder pill, Good morning, calibration) is shown here straight from the board's display, as the firmware draws it. Attach the serial monitor on the Console's Board tab first.</p>
+  <div class="live">
+    <canvas id="mirror" width="240" height="240" style="width:288px;height:288px;border-radius:50%;box-shadow:0 0 0 2px #10304a;background:#000"></canvas>
+    <div><div class="ctl"><button id="mirOn" class="primary">Show the board's screen</button><button id="mirOff">Stop</button></div><p class="msg" id="mirMsg"></p></div>
+  </div>
+
+  <h2 id="path">Design → code</h2>
+  <p class="hint">Where each kind of design lives in the firmware and how it gets there. Everything goes into the firmware folder chosen at the top; it reaches the board at the next build and flash, and is committed from the Console's Changes &amp; GitHub tab.</p>
+  <table class="path">
+    <thead><tr><th>Design</th><th>File in the firmware</th><th>Drawn by</th><th>How it gets there from this tab</th></tr></thead>
+    <tbody>
+      <tr><td>Reminder card picture</td><td><code>main/assets/cards/card_&lt;name&gt;.png</code><br>240 × 240 PNG, picture only (no text, ring or dots); listed in <code>main/CMakeLists.txt</code> EMBED_FILES</td><td><code>aura_draw_card()</code>, <code>main/aura_face.cpp</code></td><td>Cards → pick a card → Try a new picture → Save picture to firmware</td></tr>
+      <tr><td>Card title</td><td><code>CARDS[]</code> in <code>main/aura_face.cpp</code> (or the medicine / custom label from the app)</td><td><code>aura_draw_card()</code></td><td>Code change</td></tr>
+      <tr><td>Face (expression)</td><td><code>main/assets/aura_live.json</code> (pose + keyframe tracks; EMBED_TXTFILES). Fallback built-ins: <code>POSES</code> in <code>main/aura_face.cpp</code></td><td><code>draw_face_core()</code>, picked by <code>face()</code> in <code>main/aura_ui.cpp</code></td><td>Load a frost-anim.json below → preview → Save faces to firmware (or Send to board to test without flashing)</td></tr>
+      <tr><td>Face caption</td><td><code>caption_for()</code> in <code>main/aura_ui.cpp</code></td><td><code>draw_face_caption()</code>, <code>main/display.cpp</code></td><td>Code change</td></tr>
+      <tr><td>Full-screen picture (chakra, home background, logo)</td><td><code>main/images/&lt;name&gt;.h</code> (RGB565 240 × 240), packed by <code>tools/compress_display_assets.py</code> into <code>main/images/display_assets_z.h</code></td><td><code>push_asset()</code>, <code>main/display.cpp</code></td><td>Make the .h, run <code>python tools/compress_display_assets.py</code>, build</td></tr>
+    </tbody>
+  </table>
+  <ol class="steps">
+    <li><b>Load faces from a file.</b> <input type="file" id="animFile" accept=".json,application/json"> <span class="hint">A frost-anim.json (schema <code>frost.aura.anim</code>). The Faces grid then previews the file instead of the firmware's.</span>
+      <div class="ctl"><button class="primary" id="animSave" disabled>Save faces to firmware (aura_live.json)</button><button id="animSend" disabled>Send to board (test, no flash)</button><button id="animBack" disabled>Back to the firmware's faces</button></div><p class="msg" id="animMsg"></p></li>
+    <li><b>Cards:</b> pick a card above and save a new picture. The old file is kept in <code>tools/dashboard/out/portal_backups</code>.</li>
+    <li class="later"><b>Generate picture</b> <span class="badge">coming later</span><br><span class="hint">Make a card or full-screen picture here from a short description, preview it on the round screen with the firmware's overlays, then save it through the same steps as a picked PNG (cards) or as a <code>main/images/*.h</code> picture.</span><div class="ctl"><button disabled>Generate picture…</button></div></li>
+    <li><b>Build, flash and commit</b> from the Console (Build &amp; flash, Changes &amp; GitHub).</li>
+  </ol>
+</main>
+
+<script>
+(function(){
+'use strict';
+const $ = id => document.getElementById(id);
+const TOKEN = (window.FROST_CONSOLE || {}).token || '';
+async function act(name, body){
+  const r = await fetch('/api/act/' + name, {method:'POST', headers:{'Content-Type':'application/json','X-Frost-Token':TOKEN}, body:JSON.stringify(body || {})});
+  const j = await r.json().catch(() => ({ok:false, output:'No answer'}));
+  if (!r.ok || j.ok === false) throw new Error(j.output || j.error || ('HTTP ' + r.status));
+  return j;
+}
+function say(el, text, kind){ el.textContent = text; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+
+/* ---------------- colours and helpers (main/aura_face.cpp) ---------------- */
+const hexRgb = h => { const n = parseInt(String(h).replace('#',''), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const NAVY = hexRgb('041828'), WHITE = [255,255,255], TEXT_MAIN = hexRgb('EAF7F3');
+const mix = (a, b, t) => { t = Math.max(0, Math.min(1, t)); return [0,1,2].map(i => Math.round(a[i] + (b[i] - a[i])*t)); };
+const css = c => 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
+const overBg = (c, a) => css(mix(NAVY, c, a));
+function setup(cv, size){
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  cv.width = Math.round(size*dpr); cv.height = Math.round(size*dpr);
+  const ctx = cv.getContext('2d'); ctx.setTransform(size*dpr/240, 0, 0, size*dpr/240, 0, 0); return ctx;
+}
+function clipRound(ctx){ ctx.beginPath(); ctx.arc(120, 120, 120, 0, Math.PI*2); ctx.clip(); }
+function ring(ctx, r, w, col){ ctx.beginPath(); ctx.arc(120, 120, r, 0, Math.PI*2); ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke(); }
+function dot(ctx, x, y, r, col){ ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.fillStyle = col; ctx.fill(); }
+// FreeSansBold 12pt / 9pt and DejaVu 12 on the board; Arial bold is the closest browser font.
+const SANS = '"Arial","Helvetica",sans-serif';
+function fitText(ctx, s, x, y, maxW, sizes, col){
+  for (let i = 0; i < sizes.length; i++){ ctx.font = '700 ' + sizes[i] + 'px ' + SANS; if (ctx.measureText(s).width <= maxW || i === sizes.length - 1) break; }
+  ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(s, x, y);
+}
+
+/* ---------------- reminder cards: aura_draw_card() ---------------- */
+// AuraCard order, CARDS[] (name, colour, line) and the Demo gallery's sample numbers (demo_mode.cpp).
+const CARDS = [
+  {key:'hydration', name:'Hydration', col:'29ABE2', msg:'Sip time', file:'card_hydration_50.png', done:3, plan:8, ill:'ill_hydration'},
+  {key:'medication', name:'Medication', col:'F2A65A', msg:'Medicine time', file:'card_medication.png', done:1, plan:2, ill:'ill_medication'},
+  {key:'eye', name:'Eye break', col:'5DCAA5', msg:'Look away', file:'card_eye.png', done:2, plan:6, ill:'ill_eye'},
+  {key:'stretch', name:'Stretch', col:'5DCAA5', msg:'Stretch break', file:'card_stretch.png', done:1, plan:4, ill:'ill_stretch'},
+  {key:'walk', name:'Walk', col:'5DCAA5', msg:'Quick walk?', file:'card_walk.png', done:1, plan:3, ill:'ill_walk'},
+  {key:'meditation', name:'Meditation', col:'B49CF2', msg:'Breathe', file:'card_meditation.png', done:0, plan:2, ill:'ill_meditation'},
+  {key:'bottle', name:'Bottle clean', col:'29ABE2', msg:'Rinse bottle', file:'card_bottle.png', done:0, plan:1, ill:'ill_bottle'},
+  {key:'healing', name:'Healing', col:'B49CF2', msg:'Self-care time', file:'card_healing.png', done:1, plan:2, ill:'ill_healing'},
+  {key:'pomodoro', name:'Pomodoro', col:'F2CF6B', msg:'Focus block?', file:'card_pomodoro.png', done:2, plan:4, ill:'ill_pomodoro'},
+  {key:'custom', name:'Custom', col:'5DCAA5', msg:'Time for you', file:'card_custom.png', done:1, plan:3, ill:'ill_custom'},
+];
+CARDS.forEach(c => { c.st = {done:c.done, plan:c.plan, missed:0, water:50, hours:c.key === 'hydration' ? 0.5 : -1, title:''}; });
+const CARD_FR = ['FR-UI-04', 'FR-UI-05', 'FR-REM-03'];
+const RING = {warnMiss:1, badMiss:2, warnH:2, badH:5};   // frost_tune.cpp dsp.ring_* defaults
+const imgCache = {};
+function loadImg(url){
+  // The Console's server answers one request at a time, so a burst of loads can be refused: retry a few times.
+  const once = () => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Could not load ' + url)); i.src = url + (url.includes('?') ? '&' : '?') + 'r=' + Math.random(); });
+  if (!imgCache[url]) imgCache[url] = (async () => { for (let k = 0; ; k++){ try { return await once(); } catch (e){ if (k >= 3){ delete imgCache[url]; throw e; } await new Promise(r => setTimeout(r, 300*(k + 1))); } } })();
+  return imgCache[url];
+}
+function cardFile(c){
+  if (c.key !== 'hydration') return c.file;
+  const step = Math.min(4, Math.max(0, Math.floor((c.st.water + 12.5)/25)));
+  return 'card_hydration_' + [0,25,50,75,100][step] + '.png';
+}
+function drawCardOn(ctx, c, art){
+  const st = c.st, plan = st.plan, done = Math.min(st.done, plan), col = hexRgb(c.col);
+  ctx.save(); clipRound(ctx);
+  ctx.fillStyle = css(NAVY); ctx.fillRect(0, 0, 240, 240);
+  if (art) ctx.drawImage(art, 0, 0, 240, 240);
+  ring(ctx, 113, 3, overBg(WHITE, 0.08));
+  const water = c.key === 'hydration' && st.hours >= 0, h = water ? st.hours : 0;
+  let sc = null;
+  if (st.missed >= RING.badMiss || (water && h >= RING.badH)) sc = '#E5484D';
+  else if (st.missed >= RING.warnMiss || (water && h >= RING.warnH)) sc = '#F2A65A';
+  else if (done > 0 || water) sc = '#5DCAA5';
+  if (sc) ring(ctx, 113, 3, sc);
+  fitText(ctx, st.title || c.msg, 120, plan >= 1 ? 203 : 213, 160, [23, 17, 13], css(TEXT_MAIN));
+  if (plan >= 1){
+    const n = Math.min(10, plan), R = 104, CY = 224 - R, STEP = 12.5/R;
+    for (let i = 0; i < n; i++){ const a = Math.PI/2 + ((n - 1)/2 - i)*STEP; dot(ctx, 120 + R*Math.cos(a), CY + R*Math.sin(a), 3.8, i < done ? css(col) : overBg(WHITE, 0.16)); }
+  }
+  ctx.restore();
+}
+
+/* ---------------- faces: aura_live_eval() + draw_face_core() / draw_eye() ---------------- */
+const EASE = {lin:u => u, in:u => u*u*u, out:u => 1 - Math.pow(1 - u, 3), io:u => u < .5 ? 4*u*u*u : 1 - 4*Math.pow(1 - u, 3), back:u => { const c = 1.70158, v = u - 1; return 1 + (c + 1)*v*v*v + c*v*v; }};
+function evalKeys(k, t){
+  if (t <= k[0][0]) return k[0][1];
+  for (let i = 1; i < k.length; i++) if (t <= k[i][0]){ const u = (t - k[i-1][0])/(k[i][0] - k[i-1][0]); return k[i-1][1] + (k[i][1] - k[i-1][1])*(EASE[k[i][2]] || EASE.io)(u); }
+  return k[k.length - 1][1];
+}
+function liveEval(e, tms){
+  const o = {open:0,tilt:0,low:0,pupil:0,gx:0,gy:0,rot:0,dx:0,dy:0,sparkle:0,drip:0,sx:1,sy:1,blink:1};
+  const dur = e.dur || 1000, show = Math.max(1, Math.round((e.seconds || dur/1000)*1000));
+  const t = e.loop ? ((tms*dur/show) % dur) : Math.min(tms, dur);
+  for (const k in (e.tracks || {})) if (k in o && e.tracks[k].length) o[k] = evalKeys(e.tracks[k], t);
+  return o;
+}
+function arcStroke(ctx, cx, cy, r, w, a0, a1, col){ ctx.beginPath(); ctx.arc(cx, cy, r, a0*Math.PI/180, a1*Math.PI/180); ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.strokeStyle = col; ctx.stroke(); }
+function rrect(ctx, x, y, w, h, r){ r = Math.min(r, w/2, h/2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function star(ctx, x, y, r, col, k){ ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r*k, y - r*k); ctx.lineTo(x + r, y); ctx.lineTo(x + r*k, y + r*k); ctx.lineTo(x, y + r); ctx.lineTo(x - r*k, y + r*k); ctx.lineTo(x - r, y); ctx.lineTo(x - r*k, y - r*k); ctx.closePath(); ctx.fill(); }
+function drawEye(ctx, ex, ey, s, side, openMul, t){
+  const col = css(s.col), w = s.w, h = s.h, bg = css(NAVY);
+  if (s.shape === 'arc'){ arcStroke(ctx, ex, ey + h*0.2, w*0.36, 11, 201.6, 338.4, col); return; }
+  if (s.shape === 'closed' || (s.shape === 'wink' && side === -1)){ arcStroke(ctx, ex, ey - h*0.06, w*0.34, 6, 21.6, 158.4, col); return; }
+  const open = Math.max(0, Math.min(1, s.open*openMul));
+  if (open < 0.07){ ctx.beginPath(); ctx.moveTo(ex - w*0.42, ey + h*0.12); ctx.lineTo(ex + w*0.42, ey + h*0.12); ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.strokeStyle = col; ctx.stroke(); return; }
+  const left = ex - w/2, top = ey - h/2;
+  rrect(ctx, left, top, w, h, Math.min(w, h)*0.42); ctx.fillStyle = col; ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.rect(left, top, w, h); ctx.clip();
+  const px = ex + s.gx*w*0.22, py = ey + s.gy*h*0.22, pr = 12*s.pupil, pc = mix(s.col, NAVY, 0.88);
+  dot(ctx, px, py, pr, css(pc)); dot(ctx, px - pr*0.35, py - pr*0.4, Math.max(2, pr*0.3), css(mix(pc, WHITE, 0.92)));
+  ctx.restore();
+  const slope = Math.tan((s.tilt*side + s.rot)*Math.PI/180);
+  const lidY = top + (1 - open)*h + Math.abs(slope)*w*0.3 - 2, xl = ex - w/2 - 3, xr = ex + w/2 + 3;
+  ctx.beginPath(); ctx.moveTo(xl, top - 14); ctx.lineTo(xr, top - 14); ctx.lineTo(xr, lidY + slope*(xr - ex)); ctx.lineTo(xl, lidY + slope*(xl - ex)); ctx.closePath(); ctx.fillStyle = bg; ctx.fill();
+  if (s.low > 0.01){
+    ctx.save(); ctx.beginPath(); ctx.rect(xl, top - 10, xr - xl, h*2 + 20); ctx.clip();
+    ctx.beginPath(); ctx.ellipse(ex, ey + h/2 + h*0.62 - s.low*h*0.75, w*0.95, h*0.62, 0, 0, Math.PI*2); ctx.fillStyle = bg; ctx.fill(); ctx.restore();
+  }
+  if (s.drip > 0.02) for (let i = 0; i < 2; i++){ const f = (t*0.55 + i*0.5 + (side > 0 ? 0.25 : 0)) % 1; dot(ctx, ex + side*w*0.18 - side*i*8, ey + h/2 + 4 + f*26, 3.4*(1 - f*0.5), overBg(s.col, s.drip*(1 - f))); }
+  if (s.sparkle > 0.02){ const k = 0.6 + 0.4*Math.sin(t*5 + side); star(ctx, ex + w*0.46*side, ey - h*0.56, 8*k, overBg(WHITE, s.sparkle*k), 0.25); }
+}
+function drawFaceOn(ctx, e, tms, caption){
+  const p = e.pose || {}, o = liveEval(e, tms), t = tms/1000;
+  ctx.save(); clipRound(ctx); ctx.fillStyle = css(NAVY); ctx.fillRect(0, 0, 240, 240);
+  const base = Object.assign({open:.86,w:58,h:70,tilt:0,low:0,pupil:1,gx:0,gy:0,rot:0,drip:0,sparkle:0,zz:0,dim:1,col:'#5DCAA5',shape:'eye'}, p);
+  const s = {w:base.w*o.sx, h:base.h*o.sy, open:base.open + o.open, tilt:base.tilt + o.tilt, rot:base.rot + o.rot, low:base.low + o.low, pupil:base.pupil + o.pupil,
+             gx:base.gx + o.gx, gy:base.gy + o.gy, drip:base.drip + o.drip, sparkle:base.sparkle + o.sparkle, col:mix(NAVY, hexRgb(base.col), base.dim), shape:base.shape};
+  const fx = 120 + o.dx, fy = 106 + o.dy, rr = s.rot*Math.PI/180;
+  for (const side of [-1, 1]){ const lx = side*44*o.sx; drawEye(ctx, fx + lx*Math.cos(rr), fy + lx*Math.sin(rr), s, side, o.blink, t); }
+  if (base.zz > 0.02) for (let i = 0; i < 3; i++){ const f = (t*0.35 + i/3) % 1; ctx.font = '700 ' + (17*(10 + f*9)/13).toFixed(1) + 'px ' + SANS; ctx.textAlign = 'center'; ctx.fillStyle = overBg(s.col, base.zz*(1 - f)*0.9); ctx.fillText('z', 150 + f*34, 76 - f*34); }
+  if (caption && tms >= 600){ ctx.font = '700 17px ' + SANS; const w = ctx.measureText(caption).width; if (w > 160) ctx.font = '700 ' + (17*160/w).toFixed(1) + 'px ' + SANS; ctx.textAlign = 'center'; ctx.fillStyle = '#EAF5FC'; ctx.fillText(caption, 120, 206); }
+  ctx.restore();
+}
+// aura_ui.cpp: caption_for() and the faces the UI asks for with face("...").
+const CAPTIONS = {settled:'On track!', slushy:'Sip time?', sleepy:'Winding down', asleep:'Resting...', pa_rest:'Breathe easy', wake:'Good morning!', curious:'Weighing...', refrosted:'Fresh refill!', alert:'Habit time!', nudge:'Still waiting...', gulp:'Sip logged!', pa_welldone:'Medicine taken', joy:'Habit done!', wink:'Snoozed', droop:'Missed one'};
+const UI_FACES = ['alert','asleep','curious','droop','focus','gulp','joy','nudge','pa_checkin','pa_rest','pa_welldone','refrosted','settled','sleepy','slushy','wake','wink'];
+const FACE_FR = ['FR-DSP-03', 'FR-UI-01', 'FR-UI-09'];
+
+/* ---------------- chakra screens: display_show_chakra() / display_show_chakra_rest() ---------------- */
+const CHAKRAS = [['muladhara','MULADHARA','LAM'],['svadhisthana','SVADHISTHANA','VAM'],['manipura','MANIPURA','RAM'],['anahata','ANAHATA','YAM'],['vishuddha','VISHUDDHA','HAM'],['ajna','AJNA','OM'],['sahasrara','SAHASRARA','OM']];
+const chakraImg = {};
+async function chakraBitmap(root, name){
+  const key = root + '/' + name;
+  if (!chakraImg[key]) chakraImg[key] = (async () => {
+    let r = null;
+    for (let k = 0; k < 4; k++){ try { r = await fetch('/api/portal/rgb565?root=' + root + '&name=chakra_' + name); if (r.ok) break; } catch (e){ r = null; } await new Promise(ok => setTimeout(ok, 300*(k + 1))); }
+    if (!r || !r.ok){ delete chakraImg[key]; throw new Error('chakra_' + name + ' did not load'); }
+    const buf = new Uint16Array(await r.arrayBuffer()), id = new ImageData(240, 240);
+    for (let i = 0; i < buf.length; i++){ const v = buf[i]; id.data[i*4] = (v >> 11)*255/31; id.data[i*4+1] = (v >> 5 & 63)*255/63; id.data[i*4+2] = (v & 31)*255/31; id.data[i*4+3] = 255; }
+    return createImageBitmap(id);
+  })();
+  return chakraImg[key];
+}
+function spaced(ctx, s, cx, y, col, maxW){
+  let sp = 2; const w0 = ctx.measureText(s).width;
+  while (sp > 0 && w0 + sp*(s.length - 1) > maxW) sp--;
+  let x = cx - (w0 + sp*(s.length - 1))/2; ctx.fillStyle = col; ctx.textAlign = 'left';
+  for (const ch of s){ ctx.fillText(ch, x, y); x += ctx.measureText(ch).width + sp; }
+}
+function chakraArc(ctx, r, w, sweep, col){ if (sweep <= 0.5) return; ctx.beginPath(); ctx.arc(120, 120, r, -Math.PI/2, -Math.PI/2 + Math.min(360, sweep)*Math.PI/180); ctx.lineWidth = w; ctx.lineCap = 'butt'; ctx.strokeStyle = col; ctx.stroke(); }
+function drawChakraOn(ctx, k, bmp, breath, inhale, p){
+  const total = k === 6 ? 21 : 7, R = 114, DR = 103;
+  ctx.save(); clipRound(ctx); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 240, 240); if (bmp) ctx.drawImage(bmp, 0, 0);
+  ring(ctx, R, 3, '#1E3E54');
+  const sweep = inhale ? 360*p : 360*(1 - p); chakraArc(ctx, R, 5, sweep, inhale ? '#5DCAA5' : '#29ABE2');
+  const a = Math.PI*(-0.5 + sweep/180); dot(ctx, 120 + R*Math.cos(a), 120 + R*Math.sin(a), 4, '#fff');
+  const per = Math.max(1, Math.floor(total/7)), done = Math.floor(breath/per), STEP = 8.5/DR;
+  for (let j = 0; j < 7; j++){ const d = -Math.PI/2 + (j - 3)*STEP; dot(ctx, 120 + DR*Math.cos(d), 120 + DR*Math.sin(d), 2, j < done ? '#5DCAA5' : j === done ? '#fff' : '#1E3E54'); }
+  ctx.textBaseline = 'alphabetic'; ctx.font = '700 15px "DM Sans",sans-serif'; spaced(ctx, CHAKRAS[k][1], 120, 42, '#5DCAA5', 128);
+  const m = CHAKRAS[k][2], cnt = '\u00d7' + total; ctx.font = '700 15px "DM Sans",sans-serif'; const wc = ctx.measureText(cnt).width;
+  ctx.font = '700 18px "DM Sans",sans-serif'; const wm = ctx.measureText(m).width, x = 120 - (wm + 4 + wc)/2;
+  ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.fillText(m, x, 216); ctx.font = '700 15px "DM Sans",sans-serif'; ctx.fillStyle = '#5DCAA5'; ctx.fillText(cnt, x + wm + 4, 216);
+  ctx.restore();
+}
+function drawRestOn(ctx, next, leftMs){
+  ctx.save(); clipRound(ctx); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 240, 240); dot(ctx, 120, 120, 120, '#07192A');
+  ring(ctx, 114, 3, '#1E3E54'); chakraArc(ctx, 114, 4, 360*leftMs/30000, '#8FB0B8');
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = '700 30px "DM Sans",sans-serif'; ctx.fillText('Rest', 120, 78);
+  const s = Math.ceil(leftMs/1000); ctx.font = '400 64px Outfit,"DM Sans",sans-serif'; ctx.fillText(Math.floor(s/60) + ':' + String(s % 60).padStart(2, '0'), 120, 150);
+  ctx.font = '700 15px "DM Sans",sans-serif'; spaced(ctx, 'NEXT', 120, 180, '#8FB0B8', 128); spaced(ctx, CHAKRAS[next][1], 120, 198, '#5DCAA5', 150);
+  ctx.restore();
+}
+
+/* ---------------- page state ---------------- */
+let INFO = null, ROOT = new URLSearchParams(location.search).get('root') || 'aura', FACES = [], FACE_SRC = 'firmware', SEL = null, CAND = null;
+function rootInfo(){ return (INFO && INFO.roots[ROOT]) || {cards:[], chakra:[], live:null}; }
+function frBadges(ids){ return ids.map(id => { const f = (INFO && INFO.features[id]) || {}; return '<span class="badge fr" title="' + (f.name || '').replace(/"/g, '&quot;') + (f.status ? ' (' + f.status + ')' : '') + '">' + id + '</span>'; }).join(''); }
+
+const tiles = [];   // {draw(ts)} redrawn each frame
+function buildCards(){
+  const g = $('cardGrid'); g.innerHTML = ''; const have = rootInfo().cards;
+  CARDS.forEach(c => {
+    const t = document.createElement('div'); t.className = 'tile'; t.tabIndex = 0;
+    const cv = document.createElement('canvas'); const ctx = setup(cv, 190);
+    t.append(cv); t.insertAdjacentHTML('beforeend', '<b>' + c.name + '</b><div class="sub">' + cardFile(c) + (have.includes(c.file) ? '' : ' · <span style="color:var(--warn)">missing</span>') + '</div>');
+    const paint = () => loadImg('/api/portal/card?root=' + ROOT + '&name=' + cardFile(c)).then(i => drawCardOn(ctx, c, i), () => drawCardOn(ctx, c, null));
+    c.paint = paint; paint();
+    t.onclick = t.onkeydown = ev => { if (ev.type === 'keydown' && ev.key !== 'Enter') return; selectCard(c, t); };
+    g.append(t);
+  });
+}
+function selectCard(c, tile){
+  SEL = c; CAND = null; document.querySelectorAll('#cardGrid .tile').forEach(x => x.classList.toggle('on', x === tile));
+  $('cardPanel').hidden = false; $('cardName').textContent = c.name; $('cardFr').innerHTML = frBadges(CARD_FR);
+  const r = rootInfo();
+  $('cardKv').innerHTML = '<span>Picture</span><div><code>main/assets/cards/' + (c.key === 'hydration' ? 'card_hydration_{0,25,50,75,100}.png' : c.file) + '</code> in ' + (r.path || '') + '</div>' +
+    '<span>Drawn by</span><div><code>aura_draw_card()</code> in <code>main/aura_face.cpp</code>; shown by <code>display_show_aura_card()</code> from <code>show_card()</code> (<code>main/aura_ui.cpp</code>)</div>' +
+    '<span>Title</span><div>"' + c.msg + '" from <code>CARDS[]</code> (<code>main/aura_face.cpp</code>), or the medicine / custom label</div>' +
+    '<span>Colour</span><div>#' + c.col + ' (done dots)</div>' +
+    '<span>Fallback</span><div><code>' + c.ill + '()</code> drawing (<code>draw_card_classic()</code>) if the PNG does not decode</div>';
+  $('cDone').value = c.st.done; $('cPlan').value = c.st.plan; $('cMiss').value = c.st.missed; $('cWater').value = c.st.water; $('cHours').value = c.st.hours; $('cTitle').value = c.st.title;
+  $('cWaterL').hidden = $('cHoursL').hidden = c.key !== 'hydration'; $('cFile').value = ''; $('cClear').hidden = true; $('cSave').disabled = true;
+  say($('cardMsg'), ''); paintBig(); $('cardPanel').scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+const bigCtx = setup($('cardBig'), 288);
+function paintBig(){
+  if (!SEL) return; $('cWaterV').textContent = SEL.st.water + ' %';
+  $('cardCand').textContent = CAND ? 'New picture (not saved yet)' : 'Firmware picture: ' + cardFile(SEL);
+  if (CAND) return drawCardOn(bigCtx, SEL, CAND.img);
+  loadImg('/api/portal/card?root=' + ROOT + '&name=' + cardFile(SEL)).then(i => drawCardOn(bigCtx, SEL, i), () => drawCardOn(bigCtx, SEL, null));
+}
+[['cDone','done'],['cPlan','plan'],['cMiss','missed'],['cWater','water'],['cHours','hours']].forEach(([id, k]) => { $(id).oninput = () => { if (!SEL) return; SEL.st[k] = Math.max(-1, Number($(id).value) || 0); if (k === 'water' || k === 'hours') SEL.st[k] = Number($(id).value); paintBig(); SEL.paint(); }; });
+$('cTitle').oninput = () => { if (!SEL) return; SEL.st.title = $('cTitle').value; paintBig(); SEL.paint(); };
+$('cFile').onchange = () => {
+  const f = $('cFile').files[0]; if (!f || !SEL) return;
+  const rd = new FileReader(); rd.onload = () => {
+    const img = new Image(); img.onload = () => {
+      if (img.naturalWidth !== 240 || img.naturalHeight !== 240){ say($('cardMsg'), 'This picture is ' + img.naturalWidth + ' × ' + img.naturalHeight + '. Card pictures must be exactly 240 × 240.', 'err'); return; }
+      CAND = {img, b64:String(rd.result).split(',')[1], file:SEL.key === 'hydration' ? cardFile(SEL) : SEL.file};
+      $('cClear').hidden = false; $('cSave').disabled = false; say($('cardMsg'), 'Preview only. Save writes ' + CAND.file + ' (' + Math.round(f.size/1024) + ' KB) into ' + (rootInfo().path || ROOT) + '.'); paintBig();
+    }; img.src = rd.result;
+  }; rd.readAsDataURL(f);
+};
+$('cClear').onclick = () => { CAND = null; $('cFile').value = ''; $('cClear').hidden = true; $('cSave').disabled = true; say($('cardMsg'), ''); paintBig(); };
+$('cSave').onclick = async () => {
+  if (!CAND || !SEL) return; $('cSave').disabled = true;
+  try { const r = await act('portal_card_save', {root:ROOT, name:CAND.file, png:CAND.b64}); delete imgCache['/api/portal/card?root=' + ROOT + '&name=' + CAND.file]; CAND = null; $('cClear').hidden = true; say($('cardMsg'), r.output, 'good'); paintBig(); SEL.paint(); }
+  catch (e){ say($('cardMsg'), e.message, 'err'); $('cSave').disabled = false; }
+};
+
+function buildFaces(){
+  const g = $('faceGrid'); g.innerHTML = ''; tiles.length = 0;
+  $('facesSrc').innerHTML = FACE_SRC === 'firmware' ? 'Showing <code>' + ROOT + '</code>: ' + FACES.length + ' expressions.' : '<b style="color:var(--warn)">Showing the loaded file, not the firmware.</b>';
+  FACES.forEach(e => {
+    const t = document.createElement('div'); t.className = 'tile';
+    const cv = document.createElement('canvas'); const ctx = setup(cv, 190); t.append(cv);
+    const used = UI_FACES.includes(e.id);
+    t.insertAdjacentHTML('beforeend', '<b>' + (e.label || e.id) + '</b><div class="sub"><code>' + e.id + '</code> · ' + (e.kind || '') + (e.loop ? ' · loop' : '') + ' · ' + ((e.seconds || e.dur/1000) || 0).toFixed(1) + ' s</div>' +
+      '<div><span class="badge ' + (used ? 'ok' : 'demo') + '">' + (used ? 'UI' : 'demo') + '</span>' + (CAPTIONS[e.id] ? '<span class="badge">“' + CAPTIONS[e.id] + '”</span>' : '') + '</div>' +
+      '<div class="ctl" style="justify-content:center;margin:6px 0 0"><button class="mini">Play on board</button></div>');
+    t.querySelector('button').onclick = async ev => { ev.stopPropagation(); try { await act('anim_play', {id:e.id}); say($('boardMsg'), 'Board: playing ' + e.id); } catch (x){ say($('boardMsg'), 'Board: ' + x.message, 'err'); } };
+    const start = performance.now();
+    tiles.push({draw:ts => drawFaceOn(ctx, e, (ts - start) % Math.max(4000, (e.loop ? 1 : 1.6)*Math.round((e.seconds || e.dur/1000)*1000) + 1200), CAPTIONS[e.id])});
+    g.append(t);
+  });
+  g.insertAdjacentHTML('beforeend', '<p class="hint" style="grid-column:1/-1">' + frBadges(FACE_FR) + ' Fonts: the board uses FreeSansBold; the preview uses Arial Bold, so text widths can differ by a few pixels.</p>');
+}
+
+async function buildChakra(){
+  const have = rootInfo().chakra; $('chakraSec').hidden = $('navChakra').hidden = !have.length; const g = $('chakraGrid'); g.innerHTML = '';
+  if (!have.length) return;
+  CHAKRAS.forEach((c, k) => {
+    const t = document.createElement('div'); t.className = 'tile'; const cv = document.createElement('canvas'); const ctx = setup(cv, 190); t.append(cv);
+    t.insertAdjacentHTML('beforeend', '<b>' + c[1].charAt(0) + c[1].slice(1).toLowerCase() + '</b><div class="sub"><code>chakra_' + c[0] + '.h</code> · ' + c[2] + ' ×' + (k === 6 ? 21 : 7) + ' · mantra /mp3/' + String(81 + Math.min(k, 5)).padStart(4, '0') + '.mp3</div>');
+    let bmp = null; chakraBitmap(ROOT, c[0]).then(b => { bmp = b; }, () => {});
+    tiles.push({draw:ts => { const ph = (ts/1000) % 8; drawChakraOn(ctx, k, bmp, Math.floor(ts/8000) % (k === 6 ? 21 : 7), ph < 4, (ph % 4)/4); }});
+    g.append(t);
+  });
+  const t = document.createElement('div'); t.className = 'tile'; const cv = document.createElement('canvas'); const ctx = setup(cv, 190); t.append(cv);
+  t.insertAdjacentHTML('beforeend', '<b>Rest (30 s)</b><div class="sub">between two chakras · <code>display_show_chakra_rest()</code></div>');
+  tiles.push({draw:ts => drawRestOn(ctx, 1, 30000 - (ts % 30000))}); g.append(t);
+}
+
+let last = 0;
+function loop(ts){ if (ts - last > 33){ last = ts; tiles.forEach(x => x.draw(ts)); } requestAnimationFrame(loop); }
+
+async function load(){
+  INFO = await (await fetch('/api/portal/info')).json();
+  const sel = $('rootSel'); sel.innerHTML = '';
+  Object.entries(INFO.roots).forEach(([k, v]) => { const o = document.createElement('option'); o.value = k; o.textContent = v.path.split(/[\\/]/).pop() + (v.branch ? ' (' + v.branch + ')' : ''); sel.append(o); });
+  sel.value = INFO.roots[ROOT] ? ROOT : Object.keys(INFO.roots)[0]; ROOT = sel.value;
+  render();
+}
+function render(){
+  if (FACE_SRC === 'firmware') FACES = ((rootInfo().live || {}).expressions) || [];
+  buildCards(); buildFaces(); buildChakra(); if (SEL) $('cardPanel').hidden = true; SEL = null;
+}
+$('rootSel').onchange = () => { ROOT = $('rootSel').value; render(); };
+
+/* ---------------- live mirror (/api/mirror, PackBits of little-endian RGB565) ---------------- */
+let mirTimer = null, mirSeq = 0; const mirCtx = $('mirror').getContext('2d');
+async function mirPoll(){
+  try {
+    const s = await (await fetch('/api/mirror?watch=1&fps=4&scale=1&since=' + mirSeq)).json();
+    if (!s.attached){ say($('mirMsg'), 'The Console is not attached to the board. Attach the serial monitor on the Board tab.', 'err'); return; }
+    if (s.data){
+      mirSeq = s.seq; const d = Uint8Array.from(atob(s.data), ch => ch.charCodeAt(0)), w = s.w, h = s.h, id = mirCtx.createImageData(w, h); let i = 0, n = 0;
+      const put = v => { id.data[n*4] = (v >> 11)*255/31; id.data[n*4+1] = (v >> 5 & 63)*255/63; id.data[n*4+2] = (v & 31)*255/31; id.data[n*4+3] = 255; n++; };
+      while (i < d.length && n < w*h){ const c = d[i++]; if (c < 128){ for (let k = 0; k <= c; k++){ put(d[i] | d[i+1] << 8); i += 2; } } else { const v = d[i] | d[i+1] << 8; i += 2; for (let k = 0; k < c - 126; k++) put(v); } }
+      $('mirror').width = w; $('mirror').height = h; mirCtx.putImageData(id, 0, 0);
+    }
+    say($('mirMsg'), s.on ? 'Live · ' + (s.fps || 0).toFixed(1) + ' frames/s (the board sends a frame when the screen changes)' + (s.dropped ? ' · ' + s.dropped + ' frames dropped' : '') : 'Asking the board…');
+  } catch (e){ say($('mirMsg'), e.message, 'err'); }
+}
+$('mirOn').onclick = () => { if (!mirTimer){ mirPoll(); mirTimer = setInterval(mirPoll, 500); } };
+$('mirOff').onclick = () => { clearInterval(mirTimer); mirTimer = null; say($('mirMsg'), 'Stopped (the board stops sending a few seconds later).'); };
+
+/* ---------------- faces from a frost-anim.json -> aura_live.json ---------------- */
+$('animFile').onchange = () => {
+  const f = $('animFile').files[0]; if (!f) return;
+  const rd = new FileReader(); rd.onload = async () => {
+    let bundle; try { bundle = JSON.parse(rd.result); } catch (e){ say($('animMsg'), 'Not JSON: ' + e.message, 'err'); return; }
+    try {
+      const r = await act('anim_load', {bundle, name:f.name});
+      FACES = bundle.expressions || []; FACE_SRC = 'file'; buildFaces();
+      $('animSave').disabled = $('animSend').disabled = $('animBack').disabled = false; say($('animMsg'), r.output || 'Loaded', 'good');
+    } catch (e){ say($('animMsg'), e.message, 'err'); }
+  }; rd.readAsText(f);
+};
+$('animSave').onclick = async () => { try { say($('animMsg'), (await act('anim_save')).output + ' (folder: ' + (INFO.roots.aura || {}).path + ')', 'good'); await load(); } catch (e){ say($('animMsg'), e.message, 'err'); } };
+$('animSend').onclick = async () => { try { say($('animMsg'), (await act('anim_send')).output, 'good'); } catch (e){ say($('animMsg'), e.message, 'err'); } };
+$('animBack').onclick = () => { FACE_SRC = 'firmware'; $('animFile').value = ''; $('animSave').disabled = $('animSend').disabled = $('animBack').disabled = true; say($('animMsg'), ''); render(); };
+
+async function boardStatus(){
+  try { const b = (await (await fetch('/api/live')).json()).board || {}; say($('boardMsg'), b.attached ? 'Board: ' + (b.port || '') + ' · ' + (b.state || 'attached') : 'Board: not attached (Board tab)'); } catch (e){ say($('boardMsg'), 'Board: no answer'); }
+}
+load().catch(e => { document.querySelector('main').insertAdjacentHTML('afterbegin', '<p class="msg err">Could not read the firmware folders: ' + e.message + '</p>'); });
+boardStatus(); setInterval(boardStatus, 5000); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

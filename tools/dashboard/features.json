@@ -1,0 +1,1457 @@
+{
+  "_comment": "Curated status manifest for the FROST Aura firmware dashboard. Edit this file when a feature, bug or test changes; generate.py merges it with facts read from git and the source tree. Feature ids double as requirement tags: put '@req <ID>' in a comment next to the code that implements a requirement and generate.py counts it.",
+  "updated": "2026-12-16",
+  "statuses": {
+    "implemented": "In the code on main and wired into the main loop",
+    "partial": "In the code but incomplete or with a known functional gap",
+    "in_progress": "Being worked on, not merged to main",
+    "proposed": "Suggested in a review, not started and not yet confirmed as a requirement"
+  },
+  "tested_levels": {
+    "none": "No test of any kind recorded",
+    "hw_boot": "Initialised without error on the bench board, behaviour not exercised",
+    "hw_partial": "Partly exercised on the bench board",
+    "hw_pass": "Exercised on the bench board and behaved as expected",
+    "hw_fail": "Failed on the bench board",
+    "unit": "Covered by an automated unit test"
+  },
+  "features": [
+    {
+      "id": "FR-SYS-01",
+      "area": "System",
+      "name": "Priority-driven system state machine (IDLE, ONBOARDING, REMINDER, POMODORO, CALIBRATION, OTA, CONSUMPTION, DEMO, SERVICE_ERROR)",
+      "status": "implemented",
+      "modules": [
+        "main.cpp"
+      ],
+      "tested": "hw_partial",
+      "test_note": "Reached IDLE and SERVICE_ERROR on the bench board",
+      "todo": "Review 16 Dec: also AUDIO_UPLOAD state (main.cpp determine_system_state)."
+    },
+    {
+      "id": "FR-SYS-02",
+      "area": "System",
+      "name": "Persistent configuration in NVS",
+      "status": "implemented",
+      "modules": [
+        "configuration_storage.cpp",
+        "config_parser.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SYS-03",
+      "area": "System",
+      "name": "Peripheral service-error detection (E01 scale, E02 RTC, E03 audio, E04 Wi-Fi, E05 BLE) with 10-minute developer bypass",
+      "status": "implemented",
+      "modules": [
+        "main.cpp",
+        "bluetooth.cpp",
+        "wifi_manager.cpp"
+      ],
+      "tested": "hw_partial",
+      "test_note": "E02 and E03 raised on the bench; E03 may be a false alarm (BUG-01)",
+      "todo": "Decide whether the audio check should use the BUSY pin"
+    },
+    {
+      "id": "FR-SYS-04",
+      "area": "System",
+      "name": "Demo mode",
+      "status": "implemented",
+      "modules": [
+        "demo_mode.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Turn off by default for production builds"
+    },
+    {
+      "id": "FR-SYS-05",
+      "area": "System",
+      "name": "DS3231 RTC timekeeping",
+      "status": "implemented",
+      "modules": [
+        "rtc_ds3231.cpp"
+      ],
+      "tested": "hw_partial",
+      "test_note": "RTC found, but time read 2000-01-01 (not set or flat battery)",
+      "todo": "Set time on the bench unit and re-test"
+    },
+    {
+      "id": "FR-SYS-06",
+      "area": "System",
+      "name": "Bench-test switches FROST_IGNORE_RTC_ERROR and FROST_IGNORE_AUDIO_ERROR",
+      "status": "implemented",
+      "modules": [
+        "main.cpp",
+        "CMakeLists.txt"
+      ],
+      "tested": "hw_pass",
+      "test_note": "Used on the bench to reach IDLE; local change on Raj's PC, not committed",
+      "todo": "Review 16 Dec: both switches build-ready (CMakeLists.txt, main.cpp health checks)."
+    },
+    {
+      "id": "FR-REM-01",
+      "area": "Reminders",
+      "name": "Interval reminders",
+      "status": "partial",
+      "modules": [
+        "reminder_engine.cpp",
+        "reminder_types.hpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: reminders use fixed times only; the only interval is bottle-clean interval_days. Either drop interval mode or add it (reminder_engine.cpp update_standard_reminder)."
+    },
+    {
+      "id": "FR-REM-02",
+      "area": "Reminders",
+      "name": "Absolute-time reminders with day masks and fired-date tracking",
+      "status": "partial",
+      "modules": [
+        "reminder_engine.cpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: fired-date marker is RAM only (not NVS) and a due minute that is missed is never caught up."
+    },
+    {
+      "id": "FR-REM-03",
+      "area": "Reminders",
+      "name": "Reminder types: hydration, eye, stretch, walk, cleaning, medication, meditation, healing, custom",
+      "status": "implemented",
+      "modules": [
+        "reminder_engine.cpp",
+        "display.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-REM-04",
+      "area": "Reminders",
+      "name": "Grace period, pause and Do Not Disturb",
+      "status": "partial",
+      "modules": [
+        "reminder_engine.cpp",
+        "bluetooth.cpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: Do Not Disturb done (saved in NVS); no grace period and no user pause found in the code."
+    },
+    {
+      "id": "FR-REM-05",
+      "area": "Reminders",
+      "name": "Answer a reminder without a hand gesture: any reminder is answered by a logged sip or by \"Done\" in the app; snooze (medication, and any reminder with snooze on) is in the app only; with no answer the reminder ends as missed. The IR sensor no longer acknowledges reminders (firmware to follow).",
+      "status": "partial",
+      "modules": [
+        "acknowledgement_input.cpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: app REMINDER:ACK answers any reminder and an unanswered one ends as missed. Still to do: IR still acknowledges, a logged sip does not answer the active reminder, snooze is medication-only."
+    },
+    {
+      "id": "FR-REM-06",
+      "area": "Reminders",
+      "name": "Catch up reminders missed during calibration, OTA, onboarding or a service error",
+      "status": "partial",
+      "modules": [],
+      "tested": "none",
+      "todo": "Review 16 Dec: reminders are queued during OTA and audio upload (reminder_engine set_hold). Not yet during calibration, onboarding, service error or the consumption screen."
+    },
+    {
+      "id": "FR-POM-01",
+      "area": "Pomodoro",
+      "name": "Focus and break timer with cycles and auto-start",
+      "status": "implemented",
+      "modules": [
+        "pomodoro.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-POM-02",
+      "area": "Pomodoro",
+      "name": "Lap mode with time windows, including overnight laps",
+      "status": "implemented",
+      "modules": [
+        "pomodoro.cpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: a lap is now a start time plus a cycle count (pomodoro.cpp), not a time window; overnight works."
+    },
+    {
+      "id": "FR-POM-03",
+      "area": "Pomodoro",
+      "name": "Pomodoro is started and stopped from the app only: an instant Pomodoro on demand, or regular sessions scheduled in the app. No tapping on the device (firmware to follow).",
+      "status": "partial",
+      "modules": [
+        "acknowledgement_input.cpp",
+        "pomodoro.cpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: tapping on the device is off and app-scheduled laps run. Missing: BLE commands for an instant Pomodoro and for stop (only POMO:LAP_STATUS exists)."
+    },
+    {
+      "id": "FR-POM-04",
+      "area": "Pomodoro",
+      "name": "While a Pomodoro timer runs, the screen shows the time remaining continuously; no idle face (Focus) interrupts it (firmware to follow).",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: Focus face slot is off, the countdown stays on screen (aura_ui.cpp FOCUS_FACE_ENABLED=false). Only a reminder or a reaction face interrupts it."
+    },
+    {
+      "id": "FR-POM-05",
+      "area": "Pomodoro",
+      "name": "Every focus lap waits on its screen for the bottle: \"Lift to start\" in the bottom island; lifting the bottle and putting it back starts the timer. No bottle on the dock: \"Dock to start\", and docking starts it. Breaks start by themselves. No start within 30 min cancels the Pomodoro.",
+      "status": "implemented",
+      "modules": [
+        "pomodoro.cpp",
+        "display.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Raj, 23 Dec (every focus lap). Built on Aura_Code and Frost_Spiritual, 23 Dec; not on a board yet."
+    },
+    {
+      "id": "FR-POM-06",
+      "area": "Pomodoro",
+      "name": "The timer pauses whenever the bottle is off the dock, in focus and break: the heading shows PAUSED, the island \"Dock bottle\", the time and ring stop and the Pomodoro music stops. Docking resumes from the same time. Paused over 30 min cancels the Pomodoro.",
+      "status": "implemented",
+      "modules": [
+        "pomodoro.cpp",
+        "display.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": "Raj, 23 Dec. Built on Aura_Code and Frost_Spiritual, 23 Dec; not on a board yet."
+    },
+    {
+      "id": "FR-AUD-01",
+      "area": "Audio",
+      "name": "DFPlayer control over UART1 with BUSY-pin playback detection",
+      "status": "partial",
+      "modules": [
+        "dfplayer.cpp"
+      ],
+      "tested": "hw_fail",
+      "test_note": "Plays tracks, but the ESP receives zero bytes on GPIO 18 so the health check fails",
+      "todo": "Review 16 Dec: code complete (dfplayer.cpp, TX 17 / RX 18 / BUSY 14). Bench boards get 0 reply bytes on RX, so E03 fails: wiring/hardware, not code."
+    },
+    {
+      "id": "FR-AUD-02",
+      "area": "Audio",
+      "name": "Announcement then background playlist (Pomodoro, healing, meditation) with interrupt and restore",
+      "status": "implemented",
+      "modules": [
+        "audio_manager.cpp"
+      ],
+      "tested": "hw_partial",
+      "test_note": "Welcome announcement played on the bench",
+      "todo": ""
+    },
+    {
+      "id": "FR-AUD-03",
+      "area": "Audio",
+      "name": "Configurable volume and night-mode volume",
+      "status": "partial",
+      "modules": [
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: volume 0-30 done; there is no night-mode volume (the night window only changes the display)."
+    },
+    {
+      "id": "FR-AUD-04",
+      "area": "Audio",
+      "name": "Welcome voice from the SD card at power-on",
+      "status": "implemented",
+      "modules": [
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-AUD-05",
+      "area": "Audio",
+      "name": "New sounds from the app: Aura takes the SD card, opens its own Wi-Fi (FROST_Audio) and saves the uploaded tracks, then hands the card back to the player.",
+      "status": "implemented",
+      "modules": [
+        "audio_upload.cpp",
+        "sd_share.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "Review 16 Dec: Verified on the bench 16 Dec: 3 of 3 phone uploads in one boot (about 5 MB each, about 96 KB/s), each phone got an IP and ended AUDIO_UPLOAD_OK; no SD write errors. SD access has a mutex, 5 sector retries and 5 mount tries.",
+      "test_note": "Bench 16 Dec: 3 of 3 phone uploads in one boot (about 5 MB each, about 96 KB/s), each phone got an IP, AUDIO_UPLOAD_OK"
+    },
+    {
+      "id": "FR-WEL-01",
+      "area": "Audio",
+      "name": "Healing schedules with overnight windows",
+      "status": "implemented",
+      "modules": [
+        "audio_manager.cpp",
+        "reminder_engine.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-WEL-02",
+      "area": "Audio",
+      "name": "Meditation music mode",
+      "status": "implemented",
+      "modules": [
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-DSP-01",
+      "area": "Display",
+      "name": "GC9A01 round display UI: home clock, reminder, Pomodoro arc, hydration and calibration screens",
+      "status": "implemented",
+      "modules": [
+        "display.cpp"
+      ],
+      "tested": "hw_boot",
+      "test_note": "Home screen expected after boot, not yet confirmed by eye",
+      "todo": ""
+    },
+    {
+      "id": "FR-DSP-02",
+      "area": "Display",
+      "name": "Screen animations",
+      "status": "implemented",
+      "modules": [
+        "display.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-DSP-03",
+      "area": "Display",
+      "name": "Aura faces by time of day and progress (Settled, Slushy, Sleepy, Asleep, Rest), reminder result faces (Gulp, Well done, Joy, Wink, Droop) and the Nudge face for an unanswered reminder",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "aura_face.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-DSP-04",
+      "area": "Display",
+      "name": "Dynamic island messages: Bluetooth connected or disconnected, Syncing then Habits loaded or Sync failed, Docked or Undocked, audio upload and update steps",
+      "status": "implemented",
+      "modules": [
+        "action_log.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-DSP-05",
+      "area": "Display",
+      "name": "Morning greeting (8 s) on the first bottle lift between 04:00 and 11:59, after the Wake face",
+      "status": "implemented",
+      "modules": [
+        "morning_greeting.cpp",
+        "display.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-DSP-06",
+      "area": "Display",
+      "name": "Screen text fits the round display: short text, status and instructions in the bottom island and not over the picture, every text box 6 px inside the edge. tools/text_fit_check.py checks it on the PC before a build (fails on overflow); the firmware logs TEXT_FIT_WARN for any text box outside the circle. Rules: docs/DISPLAY_TEXT_RULES.md.",
+      "status": "implemented",
+      "modules": [
+        "display.cpp",
+        "tools/text_fit_check.py"
+      ],
+      "tested": "none",
+      "todo": "Raj, 23 Dec: applies to every new screen and picture, including the Animation portal. Sadhana and Pomodoro screens pass."
+    },
+    {
+      "id": "FR-HYD-01",
+      "area": "Hydration",
+      "name": "HX711 load-cell reading",
+      "status": "implemented",
+      "modules": [
+        "hx711.cpp",
+        "scale.cpp"
+      ],
+      "tested": "hw_boot",
+      "test_note": "Initialised on the bench",
+      "todo": "Weigh a bottle on the bench"
+    },
+    {
+      "id": "FR-HYD-02",
+      "area": "Hydration",
+      "name": "Bottle calibration (tare, empty, full)",
+      "status": "implemented",
+      "modules": [
+        "bottle_calibration.cpp"
+      ],
+      "tested": "none",
+      "todo": "Add a timeout to the WAIT_ states"
+    },
+    {
+      "id": "FR-HYD-03",
+      "area": "Hydration",
+      "name": "Water consumption tracking and daily goal",
+      "status": "implemented",
+      "modules": [
+        "consumption_tracker.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-HYD-04",
+      "area": "Hydration",
+      "name": "Bottle dock detection with the IR sensor",
+      "status": "implemented",
+      "modules": [
+        "acknowledgement_input.cpp"
+      ],
+      "tested": "hw_boot",
+      "test_note": "Read DOCKED on the bench",
+      "todo": ""
+    },
+    {
+      "id": "FR-HYD-05..12",
+      "area": "Hydration",
+      "name": "Weighing accuracy and health: non-blocking interrupt-safe reads, time-window steadiness, small sips add up, auto-zero (E35), stuck/overload detection (E01, E14), E36",
+      "status": "implemented",
+      "modules": [
+        "scale.cpp",
+        "hx711.cpp",
+        "consumption_tracker.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-STA-01",
+      "area": "Statistics",
+      "name": "Daily hydration statistics and BLE export",
+      "status": "implemented",
+      "modules": [
+        "user_statistics.cpp",
+        "bluetooth.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-STA-02",
+      "area": "Statistics",
+      "name": "Statistics history with paged BLE download",
+      "status": "implemented",
+      "modules": [
+        "statistics_history.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-STA-03",
+      "area": "Statistics",
+      "name": "Action log for habit tracking",
+      "status": "partial",
+      "modules": [
+        "action_log.cpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: per-day done/missed counters exist (user_statistics.cpp); there is no timestamped log of each action. action_log.cpp is the on-screen island, not habit tracking."
+    },
+    {
+      "id": "FR-CON-01",
+      "area": "Connectivity",
+      "name": "BLE JSON configuration (JSON_BEGIN / JSON_END)",
+      "status": "implemented",
+      "modules": [
+        "bluetooth.cpp",
+        "config_parser.cpp"
+      ],
+      "tested": "hw_boot",
+      "test_note": "Advertising as FROST_RAJU on the bench",
+      "todo": "Add pairing (NFR-SEC-01)"
+    },
+    {
+      "id": "FR-CON-02",
+      "area": "Connectivity",
+      "name": "BLE command set: STATS, DEVICE, WIFI, OTA, BOTTLE, DND, BIND, GET_TIME",
+      "status": "implemented",
+      "modules": [
+        "bluetooth.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-CON-03",
+      "area": "Connectivity",
+      "name": "Device binding (onboarding)",
+      "status": "implemented",
+      "modules": [
+        "onboarding.cpp",
+        "bluetooth.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-CON-06",
+      "area": "Connectivity",
+      "name": "No QR code on the screen and no onboarding block: Aura starts with default settings on the first power-on and works straight away. A settings icon at the top of the display shows that setup is pending until the app has paired and sent settings. The app QR code is printed on the manual and the sticker.",
+      "status": "partial",
+      "modules": [
+        "main.cpp",
+        "onboarding.cpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: the factory default config is applied on first power-on. Still to do: the QR screen and the ONBOARDING block remain until bound, and there is no settings icon."
+    },
+    {
+      "id": "FR-CON-04",
+      "area": "Connectivity",
+      "name": "Wi-Fi credentials over BLE",
+      "status": "implemented",
+      "modules": [
+        "wifi_manager.cpp",
+        "bluetooth.cpp"
+      ],
+      "tested": "hw_boot",
+      "test_note": "Driver started with saved credentials",
+      "todo": ""
+    },
+    {
+      "id": "FR-CON-05",
+      "area": "Connectivity",
+      "name": "HTTPS OTA update from version.json",
+      "status": "implemented",
+      "modules": [
+        "ota_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": "Review 16 Dec: works (esp_https_ota, cert bundle). Gaps: failures do not raise E27/E43 and rollback is off (see FR-OTA-03)."
+    },
+    {
+      "id": "FR-APP-01",
+      "area": "Connectivity",
+      "name": "App first use: installed from the QR code on the manual or sticker, skippable \"how it works\" screens, connect to Aura over Bluetooth, set up the habits needed (app to follow)",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "App side (no firmware work)."
+    },
+    {
+      "id": "FR-APP-02",
+      "area": "Connectivity",
+      "name": "App messages in plain words, never protocol terms: \"Successfully connected\", \"Device updated for habits\", \"Bottle saved\", \"New sounds saved\", \"Aura needs attention\" (app to follow)",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "App side (no firmware work)."
+    },
+    {
+      "id": "NFR-SEC-01",
+      "area": "Security",
+      "name": "BLE pairing and authenticated configuration",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "Not started (checked in the code 16 Dec). Review 16 Dec: characteristics have no encryption/authentication flags and NimBLE security level is 0; anyone in range can write settings."
+    },
+    {
+      "id": "NFR-SEC-02",
+      "area": "Security",
+      "name": "Signed OTA images and secure boot",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "Not started (checked in the code 16 Dec). Review 16 Dec: no secure boot, signed apps, flash encryption or rollback in sdkconfig."
+    },
+    {
+      "id": "NFR-CON-01",
+      "area": "Quality",
+      "name": "Lock shared engine state between the main loop and BLE tasks",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "Not started (checked in the code 16 Dec). Review 16 Dec: BLE JSON is applied on the BLE worker task with no lock around the reminder engine or config."
+    },
+    {
+      "id": "NFR-BLD-01",
+      "area": "Quality",
+      "name": "Reproducible builds: commit sdkconfig.defaults",
+      "status": "implemented",
+      "modules": [],
+      "tested": "none",
+      "todo": "Review 16 Dec: sdkconfig.defaults is committed (line 1 of the file still says not committed: fix the comment)."
+    },
+    {
+      "id": "NFR-QA-01",
+      "area": "Quality",
+      "name": "Automated unit tests (Unity) for reminder engine, Pomodoro and config parser",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "Not started (checked in the code 16 Dec). Review 16 Dec: no test folder and no Unity tests."
+    },
+    {
+      "id": "NFR-QA-02",
+      "area": "Quality",
+      "name": "CI build on every push",
+      "status": "proposed",
+      "modules": [],
+      "tested": "none",
+      "todo": "Not started (checked in the code 16 Dec). Review 16 Dec: no CI workflow."
+    },
+    {
+      "id": "FR-UPL-01",
+      "area": "Audio upload",
+      "name": "One BLE command AUDIO:UPLOAD_START runs the whole start: player stopped, SD card taken, access point and web server up, then AUDIO_UPLOAD_READY mode=ap ssid pass ip port token. AUDIO:UPLOAD_STOP and AUDIO:UPLOAD_STATUS go with it.",
+      "status": "implemented",
+      "modules": [
+        "audio_upload.cpp",
+        "bluetooth.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "Added 2026-12-16 from code. Raj to confirm.",
+      "test_note": "Bench 16 Dec: 3 of 3 phone uploads in one boot (about 5 MB each, about 96 KB/s), each phone got an IP, AUDIO_UPLOAD_OK"
+    },
+    {
+      "id": "FR-UPL-02",
+      "area": "Audio upload",
+      "name": "Access point FROST_Audio_XXXX (last 2 bytes of the BLE MAC), WPA2 with AES only, PMF capable, channel 6, up to 4 devices. While it is up Wi-Fi has priority on the radio, the BLE link slows to 100-150 ms and advertising to about 1 s; both return to normal on stop. The AP interface is kept for the whole boot, so every hotspot gives out addresses.",
+      "status": "implemented",
+      "modules": [
+        "audio_upload.cpp",
+        "bluetooth.cpp",
+        "wifi_manager.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "Added 2026-12-16 from code. Raj to confirm.",
+      "test_note": "Bench 16 Dec: 3 of 3 phone uploads in one boot (about 5 MB each, about 96 KB/s), each phone got an IP, AUDIO_UPLOAD_OK"
+    },
+    {
+      "id": "FR-UPL-03",
+      "area": "Audio upload",
+      "name": "The hotspot uses the fixed WPA2 password aura7890 (decided 12 Dec, commit 85d9b04). Each session has a new random upload token (32 hex), required on every HTTP request (403 if wrong) and never written to the log, so only the app that started the session can upload.",
+      "status": "implemented",
+      "modules": [
+        "audio_upload.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UPL-04",
+      "area": "Audio upload",
+      "name": "The session stops by itself 2 minutes after the last upload activity; token and password are cleared and the card goes back to the player.",
+      "status": "implemented",
+      "modules": [
+        "audio_upload.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UPL-05",
+      "area": "Audio upload",
+      "name": "Upload checks: one upload at a time (409), at most 16 MB, the file must be MP3 (415), user tracks 1000-9999.mp3, voice packs to /NN/NNN.mp3, written to a temporary file then renamed, 15 s stall timeout, progress on the display.",
+      "status": "implemented",
+      "modules": [
+        "audio_upload.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UPL-06",
+      "area": "Audio upload",
+      "name": "Track list and management: GET /tracks over Wi-Fi; AUDIO:LIST_TRACKS, LIST_TRACKS_ALL, DELETE, PLAY and STOP over BLE from a cached list, so BLE never touches the card.",
+      "status": "implemented",
+      "modules": [
+        "audio_upload.cpp",
+        "bluetooth.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UPL-07",
+      "area": "Audio upload",
+      "name": "SD card hand-over: switch, 500 ms, card power off 1 s and on, 500 ms, mount with up to 5 tries 500 ms apart; every card access holds one SD lock; sector reads and writes retry up to 5 times; the return trip power-cycles the card and reconnects the player.",
+      "status": "implemented",
+      "modules": [
+        "sd_share.cpp",
+        "audio_upload.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "Added 2026-12-16 from code. Raj to confirm.",
+      "test_note": "Bench 16 Dec: 3 of 3 phone uploads in one boot (about 5 MB each, about 96 KB/s), each phone got an IP, AUDIO_UPLOAD_OK"
+    },
+    {
+      "id": "FR-UPL-08",
+      "area": "Audio upload",
+      "name": "Each phone join, leave (with reason) and address given out on the hotspot, and each HTTP request (method, path, address, token ok or not), is logged for the Console's Audio upload log.",
+      "status": "implemented",
+      "modules": [
+        "audio_upload.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "Added 2026-12-16 from code. Raj to confirm.",
+      "test_note": "Bench 16 Dec: 3 of 3 phone uploads in one boot (about 5 MB each, about 96 KB/s), each phone got an IP, AUDIO_UPLOAD_OK"
+    },
+    {
+      "id": "FR-XFR-01",
+      "area": "Audio upload",
+      "name": "Firmware update and audio upload never run together. The update has priority: it stops a running upload after the current file, and an upload asked for during an update is refused (AUDIO_UPLOAD_ERROR:OTA_BUSY).",
+      "status": "implemented",
+      "modules": [
+        "transfer_arbiter.hpp",
+        "ota_manager.cpp",
+        "audio_upload.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-OTA-01",
+      "area": "Update and Wi-Fi",
+      "name": "The Console can send a firmware image over the local Wi-Fi to a one-time endpoint on port 8032, authorised by a single-use token shown only on USB serial (FROST OTA RECV / CANCEL / STATUS).",
+      "status": "implemented",
+      "modules": [
+        "ota_manager.cpp",
+        "demo_mode.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-OTA-02",
+      "area": "Update and Wi-Fi",
+      "name": "Joining Wi-Fi is tried up to 3 times; a failure shows \"WiFi failed after n tries\" on the screen and in the update status.",
+      "status": "implemented",
+      "modules": [
+        "wifi_manager.cpp",
+        "ota_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-OTA-03",
+      "area": "Update and Wi-Fi",
+      "name": "A failed update is undone safely: bootloader rollback on, the new image marked valid only after a health check, and failures raise E27 (update failed), E28 (undone), E42 (Wi-Fi join failed) and E43 (server unreachable).",
+      "status": "proposed",
+      "modules": [
+        "ota_manager.cpp",
+        "frost_errors.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UI-01",
+      "area": "Screens and faces",
+      "name": "Each face shows a short caption under the eyes that says what it means (for example \"Sip logged!\", \"Missed one\").",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "display.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UI-02",
+      "area": "Screens and faces",
+      "name": "Idle screen: clock for 50 s, then a mood face for 10 s each minute (skipped while the island shows); Wake once when the night window ends, Sleepy in its last hour, Asleep inside it.",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UI-03",
+      "area": "Screens and faces",
+      "name": "Bottle faces: Curious while the docked bottle is weighed, Re-frosted after a refill.",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UI-04",
+      "area": "Screens and faces",
+      "name": "Reminder sequence: Alert face, then the card; after 30 s without an answer a 3 s Nudge face every 7 s; then the result face.",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UI-05",
+      "area": "Screens and faces",
+      "name": "Reminder cards show today's progress: done of planned, ml of goal, misses since the last answer, hours since the last drink, and the medicine or custom label.",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "display.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UI-06",
+      "area": "Screens and faces",
+      "name": "Home screen: a status ring coloured green, amber or red by time since the last drink and missed water reminders (tunable), today's water against the goal, and the next reminder (\"in N min\", \"at HH:MM\" or \"All clear\").",
+      "status": "implemented",
+      "modules": [
+        "display.cpp",
+        "reminder_engine.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UI-07",
+      "area": "Screens and faces",
+      "name": "Error display on home: an amber Exx badge, a 5 s error toast over the reminder pill, and a moon icon during Do Not Disturb.",
+      "status": "implemented",
+      "modules": [
+        "display.cpp",
+        "frost_errors.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-UI-08",
+      "area": "Screens and faces",
+      "name": "Check-in face when the app connects.",
+      "status": "partial",
+      "modules": [
+        "aura_ui.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm. Review 16 Dec: code exists (aura_ui_app_connected) but nothing calls it."
+    },
+    {
+      "id": "FR-UI-09",
+      "area": "Screens and faces",
+      "name": "New eye animations can be loaded over serial (FROST ANIM, CRC checked, up to 32 expressions); the built-in bundle is part of the firmware and live faces replace built-in ones by id.",
+      "status": "implemented",
+      "modules": [
+        "aura_live.cpp",
+        "demo_mode.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-REM-07",
+      "area": "Reminders, audio, setup and bench",
+      "name": "After one answer, every reminder already waiting is shown for 5 s and then cleared.",
+      "status": "implemented",
+      "modules": [
+        "reminder_engine.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-REM-08",
+      "area": "Reminders, audio, setup and bench",
+      "name": "During a Pomodoro focus stage only medication reminders fire.",
+      "status": "implemented",
+      "modules": [
+        "main.cpp",
+        "reminder_engine.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-SYS-07",
+      "area": "Reminders, audio, setup and bench",
+      "name": "Factory default settings as a file (main/assets/default_config.json, edited in the Console) built into the firmware, applied on first power-on and whenever the saved settings are missing or invalid.",
+      "status": "implemented",
+      "modules": [
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-AUD-06",
+      "area": "Reminders, audio, setup and bench",
+      "name": "Voice packs: VOICE:PLAY, VOICE:SET (saved in NVS) and VOICE:GET; a voice prompt plays from its folder and falls back to the tone.",
+      "status": "implemented",
+      "modules": [
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-AUD-07",
+      "area": "Reminders, audio, setup and bench",
+      "name": "Spoken steps during bottle setup.",
+      "status": "implemented",
+      "modules": [
+        "audio_manager.cpp",
+        "bottle_calibration.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-EOL-01",
+      "area": "Reminders, audio, setup and bench",
+      "name": "Factory end-of-line test over USB serial: FROST EOL INFO, HEALTH, DISPLAY, AUDIO, IR, RTC, SCALE RAW/TARE/CAL/CHECK/READ, and a PASS/FAIL stamp saved in NVS.",
+      "status": "implemented",
+      "modules": [
+        "factory_eol.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-DEV-01",
+      "area": "Reminders, audio, setup and bench",
+      "name": "Bench tools over USB serial: any BLE command as FROST BLE <cmd>, live tuning (FROST TUNE), memory and CPU (FROST SYS), screen mirror (FROST MIRROR), module switches (FROST MOD), error list/raise/clear (FROST ERR).",
+      "status": "implemented",
+      "modules": [
+        "demo_mode.cpp",
+        "frost_tune.cpp",
+        "sys_monitor.cpp",
+        "display_mirror.cpp",
+        "frost_errors.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "NFR-SEC-03",
+      "area": "Reminders, audio, setup and bench",
+      "name": "No secret keys in the source: the developer key is hard-coded in bluetooth.cpp today; it should come from factory NVS per device.",
+      "status": "proposed",
+      "modules": [
+        "bluetooth.cpp"
+      ],
+      "tested": "none",
+      "todo": "Added 2026-12-16 from code. Raj to confirm."
+    },
+    {
+      "id": "FR-SAD-01",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Sadhana config: up to 8 items in reminders.sadhana, each with id, label, time, days, start and end date, mantra_track (1\u20139999, 0 = silent, default 86), duration_min (1\u2013120, default 10), picture (one of the 7 chakras, unknown = Sahasrara), repeat (1\u20131008, default 108) and streak_days (0\u2013365, 0 = never ends, default 21).",
+      "status": "implemented",
+      "modules": [
+        "config_parser.cpp",
+        "reminder_types.hpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SAD-02",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "At its time on a scheduled day (between the start and end dates) a ready screen shows the picture, label and \"Lift and return the bottle to begin\"; lifting the bottle and putting it back starts the session. Bottle already off: \"Put the bottle back to begin\", docking starts it. No lift within 30 min: today counts as missed. SADHANA:START starts it at once. DND skips it, it waits during a Pomodoro, a time missed in a reboot is caught up within 30 min (FR-REM-02).",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "reminder_engine.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Bottle-lift start: Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-03",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Session screen: the chosen picture, \"DAY n/N\" at the top, the label above the symbol, a lavender ring that fills over the session, and the count \"n / repeat\" in the bottom island (FR-DSP-06). The ready screen's island says \"Lift to begin\" (or \"Dock to begin\") with \"n missed\"; paused: \"Paused\" / \"Dock to resume\".",
+      "status": "implemented",
+      "modules": [
+        "display.cpp",
+        "aura_ui.cpp"
+      ],
+      "tested": "none",
+      "todo": "Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-04",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Mantra repetitions spread evenly over the session (repetition k at k \u00d7 duration / repeat), at most one every 4 s; repetitions that do not fit are dropped and logged, and the Console warns.",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SAD-05",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Only a full session counts the day: Joy face with \"Day n of N\" (\"Sadhana done!\" on the last day). Stopping early (REMINDER:ACK, or paused over 10 min) does not count; Rest face \"Ended early\".",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Confirmed by Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-06",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Days done count every full session; a missed day does not reset anything. Days missed = scheduled days since start_date not done (today too once its 30 min wait ran out), shown on the screens. The sadhana is finished when days done reach streak_days; raising streak_days opens it again.",
+      "status": "implemented",
+      "modules": [
+        "sadhana.cpp"
+      ],
+      "tested": "none",
+      "todo": "Missed days counted, no reset: Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-07",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Progress (streak, days done, done today, completed) kept in NVS per item, matched by id: survives a reboot and a config change. A config without \"sadhana\" (e.g. from the app) keeps the board's items and streaks.",
+      "status": "implemented",
+      "modules": [
+        "sadhana.cpp",
+        "config_parser.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SAD-08",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Home screen: the pill shows the next Sadhana (label, meditation icon, lavender); the dots row has a lavender dot per Sadhana scheduled today, filled once it is done today.",
+      "status": "implemented",
+      "modules": [
+        "display.cpp",
+        "reminder_engine.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SAD-09",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Commands (BLE and USB serial): SADHANA:START (first enabled) or SADHANA:START:<n> (item from 0; ERROR:SADHANA_INDEX if out of range), REMINDER:ACK to stop, SADHANA:RESET to clear every streak. Replies OK:SADHANA_START / OK:SADHANA_RESET.",
+      "status": "implemented",
+      "modules": [
+        "bluetooth.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": ""
+    },
+    {
+      "id": "FR-SAD-10",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Sessions are recorded in the habit action log (type SAD, FR-STA-03); a sip during a Sadhana is logged as a drink but does not end it; the bottle-away prompt waits until the session ends (FR-HYD-15).",
+      "status": "implemented",
+      "modules": [
+        "habit_log.cpp",
+        "bottle_away.cpp",
+        "main.cpp"
+      ],
+      "tested": "none",
+      "todo": "Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-11",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "SADHANA:STATUS: one reply with every item (done=d/N, missed=m, today=done|pending|missed|waiting|running|paused, finished=0|1); SADHANA:STATUS:<n> for one item with its label. Console Board tab has a Status button.",
+      "status": "implemented",
+      "modules": [
+        "bluetooth.cpp",
+        "sadhana.cpp"
+      ],
+      "tested": "none",
+      "todo": "Confirmed by Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-12",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Sadhana pictures come from one table (the 7 chakras and the intro picture, \"intro\"), so new pictures, e.g. from the Animation portal, need one entry in the firmware. Optional \"intro\": true shows the intro picture 3 s, fading into the session picture, before the session.",
+      "status": "implemented",
+      "modules": [
+        "reminder_types.hpp",
+        "display.cpp",
+        "config_parser.cpp"
+      ],
+      "tested": "none",
+      "todo": "Confirmed by Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-SAD-13",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Pause by lifting the bottle: the ring and count stop, the mantra stops, the screen says \"Paused, put the bottle back\"; docking resumes from the same point. Paused over 10 min: the session ends early (day not counted).",
+      "status": "implemented",
+      "modules": [
+        "aura_ui.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "none",
+      "todo": "Raj, 23 Dec. Checked against Frost_Spiritual 4602f0f + Sadhana v2 (23 Dec, not on a board yet)."
+    },
+    {
+      "id": "FR-CHK-01",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Chakra session: a meditation with style \"chakra\" runs it at its time; CHAKRA:START runs one now. A full session acknowledges the meditation.",
+      "status": "implemented",
+      "modules": [
+        "config_parser.cpp",
+        "bluetooth.cpp",
+        "reminder_engine.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "21 Dec: CHAKRA:START on the Chakra Aura (bf55142); home pill showed \"Chakra at 20:36\"."
+    },
+    {
+      "id": "FR-CHK-02",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Chakra intro: a 3 s full-screen intro picture, then a 300 ms crossfade into Muladhara.",
+      "status": "implemented",
+      "modules": [
+        "display.cpp",
+        "aura_ui.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "21 Dec: intro measured 2.98 s."
+    },
+    {
+      "id": "FR-CHK-03",
+      "area": "Sadhana and Chakra (Frost_Spiritual)",
+      "name": "Each chakra lasts as long as its recording (tracks 0081\u20130087, played once per chakra), with 30 s rests between them: about 5.3 min in all.",
+      "status": "implemented",
+      "modules": [
+        "reminder_types.hpp",
+        "aura_ui.cpp",
+        "audio_manager.cpp"
+      ],
+      "tested": "hw_pass",
+      "todo": "21 Dec: chakras 1\u20135 and their rests timed to within 0.1 s; session 319.8 s, back to idle at the end."
+    },
+    {
+      "id": "APP-SAD-01",
+      "area": "Sadhana and Chakra, app",
+      "name": "Sadhana editor in the app: add, edit and remove up to 8, with every field and its limits, including \"Intro picture first\"; warn when the repetitions do not fit (more than one every 4 s).",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    },
+    {
+      "id": "APP-SAD-02",
+      "area": "Sadhana and Chakra, app",
+      "name": "Mantra picker: the chakra recordings by name (0081 LAM, 0082 VAM, 0083 RAM, 0084 YAM, 0085 HAM, 0086 OM, 0087 Sahasrara) plus the user's uploaded tracks (1000 and up), with a preview.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    },
+    {
+      "id": "APP-SAD-03",
+      "area": "Sadhana and Chakra, app",
+      "name": "Picture picker with the 7 chakra thumbnails and the intro picture.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    },
+    {
+      "id": "APP-SAD-04",
+      "area": "Sadhana and Chakra, app",
+      "name": "Sends the Sadhana items in the JSON config (reminders.sadhana). A config without them leaves the board's Sadhana as it is.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    },
+    {
+      "id": "APP-SAD-05",
+      "area": "Sadhana and Chakra, app",
+      "name": "Start now, Stop, Status and Reset buttons (SADHANA:START:<n>, REMINDER:ACK, SADHANA:STATUS, SADHANA:RESET), with a confirm before Reset.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    },
+    {
+      "id": "APP-SAD-06",
+      "area": "Sadhana and Chakra, app",
+      "name": "Shows each Sadhana's days done and missed, today's state and whether it is finished, from SADHANA:STATUS.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side. FR-SAD-11 is built in the firmware (23 Dec), so this is unblocked."
+    },
+    {
+      "id": "APP-SAD-07",
+      "area": "Sadhana and Chakra, app",
+      "name": "Chakra: a Start chakra session button (CHAKRA:START) and \"Chakra\" as a meditation style for the scheduled meditation.",
+      "status": "proposed",
+      "modules": [
+        "app"
+      ],
+      "tested": "none",
+      "todo": "App side."
+    }
+  ],
+  "issues": [
+    {
+      "id": "BUG-01",
+      "severity": "high",
+      "feature": "FR-AUD-01",
+      "title": "DFPlayer health check fails (E03): GPIO 18 receives zero bytes from the module",
+      "location": "dfplayer.cpp",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Bench test",
+      "next": "Waiting on Raj: is DFPlayer TX wired to GPIO 18 on this PCB?",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-02",
+      "severity": "high",
+      "feature": "FR-SYS-01",
+      "title": "BLE worker and NimBLE tasks change engine state without locks (Pomodoro laps path)",
+      "location": "bluetooth.cpp, pomodoro.cpp",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-03",
+      "severity": "high",
+      "feature": "FR-REM-02",
+      "title": "Absolute reminders missed during CALIBRATION, OTA, ONBOARDING or SERVICE_ERROR (exact-minute match, no catch-up)",
+      "location": "reminder_engine.cpp:708",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-04",
+      "severity": "medium",
+      "feature": "FR-HYD-02",
+      "title": "Calibration WAIT_ states have no timeout",
+      "location": "bottle_calibration.cpp:92",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-05",
+      "severity": "high",
+      "feature": "FR-CON-01",
+      "title": "BLE is open: no pairing or bonding before configuration writes",
+      "location": "bluetooth.cpp",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-06",
+      "severity": "medium",
+      "feature": "FR-SYS-03",
+      "title": "Hardcoded developer service key",
+      "location": "bluetooth.cpp:9",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-07",
+      "severity": "high",
+      "feature": "FR-CON-05",
+      "title": "OTA images are not signed, and URLs point at a personal GitHub repo",
+      "location": "ota_manager.hpp:7",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-08",
+      "severity": "medium",
+      "feature": "FR-SYS-04",
+      "title": "Demo mode is on by default (FROST_ENABLE_DEMO_MODE 1)",
+      "location": "main.cpp:52",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-09",
+      "severity": "low",
+      "feature": "FR-SYS-05",
+      "title": "Bench unit RTC reads 2000-01-01",
+      "location": "hardware",
+      "status": "open",
+      "found": "2026-11-26",
+      "source": "Bench test",
+      "next": "Set the time or replace the coin cell",
+      "found_in": "1.1.6"
+    },
+    {
+      "id": "BUG-10",
+      "severity": "medium",
+      "feature": "FR-CON-04",
+      "title": "Wi-Fi password written to the log",
+      "location": "wifi_manager.cpp",
+      "status": "fixed",
+      "found": "2026-11-26",
+      "source": "Code review",
+      "next": "No longer found in the code on main",
+      "found_in": "1.1.6"
+    }
+  ],
+  "tests": [
+    {
+      "id": "HW-01",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "Build and flash ESP-IDF 6.0.2, esp32s3",
+      "feature": "FR-SYS-01",
+      "result": "pass",
+      "note": "3.0 MB image, 41% of the 5 MB app slot free"
+    },
+    {
+      "id": "HW-02",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "Boot to IDLE with RTC and audio checks bypassed",
+      "feature": "FR-SYS-01",
+      "result": "pass",
+      "note": "COM7 board"
+    },
+    {
+      "id": "HW-03",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "Boot with all service errors enabled",
+      "feature": "FR-SYS-03",
+      "result": "fail",
+      "note": "Stops on E03 (DFPlayer)"
+    },
+    {
+      "id": "HW-04",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "DS3231 RTC present",
+      "feature": "FR-SYS-05",
+      "result": "partial",
+      "note": "Found; time 2000-01-01"
+    },
+    {
+      "id": "HW-05",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "DFPlayer plays welcome track",
+      "feature": "FR-AUD-02",
+      "result": "pass",
+      "note": "BUSY pin (GPIO 14) reads playing"
+    },
+    {
+      "id": "HW-06",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "DFPlayer status reply on UART RX (GPIO 18)",
+      "feature": "FR-AUD-01",
+      "result": "fail",
+      "note": "Zero bytes received"
+    },
+    {
+      "id": "HW-07",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "HX711 initialises",
+      "feature": "FR-HYD-01",
+      "result": "pass",
+      "note": "Weighing not yet tested"
+    },
+    {
+      "id": "HW-08",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "IR sensor dock state",
+      "feature": "FR-HYD-04",
+      "result": "pass",
+      "note": "Reads DOCKED"
+    },
+    {
+      "id": "HW-09",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "BLE advertising",
+      "feature": "FR-CON-01",
+      "result": "pass",
+      "note": "Advertises as FROST_RAJU; app connection not yet tested"
+    },
+    {
+      "id": "HW-10",
+      "date": "2026-11-26",
+      "kind": "Bench (hardware)",
+      "target": "Wi-Fi driver starts",
+      "feature": "FR-CON-04",
+      "result": "pass",
+      "note": "Saved credentials loaded"
+    }
+  ]
+}

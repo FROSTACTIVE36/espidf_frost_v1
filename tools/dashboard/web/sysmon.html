@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FROST Aura &middot; Memory &amp; CPU</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+<style>
+  /* Same FROST web style as the Reminders, Voices and EOL tabs. */
+  :root{
+    --blue:#3A9ED7; --blue-deep:#2A80B5; --blue-dark:#1E6FA0; --blue-tint:#EAF5FC; --blue-pale:#F5FAFE;
+    --ink:#12222B; --char:#3A4750; --mut:#6C7A85; --line:#E8EEF2; --bad:#C0392B; --warn:#A86400; --warn-bg:#FFF4E0;
+    --teal:#1D9E75; --mint:#5DCAA5; --violet:#7C5CC4;
+    --d:'Syne',sans-serif; --b:'DM Sans',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;font:14.5px/1.55 var(--b);color:var(--char);background:var(--blue-pale);min-height:100vh}
+  .wrap{max-width:1260px;margin:0 auto;padding:22px 24px 60px}
+  .kicker{font:700 12px var(--d);letter-spacing:.34em;text-transform:uppercase;color:var(--blue-deep);margin:0}
+  h1{font:800 clamp(26px,3.2vw,36px)/1.06 var(--d);color:var(--ink);margin:6px 0 4px;letter-spacing:-.015em}
+  h1 span{color:var(--blue)}
+  .lede{color:var(--mut);margin:0 0 16px;max-width:820px}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  .card{background:rgba(255,255,255,.88);border:1px solid rgba(58,158,215,.14);border-radius:20px;padding:16px 18px;box-shadow:0 14px 40px rgba(6,30,46,.07);min-width:0}
+  .card h2{font:800 16px var(--d);color:var(--ink);margin:0 0 8px;display:flex;align-items:center;gap:10px}
+  .card.warn{border-color:rgba(168,100,0,.45)} .card.crit{border-color:rgba(192,57,43,.55);box-shadow:0 0 0 3px #FBE9E7}
+  .badge{margin-left:auto;font:700 11px var(--b);letter-spacing:.06em;text-transform:uppercase;padding:3px 10px;border-radius:999px;background:#E3F6EF;color:var(--teal)}
+  .badge.warn{background:var(--warn-bg);color:var(--warn)} .badge.crit{background:#FBE9E7;color:var(--bad)} .badge.off{background:var(--line);color:var(--mut)}
+  .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+  .btn{font:700 12px var(--b);letter-spacing:.06em;text-transform:uppercase;padding:8px 15px;border-radius:999px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+  .btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn:disabled{opacity:.45;cursor:default}
+  select{font:inherit;font-size:13px;padding:5px 10px;border-radius:999px;border:1.5px solid var(--line);background:#fff}
+  .state{font-size:13px;color:var(--mut)} .state b{color:var(--ink)} .state.bad{color:var(--bad)}
+  .warns{display:grid;gap:6px;margin-bottom:14px}
+  .w{padding:8px 14px;border-radius:12px;font-size:13.5px;display:flex;gap:10px;align-items:center}
+  .w.warn{background:var(--warn-bg);color:var(--warn)} .w.crit{background:#FBE9E7;color:var(--bad);font-weight:700}
+  .w.ok{background:#E3F6EF;color:var(--teal)}
+  .big{font:800 26px var(--d);color:var(--ink);font-variant-numeric:tabular-nums}
+  .big small{font:500 13px var(--b);color:var(--mut)}
+  .bar{position:relative;height:14px;border-radius:999px;background:var(--line);overflow:hidden;margin:8px 0 4px}
+  .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--blue)}
+  .bar i.warn{background:#E09A2D} .bar i.crit{background:var(--bad)}
+  .bar b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink)}
+  dl.kv{display:grid;grid-template-columns:auto 1fr;gap:1px 12px;margin:6px 0 0;font-size:12.5px}
+  dl.kv dt{color:var(--mut)} dl.kv dd{margin:0;color:var(--ink);font-variant-numeric:tabular-nums}
+  .note{font-size:12px;color:var(--mut);margin:6px 0 0}
+  svg.chart{width:100%;height:150px;display:block}
+  svg.chart text{font:11px var(--b);fill:var(--mut)}
+  .legend{display:flex;gap:14px;font-size:12px;color:var(--mut);flex-wrap:wrap}
+  .legend span::before{content:"";display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;background:var(--c)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{font:700 11px var(--b);letter-spacing:.06em;text-transform:uppercase;color:var(--mut);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer;white-space:nowrap}
+  th.num,td.num{text-align:right}
+  td{padding:5px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;vertical-align:middle}
+  tr.warn td{background:#FFFAF0} tr.crit td{background:#FDF1EF}
+  td .mini{display:inline-block;width:80px;height:7px;border-radius:999px;background:var(--line);vertical-align:middle;margin-left:6px;position:relative;overflow:hidden}
+  td .mini i{position:absolute;left:0;top:0;bottom:0;background:var(--blue)}
+  td .mini i.warn{background:#E09A2D} td .mini i.crit{background:var(--bad)}
+  .gauge{display:flex;gap:18px;align-items:center}
+  .gauge svg{width:110px;height:110px;flex:none}
+  .gauge svg text{font:800 20px var(--d);fill:var(--ink)}
+  .mono{font:12px ui-monospace,Consolas,monospace}
+  .empty{padding:30px;text-align:center;color:var(--mut)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="kicker">Live</p>
+  <h1>Memory <span>&amp;</span> CPU</h1>
+  <p class="lede">What the board is using right now: every RAM type, how fragmented it is, how close each task is to running out of stack, and how busy each CPU core and task is. Warnings appear at the top when something gets near its limit.</p>
+
+  <div class="toolbar">
+    <button class="btn blue" id="btn-run">Start</button>
+    <label class="state">Every <select id="period"><option>1</option><option selected>2</option><option>5</option><option>10</option></select> s</label>
+    <span class="state" id="state">Waiting for the board…</span>
+  </div>
+
+  <div class="warns" id="warns"></div>
+
+  <div id="body" hidden>
+    <div class="grid g2" style="margin-bottom:14px">
+      <div class="card" id="cpu-card">
+        <h2>CPU cores <span class="badge" id="cpu-badge">OK</span></h2>
+        <div class="gauge"><svg id="g0" viewBox="0 0 110 110"></svg><svg id="g1" viewBox="0 0 110 110"></svg>
+          <div style="flex:1;min-width:0"><svg class="chart" id="cpu-chart" viewBox="0 0 400 150" preserveAspectRatio="none"></svg>
+          <div class="legend"><span style="--c:var(--blue)">Core 0</span><span style="--c:var(--violet)">Core 1</span><span style="--c:#E09A2D">Warn line</span></div></div>
+        </div>
+        <p class="note">Busy share of each core over the last report window. Core 0 runs Wi-Fi/BLE and most app tasks.</p>
+      </div>
+      <div class="card">
+        <h2>Free memory over time</h2>
+        <svg class="chart" id="mem-chart" viewBox="0 0 400 150" preserveAspectRatio="none"></svg>
+        <div class="legend"><span style="--c:var(--blue)">Internal RAM (KB)</span><span style="--c:var(--teal)">DMA RAM (KB)</span><span style="--c:var(--violet)">PSRAM (MB, right)</span></div>
+        <p class="note">A line that keeps sloping down while the board does the same thing is a leak.</p>
+      </div>
+    </div>
+
+    <div class="grid g3" id="mem-cards" style="margin-bottom:14px"></div>
+
+    <div class="card" style="margin-bottom:14px">
+      <h2>Tasks <span class="badge" id="task-badge">OK</span></h2>
+      <div style="overflow:auto"><table id="tasks"><thead><tr>
+        <th data-k="name">Task</th><th data-k="core" class="num">Core</th><th data-k="prio" class="num">Prio</th><th data-k="state">State</th>
+        <th data-k="cpu" class="num">CPU % of a core</th><th data-k="stack_free" class="num">Stack never used</th><th data-k="seen" class="num">Lowest seen here</th>
+      </tr></thead><tbody></tbody></table></div>
+      <p class="note">"Stack never used" is the task's high-water mark: the smallest amount of its stack that has stayed free since boot. Below 768 B is tight, below 256 B is close to a stack overflow crash. ESP-IDF's own tasks (IDLE, ipc, Tmr, esp_timer, sys_evt) run on small stacks by design and are only flagged below 200 B. Click a column to sort.</p>
+    </div>
+
+    <div class="card">
+      <h2>Flash</h2>
+      <div id="flash"></div>
+    </div>
+  </div>
+  <div class="card empty" id="empty">No report yet. Attach the serial monitor on the Board tab, then press Start. The board needs firmware with the memory monitor (it answers <span class="mono">FROST SYS ON</span>).</div>
+</div>
+
+<script>
+const TOKEN = "__FROST_TOKEN__";
+const $ = (s) => document.querySelector(s);
+let running = true, lastOn = 0, sortKey = 'stack_free', sortDir = 1, S = null;
+const NAMES = { internal: 'Internal RAM', psram: 'PSRAM (external)', dma: 'DMA-capable RAM', exec: 'IRAM (executable)', rtc: 'RTC RAM' };
+const NOTES = {
+  internal: 'Fast on-chip RAM. Wi-Fi, BLE, FreeRTOS and most drivers need it; malloc fails here first.',
+  psram: 'External 8 MB octal PSRAM. Big buffers (display sprite, JSON, animations) live here.',
+  dma: 'On-chip RAM the SPI display and peripherals can DMA from. Part of internal RAM.',
+  exec: 'RAM that code can run from. Spare space here is shared with internal RAM.',
+  rtc: 'Small RAM that survives deep sleep.',
+};
+const kb = (b) => b == null ? '–' : b >= 1048576 ? (b / 1048576).toFixed(2) + ' MB' : (b / 1024).toFixed(1) + ' KB';
+
+async function act(name, body) {
+  const r = await fetch('/api/act/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Frost-Token': TOKEN }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.error || j.output || r.status);
+  return j;
+}
+async function renew(force) {
+  if (!running) return;
+  if (!force && Date.now() - lastOn < 10000) return;
+  lastOn = Date.now();
+  try { await act('sysmon_on', { period: +$('#period').value }); }
+  catch (e) { $('#state').textContent = 'Could not ask the board: ' + e.message; $('#state').className = 'state bad'; }
+}
+$('#btn-run').addEventListener('click', async () => {
+  running = !running;
+  $('#btn-run').textContent = running ? 'Stop' : 'Start';
+  if (running) renew(true); else act('sysmon_off').catch(() => {});
+});
+$('#period').addEventListener('change', () => renew(true));
+document.querySelectorAll('#tasks th').forEach((th) => th.addEventListener('click', () => {
+  const k = th.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k === 'cpu' ? -1 : 1; }
+  if (S) renderTasks(S);
+}));
+window.addEventListener('pagehide', () => { if (running) fetch('/api/act/sysmon_off', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Frost-Token': TOKEN }, body: '{}' }).catch(() => {}); });
+
+function level(v, warn, crit, lowIsBad = true) {
+  if (v == null || v < 0) return '';
+  return lowIsBad ? (v < crit ? 'crit' : v < warn ? 'warn' : '') : (v >= crit ? 'crit' : v >= warn ? 'warn' : '');
+}
+
+function gauge(svg, label, v, L) {
+  const lv = level(v, L.cpu_warn, L.cpu_crit, false);
+  const col = lv === 'crit' ? 'var(--bad)' : lv === 'warn' ? '#E09A2D' : 'var(--blue)';
+  const r = 44, c = 2 * Math.PI * r, f = v == null || v < 0 ? 0 : Math.min(100, v) / 100;
+  svg.innerHTML = `<circle cx="55" cy="55" r="${r}" fill="none" stroke="var(--line)" stroke-width="11"/>
+    <circle cx="55" cy="55" r="${r}" fill="none" stroke="${col}" stroke-width="11" stroke-linecap="round" stroke-dasharray="${c * f} ${c}" transform="rotate(-90 55 55)"/>
+    <text x="55" y="58" text-anchor="middle">${v == null || v < 0 ? '–' : Math.round(v) + '%'}</text>
+    <text x="55" y="78" text-anchor="middle" style="font:500 11px var(--b);fill:var(--mut)">${label}</text>`;
+}
+
+function lines(svg, series, opts) {
+  const W = 400, H = 150, P = 4;
+  const pts = series[0].data.length;
+  if (pts < 2) { svg.innerHTML = '<text x="200" y="80" text-anchor="middle">collecting…</text>'; return; }
+  let out = '';
+  for (const g of [0.25, 0.5, 0.75]) out += `<line x1="0" x2="${W}" y1="${H * g}" y2="${H * g}" stroke="var(--line)"/>`;
+  if (opts.warn != null) { const y = H - P - (opts.warn / opts.max) * (H - 2 * P); out += `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="#E09A2D" stroke-dasharray="4 4"/>`; }
+  for (const s of series) {
+    const max = s.max ?? opts.max;
+    const d = s.data.map((v, i) => v == null ? null : `${(i / (pts - 1)) * W},${H - P - (Math.max(0, v) / max) * (H - 2 * P)}`).filter(Boolean);
+    if (d.length > 1) out += `<polyline fill="none" stroke="${s.c}" stroke-width="2" vector-effect="non-scaling-stroke" points="${d.join(' ')}"/>`;
+  }
+  out += `<text x="4" y="12">${opts.top}</text>`;
+  svg.innerHTML = out;
+}
+
+function memCard(name, m, L, warns) {
+  const used = m.total - m.free, pu = m.total ? used / m.total : 0, pmin = m.total ? (m.total - m.min) / m.total : 0;
+  const keys = { internal: ['internal_free_warn', 'internal_free_crit'], dma: ['dma_free_warn', 'dma_free_crit'], psram: ['psram_free_warn', 'psram_free_crit'] }[name];
+  let lv = keys ? level(m.free, L[keys[0]], L[keys[1]]) : '';
+  const frag = m.free ? m.big / m.free : 1;
+  const fl = level(frag, L.frag_warn, L.frag_crit);
+  if (fl === 'crit' || (fl === 'warn' && !lv)) lv = lv === 'crit' ? 'crit' : fl;
+  if (keys) { const ml = level(m.min, L[keys[0]], L[keys[1]]); if (ml === 'crit' && !lv) lv = 'warn'; }
+  const badge = lv === 'crit' ? '<span class="badge crit">Critical</span>' : lv === 'warn' ? '<span class="badge warn">Warning</span>' : '<span class="badge">OK</span>';
+  return `<div class="card ${lv}">
+    <h2>${NAMES[name] || name} ${badge}</h2>
+    <div class="big">${kb(m.free)} <small>free of ${kb(m.total)}</small></div>
+    <div class="bar" title="Used now; the dark tick is the most ever used since boot"><i class="${lv}" style="width:${(pu * 100).toFixed(1)}%"></i><b style="left:calc(${(pmin * 100).toFixed(1)}% - 1px)"></b></div>
+    <dl class="kv">
+      <dt>Used now</dt><dd>${kb(used)} (${(pu * 100).toFixed(0)}%)</dd>
+      <dt>Lowest free since boot</dt><dd>${kb(m.min)}${m.total ? ` (peak use ${(pmin * 100).toFixed(0)}%)` : ''}</dd>
+      <dt>Largest free block</dt><dd>${kb(m.big)} · <span style="color:${fl === 'crit' ? 'var(--bad)' : fl === 'warn' ? 'var(--warn)' : 'inherit'}">${m.free ? Math.round(frag * 100) + '% of free is one block' : '–'}</span></dd>
+    </dl>
+    <p class="note">${NOTES[name] || ''}</p>
+  </div>`;
+}
+
+function renderTasks(s) {
+  const L = s.limits, rep = s.report;
+  const rows = rep.tasks.map((t) => ({ ...t, seen: s.min_stack_seen[t.name] }));
+  rows.sort((a, b) => { const x = a[sortKey], y = b[sortKey]; return (typeof x === 'string' ? String(x).localeCompare(y) : (x ?? -1) - (y ?? -1)) * sortDir; });
+  const ST = { X: 'Running', R: 'Ready', B: 'Blocked', S: 'Suspended', D: 'Deleted' };
+  let worst = '';
+  $('#tasks tbody').innerHTML = rows.map((t) => {
+    const sys = /^(IDLE|ipc|Tmr|esp_timer|sys_evt)/.test(t.name);   // ESP-IDF's own small fixed stacks
+    const sl = sys ? (t.stack_free < L.sys_stack_crit ? 'crit' : '') : level(t.stack_free, L.stack_warn, L.stack_crit);
+    const cl = String(t.name).startsWith('IDLE') ? '' : level(t.cpu, L.task_cpu_warn, 101, false);
+    const lv = sl || cl; if (lv === 'crit' || (lv && !worst)) worst = lv === 'crit' ? 'crit' : worst || lv;
+    const cpuW = t.cpu == null || t.cpu < 0 ? 0 : Math.min(100, t.cpu);
+    const stW = Math.min(100, (t.stack_free || 0) / 40);   // 4 KB = full bar
+    return `<tr class="${lv}"><td><b>${t.name}</b></td><td class="num">${t.core < 0 ? 'any' : t.core}</td><td class="num">${t.prio}</td><td>${ST[t.state] || t.state}</td>
+      <td class="num">${t.cpu == null || t.cpu < 0 ? '–' : t.cpu.toFixed(1)}<span class="mini"><i class="${cl}" style="width:${cpuW}%"></i></span></td>
+      <td class="num">${t.stack_free} B<span class="mini"><i class="${sl}" style="width:${stW}%"></i></span></td>
+      <td class="num">${t.seen ?? '–'} B</td></tr>`;
+  }).join('');
+  $('#task-badge').className = 'badge ' + worst; $('#task-badge').textContent = worst === 'crit' ? 'Critical' : worst === 'warn' ? 'Warning' : 'OK';
+}
+
+function render(s) {
+  S = s;
+  const rep = s.report, L = s.limits;
+  if (!rep) { $('#body').hidden = true; $('#empty').hidden = false; $('#warns').innerHTML = ''; return; }
+  $('#body').hidden = false; $('#empty').hidden = true;
+  const stale = s.age > Math.max(8, (rep.period_ms || 2000) / 1000 * 3);
+  $('#state').className = 'state' + (stale ? ' bad' : '');
+  const up = rep.up_ms / 1000, upTxt = up > 3600 ? (up / 3600).toFixed(1) + ' h' : up > 60 ? (up / 60).toFixed(0) + ' min' : up.toFixed(0) + ' s';
+  $('#state').innerHTML = stale ? `Last report ${Math.round(s.age)} s ago. Is the monitor attached and the firmware up to date?`
+    : `Report <b>#${rep.seq}</b> · board up <b>${upTxt}</b> · ${rep.tasks.length} tasks`;
+
+  const w = s.warnings;
+  $('#warns').innerHTML = w.length ? w.sort((a, b) => (a.level === 'crit' ? -1 : 1) - (b.level === 'crit' ? -1 : 1)).map((x) => `<div class="w ${x.level}">${x.level === 'crit' ? '⛔' : '⚠️'} ${x.text}</div>`).join('')
+    : '<div class="w ok">✓ All memory, stacks and CPU are inside their limits.</div>';
+
+  const cpu = rep.cpu || {};
+  gauge($('#g0'), 'Core 0', cpu.core0, L); gauge($('#g1'), 'Core 1', cpu.core1, L);
+  const cl = [level(cpu.core0, L.cpu_warn, L.cpu_crit, false), level(cpu.core1, L.cpu_warn, L.cpu_crit, false)];
+  const cw = cl.includes('crit') ? 'crit' : cl.includes('warn') ? 'warn' : '';
+  $('#cpu-card').className = 'card ' + cw; $('#cpu-badge').className = 'badge ' + cw; $('#cpu-badge').textContent = cw === 'crit' ? 'Saturated' : cw === 'warn' ? 'Busy' : 'OK';
+  const h = s.history.slice(-150);
+  lines($('#cpu-chart'), [{ c: 'var(--blue)', data: h.map((x) => x.core0) }, { c: 'var(--violet)', data: h.map((x) => x.core1) }], { max: 100, warn: L.cpu_warn, top: '100%' });
+  const imax = Math.max(64, ...h.map((x) => (x.internal || 0) / 1024)) * 1.1;
+  const pmax = Math.max(1, ...h.map((x) => (x.psram || 0) / 1048576)) * 1.1;
+  lines($('#mem-chart'), [
+    { c: 'var(--blue)', data: h.map((x) => x.internal == null ? null : x.internal / 1024) },
+    { c: 'var(--teal)', data: h.map((x) => x.dma == null ? null : x.dma / 1024) },
+    { c: 'var(--violet)', data: h.map((x) => x.psram == null ? null : x.psram / 1048576), max: pmax },
+  ], { max: imax, top: `${imax.toFixed(0)} KB · ${pmax.toFixed(1)} MB` });
+
+  $('#mem-cards').innerHTML = ['internal', 'dma', 'psram', 'exec', 'rtc'].filter((n) => rep.mem[n] && rep.mem[n].total).map((n) => memCard(n, rep.mem[n], L)).join('');
+  renderTasks(s);
+
+  const a = rep.app || {}, bin = s.build_bin || {};
+  const used = bin.size && a.size ? bin.size / a.size : null;
+  const fl = used == null ? '' : used > 0.95 ? 'crit' : used > 0.85 ? 'warn' : '';
+  $('#flash').innerHTML = `<dl class="kv">
+    <dt>Flash chip</dt><dd>${kb(a.flash)}</dd>
+    <dt>Running app slot</dt><dd>${a.part || '–'} · ${kb(a.size)}</dd>
+    <dt>Last built firmware</dt><dd>${bin.size ? kb(bin.size) + (used != null ? ` · <span style="color:${fl ? (fl === 'crit' ? 'var(--bad)' : 'var(--warn)') : 'inherit'}">${(used * 100).toFixed(0)}% of the app slot</span>` : '') : '–'}</dd>
+  </dl>${used != null ? `<div class="bar"><i class="${fl}" style="width:${(used * 100).toFixed(1)}%"></i></div>` : ''}
+  <p class="note">The firmware image must fit its app slot for USB and Wi-Fi updates. Over 85% is a warning, over 95% leaves almost no room for new features.</p>`;
+}
+
+async function tick() {
+  try {
+    const r = await fetch('/api/sysmon', { cache: 'no-store' });
+    render(await r.json());
+  } catch (e) { $('#state').textContent = 'Console server not reachable'; $('#state').className = 'state bad'; }
+  renew(false);
+}
+$('#btn-run').textContent = 'Stop';
+renew(true); tick(); setInterval(tick, 2000);
+</script>
+</body>
+</html>

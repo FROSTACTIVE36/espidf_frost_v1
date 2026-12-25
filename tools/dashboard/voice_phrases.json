@@ -1,0 +1,101 @@
+{
+  "voice": "",
+  "folder": 1,
+  "phrases": [
+    {
+      "track": 1,
+      "name": "Welcome",
+      "text": "Hi, I'm Aura. Let's make today a little calmer and healthier."
+    },
+    {
+      "track": 11,
+      "name": "Hydration",
+      "text": "Time for a sip of water."
+    },
+    {
+      "track": 13,
+      "name": "Eye break",
+      "text": "Give your eyes a break. Look at something far away for twenty seconds."
+    },
+    {
+      "track": 14,
+      "name": "Stretch",
+      "text": "Time to stretch. Roll your shoulders and reach up."
+    },
+    {
+      "track": 15,
+      "name": "Medication",
+      "text": "It's time for your medicine."
+    },
+    {
+      "track": 16,
+      "name": "Bottle clean (quick rinse)",
+      "text": "Your bottle could use a quick rinse today."
+    },
+    {
+      "track": 17,
+      "name": "Bottle clean (deep)",
+      "text": "Time for a proper bottle clean."
+    },
+    {
+      "track": 19,
+      "name": "Walk",
+      "text": "Let's take a short walk."
+    },
+    {
+      "track": 20,
+      "name": "Pomodoro focus",
+      "text": "Focus time. Let's begin."
+    },
+    {
+      "track": 21,
+      "name": "Pomodoro break",
+      "text": "Nice work. Take a short break."
+    },
+    {
+      "track": 22,
+      "name": "Meditation",
+      "text": "Let's pause and breathe together."
+    },
+    {
+      "track": 23,
+      "name": "Custom reminder",
+      "text": "You have a reminder."
+    },
+    {
+      "track": 24,
+      "name": "Place bottle",
+      "text": "Please place your bottle on Aura."
+    },
+    {
+      "track": 25,
+      "name": "Calibration: remove bottle",
+      "text": "Please remove the bottle."
+    },
+    {
+      "track": 26,
+      "name": "Calibration: place empty bottle",
+      "text": "Now place the empty bottle."
+    },
+    {
+      "track": 27,
+      "name": "Calibration: place full bottle",
+      "text": "Now place the full bottle."
+    },
+    {
+      "track": 28,
+      "name": "Calibration complete",
+      "text": "Calibration complete."
+    },
+    {
+      "track": 29,
+      "name": "Calibration failed",
+      "text": "That didn't work. Let's try again."
+    },
+    {
+      "track": 30,
+      "name": "Low water",
+      "text": "Your bottle is almost empty. Time for a refill."
+    }
+  ]
+}
