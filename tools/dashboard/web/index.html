@@ -181,7 +181,7 @@
         <button role="tab" data-tab="aqua-requirements">Requirements</button>
       </div>
     </div>
-    <div data-product="drop" style="display:contents">
+    <div data-product="drop" id="drop-tabs" style="display:contents">
       <button role="tab" data-tab="drop-overview" style="padding-left:10px">Overview</button>
       <button role="tab" data-tab="drop-requirements" style="padding-left:10px">Requirements</button>
       <button role="tab" data-tab="drop-hardware" style="padding-left:10px">Hardware</button>
@@ -619,7 +619,17 @@ function renderAquaBar(a) {
 }
 
 // Tabs
-document.querySelectorAll('nav.tabs button[data-tab]').forEach((b) => b.addEventListener('click', () => { showTab(b.dataset.tab); document.body.classList.remove('nav-open'); }));
+const wireTab = (b) => b.addEventListener('click', () => { showTab(b.dataset.tab); document.body.classList.remove('nav-open'); });
+document.querySelectorAll('nav.tabs button[data-tab]').forEach(wireTab);
+// Extra Drop tabs from the private folder on this PC (drop_data.py)
+const wantedTab = location.hash.slice(1);
+fetch('/api/drop').then((r) => r.json()).then((d) => {
+  for (const t of d.tabs || []) {
+    const b = el('button', { role: 'tab', 'data-tab': 'drop-' + t.id, style: 'padding-left:10px' }, t.label);
+    b.setAttribute('aria-selected', false); wireTab(b); $('#drop-tabs').append(b);
+    if (wantedTab === b.dataset.tab) showTab(wantedTab);
+  }
+}).catch(() => {});
 // Sidebar groups fold open or closed; remembered in this browser
 const NAV_FOLD = (() => { try { return JSON.parse(localStorage.getItem('frost-nav-fold') || '{}'); } catch { return {}; } })();
 document.querySelectorAll('nav.tabs .grp').forEach((g) => {
