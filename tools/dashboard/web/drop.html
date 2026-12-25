@@ -54,6 +54,9 @@
   .form { display: grid; gap: 8px; padding: 10px; background: var(--bg); border-radius: 10px; }
   .form label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
   .err { color: var(--bad); }
+  .extra { display: block; width: 100%; height: calc(100vh - 42px); border: 0; grid-column: 1 / -1; }
+  body.embedded .extra { height: 100vh; }
+  body.extra-tab .wrap { max-width: none; padding: 0; } body.extra-tab :is(h1, #asof, #legend) { display: none; } body.extra-tab nav { margin: 0; }
 </style>
 </head>
 <body>
@@ -172,16 +175,28 @@ function showTab(name) {
   if (!document.querySelector(`nav [data-tab="${CSS.escape(name)}"]`)) name = "overview";
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  const extra = (API?.tabs || []).find(t => t.id === name);
+  document.body.classList.toggle("extra-tab", !!extra);
+  if (extra) {
+    if ($("body").firstChild?.dataset?.extra === name) return;
+    const f = el("iframe", "extra"); f.title = extra.label; f.dataset.extra = name; f.src = "/drop/private/" + extra.file;
+    return $("body").replaceChildren(f);
+  }
+  if (API && !DATA) return message("No Drop details on this PC yet", "Put drop_private.json in tools/dashboard, then reload this page.");
   if (DATA) $("body").replaceChildren(...(name === "requirements" ? [reqCard()] : []), ...(DATA.tabs[name] || []).map(card));
 }
-document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+document.querySelector("nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); });
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
-showTab(location.hash.slice(1));
+const wanted = location.hash.slice(1);
+showTab(wanted);
 fetch("/api/drop").then(async r => {
   const d = await r.json();
   if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
-  if (!d.details) return message("No Drop details on this PC yet", "Put drop_private.json in tools/dashboard, then reload this page.");
-  DATA = d.details; API = d;
+  API = d;
+  for (const t of d.tabs || []) { const b = el("button", "", t.label); b.setAttribute("role", "tab"); b.dataset.tab = t.id; document.querySelector("nav").append(b); }
+  if ((d.tabs || []).some(t => t.id === wanted)) showTab(wanted);
+  if (!d.details) return showTab(location.hash.slice(1));
+  DATA = d.details;
   $("asof").textContent = `As of ${DATA.as_of}. ${DATA.notice}`;
   $("legend").hidden = false;
   showTab(location.hash.slice(1));

@@ -2,7 +2,12 @@
 
 The list lives in drop_requirements.json next to this file. Git ignores it, because Drop is unreleased
 and this repository is public. Each save keeps the previous file in out/drop_requirements_backups.
+
+More tabs can come from the folder drop_private, which git ignores for the same reason. Its extension.py has:
+  TABS = [(id, label, file)]   the tabs, each a page in that folder
+  act(body)                    answers POST /api/act/config_drop_private
 """
+import importlib.util
 import json
 import os
 import re
@@ -12,12 +17,49 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DETAILS = os.path.join(HERE, "drop_private.json")
+PRIVATE = os.path.join(HERE, "drop_private")
+PRIVATE_TYPES = {".html": "text/html", ".js": "text/javascript"}
 REQS = os.path.join(HERE, "drop_requirements.json")
 BACKUPS = os.path.join(HERE, "out", "drop_requirements_backups")
 SOURCES = ("raj", "draft", "confirmed")
 STATUSES = ("Not started", "Designed", "In progress", "Done", "Verified", "Dropped")
 PRIORITIES = ("", "Must", "Should", "Could")
 _lock = threading.Lock()
+
+
+def _load_extension():
+    path = os.path.join(PRIVATE, "extension.py")
+    if not os.path.exists(path):
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("drop_private_extension", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception as exc:  # a fault there must not stop the console
+        print(f"drop_private/extension.py could not be loaded: {exc}")
+        return None
+
+
+_extension = _load_extension()
+
+
+def private_file(name):
+    """A page or script of the private folder: (text, content type), or None."""
+    kind = PRIVATE_TYPES.get(os.path.splitext(name)[1])
+    if not _extension or not kind or not re.fullmatch(r"[a-z0-9_]+\.[a-z]+", name):
+        return None
+    try:
+        with open(os.path.join(PRIVATE, name), encoding="utf-8") as fh:
+            return fh.read(), kind
+    except FileNotFoundError:
+        return None
+
+
+def private_act(body):
+    if not _extension:
+        raise ValueError("The folder drop_private is not on this PC")
+    return _extension.act(body)
 
 
 def _load(path):
@@ -31,6 +73,7 @@ def _load(path):
 def read():
     """What the page needs. None means that the file is not on this PC."""
     return {"details": _load(DETAILS), "requirements": _load(REQS),
+            "tabs": [{"id": i, "label": label, "file": f} for i, label, f in (_extension.TABS if _extension else [])],
             "sources": SOURCES, "statuses": STATUSES, "priorities": PRIORITIES}
 
 

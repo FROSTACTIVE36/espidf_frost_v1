@@ -478,6 +478,8 @@ def _need_anim():
 def act(name, body, board):
     if name == "anim_load":
         return _load_anim(body.get("bundle"), body.get("name") or "the file you picked")
+    if name == "config_drop_private":
+        return drop_data.private_act(body)
     if name == "config_drop_req":
         item = drop_data.save(body.get("id"), body.get("area"), body.get("fields"))
         return {"ok": True, "output": f"Saved {item['id']}", "item": item}
@@ -805,6 +807,11 @@ def make_handler(board):
                     with open(os.path.join(HERE, "web", "drop.html"), encoding="utf-8") as fh:
                         html = fh.read().replace("__FROST_TOKEN__", TOKEN)
                     return self.send(200, html.encode(), "text/html; charset=utf-8")
+                if u.path.startswith("/drop/private/"):
+                    found = drop_data.private_file(u.path.rsplit("/", 1)[1])
+                    if not found:
+                        return self.send(404, {"error": "not found"})
+                    return self.send(200, found[0].replace("__FROST_TOKEN__", TOKEN).encode(), found[1] + "; charset=utf-8")
                 if u.path == "/api/drop":
                     return self.send(200, drop_data.read())
                 if u.path == "/audiolog":
