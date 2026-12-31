@@ -29,4 +29,4 @@ bool aura_draw_live(lgfx::LovyanGFX& gfx, int index, uint32_t t_ms, bool show_la
 /* Draw a static reminder card. time_text may be nullptr. */
 /* message replaces the card's line (e.g. the medicine or custom label) when not null. */
 void aura_draw_card(lgfx::LovyanGFX& gfx, AuraCard card, const AuraCardStats& stats, const char* time_text,
-                    const char* message = nullptr);
+                    const char* message = nullptr, const AuraTitleStyle& title = {});

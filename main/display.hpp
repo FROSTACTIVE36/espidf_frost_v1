@@ -148,4 +148,4 @@ void display_set_face_caption(const char* text);
 bool display_show_aura_live(int index, uint32_t t_ms, bool first_frame, bool show_label);
 /* message replaces the card's main line when not null (medicine / custom label). */
 void display_show_aura_card(AuraCard card, const AuraCardStats& stats, const char* time_text,
-                            const char* message = nullptr);
+                            const char* message = nullptr, const AuraTitleStyle& title = {});

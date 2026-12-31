@@ -184,6 +184,9 @@
         {
           "id": "custom_001",
           "label": "Water plants",
+          "enabled": true,
+          "display_ms": 15000,
+          "sound": 0,
           "days": [
             "mon",
             "wed"

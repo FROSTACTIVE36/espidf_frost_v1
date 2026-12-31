@@ -910,10 +910,11 @@ bool display_show_aura_live(int index, uint32_t t_ms, bool first_frame, bool sho
     return true;
 }
 
-void display_show_aura_card(AuraCard card, const AuraCardStats& stats, const char* time_text, const char* message)
+void display_show_aura_card(AuraCard card, const AuraCardStats& stats, const char* time_text, const char* message,
+                            const AuraTitleStyle& title)
 {
     if (!display_ready || !sprite_ready) return;
-    aura_draw_card(screen, card, stats, time_text, message);
+    aura_draw_card(screen, card, stats, time_text, message, title);
     present_screen_frame(true);
     normal_reminder_visible = true;
 }

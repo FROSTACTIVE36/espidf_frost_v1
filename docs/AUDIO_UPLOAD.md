@@ -100,7 +100,8 @@ fires instead of the built-in tone:
 
 - `hydration`, `stretch`, `eye`, `walk`, `bottle_clean`: in the reminder's object.
 - `medication`: in each medicine, so each medicine can have its own voice note.
-- `custom`: in each event.
+- `custom`: in each event, so each custom reminder can have its own song. `"sound": 0` is the
+  placeholder for "no song chosen yet" and plays the built-in tone.
 
 If the file is not on the card, the built-in tone plays. During upload mode no sound plays.
 

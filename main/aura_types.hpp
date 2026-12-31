@@ -47,6 +47,14 @@ enum class AuraCard : uint8_t
     COUNT
 };
 
+/* Title line of a card, from the config's text_* options. The defaults are the standard look. */
+struct AuraTitleStyle
+{
+    uint16_t color = 0xFFFF;   // RGB565; 0xFFFF = the card's own title colour
+    uint8_t align = 1;         // 0 left, 1 centre, 2 right
+    uint16_t width = 0;        // px, 0 or too wide = as wide as the round screen allows
+};
+
 /* Numbers shown on a reminder card (today's progress). */
 struct AuraCardStats
 {

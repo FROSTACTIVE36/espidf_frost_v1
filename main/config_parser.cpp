@@ -832,6 +832,10 @@ const cJSON* events =
                 "Reminder"
             )
         );
+        event.enabled = get_bool(event_json, "enabled", true);
+        // Missing, 0 or negative: the custom block's display_ms is used.
+        const int event_display_ms = get_int(event_json, "display_ms", 0);
+        event.display_ms = event_display_ms > 0 ? static_cast<uint32_t>(event_display_ms) : 0;
         event.sound = get_sound(event_json);
 
         event.day_mask = parse_day_mask(event_json, "days");

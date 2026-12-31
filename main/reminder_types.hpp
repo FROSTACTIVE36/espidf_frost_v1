@@ -139,17 +139,23 @@ struct MedicationConfig
 
 struct CustomEvent
 {
+    bool enabled = true;
     char id[REMINDER_ID_LENGTH] = {};
     char label[REMINDER_LABEL_LENGTH] = {};
+    uint32_t display_ms = 0;   // 0 = use the display_ms of the whole custom block
     uint8_t day_mask = 0;
     ReminderDate start_date = {};
     ReminderDate end_date = {};
     ReminderTime times[MAX_ABSOLUTE_TIMES] = {};
     std::size_t time_count = 0;
 
-    // User sound: /mp3/NNNN.mp3 uploaded by the app (1000..9999), 0 = built-in tone.
+    // This reminder's own song: /mp3/NNNN.mp3 uploaded by the app (1000..9999).
+    // 0 = placeholder, no song chosen yet: the built-in custom tone plays.
     uint16_t sound = 0;
 
+    // The label is the card's title line: colour, align and width apply there. The line sits below the
+    // picture and picks its own font size, so text_x, text_y and text_size are only used by the
+    // FROST_LEGACY_REMINDER_SCREENS build.
     int16_t text_x = 120;
     int16_t text_y = 160;
     uint8_t text_size = 1;

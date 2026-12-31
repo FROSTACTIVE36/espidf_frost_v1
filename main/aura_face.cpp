@@ -277,6 +277,37 @@ void fit_text(lgfx::LovyanGFX& g, const char* s, float x, float y, float max_w, 
     }
 }
 
+/* A card's own title (medicine or custom label): like fit_text, in the box and colour the config asks
+ * for. A label too long for the smallest font is cut with "..", so it never runs off the round screen. */
+void title_text(lgfx::LovyanGFX& g, const char* s, float y, const AuraTitleStyle& style,
+                const lgfx::IFont* const* fonts, int count)
+{
+    const bool centred = style.align != 0 && style.align != 2;
+    const float limit = centred ? 160.0f : 150.0f;   // a side-aligned line reaches the edge of its box
+    const float max_w = style.width == 0 ? limit : std::min(limit, std::max(40.0f, static_cast<float>(style.width)));
+    char text[64];
+    std::snprintf(text, sizeof(text), "%s", s);
+    g.setTextSize(1.0f);
+    int font = 0;
+    for (; font < count - 1; ++font)
+    {
+        g.setFont(fonts[font]);
+        if (g.textWidth(text) <= max_w) break;
+    }
+    g.setFont(fonts[font]);
+    for (std::size_t len = std::strlen(text); g.textWidth(text) > max_w && len > 1;)
+    {
+        --len;
+        while (len > 1 && (static_cast<uint8_t>(s[len]) & 0xC0) == 0x80) --len;   // whole UTF-8 characters
+        std::snprintf(text, sizeof(text), "%.*s..", static_cast<int>(std::min<std::size_t>(len, 60)), s);
+    }
+    const float w = g.textWidth(text);
+    float x = 120.0f;
+    if (style.align == 0) x = 120.0f - (max_w - w) / 2.0f;
+    else if (style.align == 2) x = 120.0f + (max_w - w) / 2.0f;
+    text_at(g, text, x, y, fonts[font], style.color == 0xFFFF ? c565(TEXT_MAIN) : style.color);
+}
+
 /* Small caps tag with ~1.5 px letter spacing, drawn twice for weight. */
 void tag_text(lgfx::LovyanGFX& g, const char* s, float cx, float y, uint16_t col, float max_w)
 {
@@ -1288,7 +1319,7 @@ static_assert(sizeof(CARD_ART) / sizeof(CARD_ART[0]) == static_cast<size_t>(Aura
 } // namespace
 
 void aura_draw_card(lgfx::LovyanGFX& g, AuraCard card, const AuraCardStats& stats, const char* time_text,
-                    const char* message)
+                    const char* message, const AuraTitleStyle& title)
 {
     const size_t idx = static_cast<size_t>(card);
     if (idx >= static_cast<size_t>(AuraCard::COUNT)) return;
@@ -1326,7 +1357,9 @@ void aura_draw_card(lgfx::LovyanGFX& g, AuraCard card, const AuraCardStats& stat
 
     // Title: the medicine / custom label when given, else the reminder's line.
     static const lgfx::IFont* const TITLE_FONTS[] = {&lgfx::fonts::FreeSansBold12pt7b, &lgfx::fonts::FreeSansBold9pt7b, &lgfx::fonts::DejaVu12};
-    fit_text(g, (message && message[0]) ? message : def.msg, 120, c.plan >= 1 ? 203 : 213, 160, TITLE_FONTS, 3, c565(TEXT_MAIN));
+    const float title_y = c.plan >= 1 ? 203 : 213;
+    if (message && message[0]) title_text(g, message, title_y, title, TITLE_FONTS, 3);
+    else fit_text(g, def.msg, 120, title_y, 160, TITLE_FONTS, 3, c565(TEXT_MAIN));
 
     // Dots: one per planned reminder (max 10), filled when done, on an arc that follows the ring.
     if (c.plan >= 1)

@@ -1143,7 +1143,17 @@ static void log_reminder_schedule(const char* json_text)
     if (const MedicationConfig* m = reminder_engine_get_medication_config())
         ESP_LOGI(TAG, "SCHEDULE medication: %s, %u medicines", m->enabled ? "on" : "off", static_cast<unsigned>(m->medicine_count));
     if (const CustomReminderConfig* c = reminder_engine_get_custom_config())
+    {
         ESP_LOGI(TAG, "SCHEDULE custom: %s, %u events", c->enabled ? "on" : "off", static_cast<unsigned>(c->event_count));
+        for (std::size_t i = 0; i < c->event_count; ++i)
+        {
+            const CustomEvent& e = c->events[i];
+            ESP_LOGI(TAG, "SCHEDULE custom %s \"%s\": %s, %u times, show %u ms, sound %u%s", e.id, e.label,
+                     e.enabled ? "on" : "off", static_cast<unsigned>(e.time_count),
+                     static_cast<unsigned>(e.display_ms > 0 ? e.display_ms : c->display_ms),
+                     static_cast<unsigned>(e.sound), e.sound == 0 ? " (built-in)" : "");
+        }
+    }
     if (const BottleCleanConfig* b = reminder_engine_get_bottle_clean_config())
         ESP_LOGI(TAG, "SCHEDULE bottle clean: %s, every %u days at %02u:%02u", b->enabled ? "on" : "off",
                  static_cast<unsigned>(b->interval_days), b->time.hour, b->time.minute);

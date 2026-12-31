@@ -158,6 +158,7 @@ struct Reminder
     AuraCardStats stats{};
     char time_text[8] = "";
     char message[REMINDER_LABEL_LENGTH] = "";
+    AuraTitleStyle title;   // custom reminders: text_color, text_align, text_width
 };
 
 Reminder rem;
@@ -192,6 +193,7 @@ void fill_card(Reminder& r)
     st.ml = consumption_tracker_daily_consumed_ml();
     st.goal_ml = consumption_tracker_daily_goal_ml();
     r.message[0] = '\0';
+    r.title = AuraTitleStyle{};
 
     uint32_t ack = 0, miss = 0;
     switch (r.type)
@@ -234,6 +236,9 @@ void fill_card(Reminder& r)
                 const CustomEvent& e = c->events[r.item];
                 st.plan = clamp16(e.time_count);
                 snprintf(r.message, sizeof(r.message), "%s", e.label);
+                r.title.color = e.text_color;
+                r.title.align = e.text_align;
+                r.title.width = e.text_width;
                 user_statistics_get_today(r.type, e.id, &ack, &miss);
             }
             break;
@@ -269,7 +274,7 @@ void show_card(Reminder& r)
     r.face.stop();
     r.phase = Phase::CARD;
     r.phase_started = now_ms();
-    display_show_aura_card(r.card, r.stats, r.time_text, r.message[0] ? r.message : nullptr);
+    display_show_aura_card(r.card, r.stats, r.time_text, r.message[0] ? r.message : nullptr, r.title);
     ESP_LOGI(TAG, "card %s %u/%u %s%s%s", aura_card_name(r.card), r.stats.done, r.stats.plan, r.time_text,
              r.message[0] ? " " : "", r.message);
 }

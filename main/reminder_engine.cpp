@@ -1138,7 +1138,7 @@ static void update_custom(const std::tm& time_info)
          event_index < custom_config.event_count; ++event_index)
     {
         const CustomEvent& event = custom_config.events[event_index];
-        if (!day_allowed(event.day_mask, time_info.tm_wday) ||
+        if (!event.enabled || !day_allowed(event.day_mask, time_info.tm_wday) ||
             !valid_date(event.start_date) || !valid_date(event.end_date) ||
             !date_inside_range(time_info, event.start_date, event.end_date))
             continue;
@@ -1156,7 +1156,7 @@ static void update_custom(const std::tm& time_info)
             reminder.type = ReminderType::CUSTOM;
             reminder.item_index = static_cast<int>(event_index);
             reminder.schedule_index = static_cast<int>(i);
-            reminder.display_ms = custom_config.display_ms;
+            reminder.display_ms = event.display_ms > 0 ? event.display_ms : custom_config.display_ms;
             reminder.require_ack = custom_config.require_ack;
             if (enqueue_reminder(reminder))
             {
@@ -1251,7 +1251,7 @@ void next_search_day(NextSearch& s)
         for (std::size_t ei = 0; ei < custom_config.event_count; ++ei)
         {
             const CustomEvent& e = custom_config.events[ei];
-            if (!day_allowed(e.day_mask, d.tm_wday) || !valid_date(e.start_date) || !valid_date(e.end_date) ||
+            if (!e.enabled || !day_allowed(e.day_mask, d.tm_wday) || !valid_date(e.start_date) || !valid_date(e.end_date) ||
                 !date_inside_range(d, e.start_date, e.end_date))
                 continue;
             for (std::size_t i = 0; i < e.time_count; ++i)
